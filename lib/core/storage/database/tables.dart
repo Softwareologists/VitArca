@@ -1,0 +1,93 @@
+import 'package:drift/drift.dart';
+
+class Profiles extends Table {
+  TextColumn get id => text()();
+  TextColumn get displayName => text()();
+  TextColumn get birthDate => text().nullable()();
+  BlobColumn get fhirPayload => blob()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class Attachments extends Table {
+  TextColumn get sha256 => text()();
+  TextColumn get mimeType => text()();
+  IntColumn get originalSizeBytes => integer()();
+  IntColumn get compressedSizeBytes => integer()();
+  TextColumn get compressionAlgo => text()();
+  BlobColumn get compressedData => blob()();
+  IntColumn get createdAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {sha256};
+}
+
+class Reports extends Table {
+  TextColumn get id => text()();
+  TextColumn get profileId => text().customConstraint(
+    'NOT NULL REFERENCES profiles(id) ON DELETE CASCADE',
+  )();
+  TextColumn get title => text()();
+  IntColumn get reportDate => integer()();
+  TextColumn get sourceType => text()();
+  TextColumn get sourceName => text()();
+  TextColumn get attachmentSha256 => text().nullable().customConstraint(
+    'NULL REFERENCES attachments(sha256) ON DELETE SET NULL',
+  )();
+  BlobColumn get fhirPayload => blob()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class ObservationsIndex extends Table {
+  TextColumn get id => text()();
+  TextColumn get profileId => text().customConstraint(
+    'NOT NULL REFERENCES profiles(id) ON DELETE CASCADE',
+  )();
+  TextColumn get reportId => text().nullable().customConstraint(
+    'NULL REFERENCES reports(id) ON DELETE CASCADE',
+  )();
+  TextColumn get canonicalCode => text()();
+  TextColumn get displayName => text()();
+  RealColumn get valueNumeric => real().nullable()();
+  TextColumn get valueText => text().nullable()();
+  TextColumn get unit => text().nullable()();
+  RealColumn get refLow => real().nullable()();
+  RealColumn get refHigh => real().nullable()();
+  TextColumn get interpretation => text().nullable()();
+  IntColumn get effectiveDate => integer()();
+  TextColumn get sourceType => text()();
+  TextColumn get sourceName => text()();
+  BlobColumn get fhirPayload => blob()();
+  IntColumn get createdAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class LayoutTemplates extends Table {
+  TextColumn get id => text()();
+  TextColumn get vendorName => text()();
+  TextColumn get layoutHash => text().unique()();
+  BlobColumn get templatePayload => blob()();
+  IntColumn get confirmedCount => integer().withDefault(const Constant(1))();
+  IntColumn get updatedAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class SyncState extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+  IntColumn get updatedAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}

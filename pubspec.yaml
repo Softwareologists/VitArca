@@ -9,21 +9,25 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  crypto: ^3.0.6
   cupertino_icons: ^1.0.8
+  drift: ^2.26.0
   equatable: ^2.0.7
   flutter_riverpod: ^2.6.1
   go_router: ^14.8.1
   material_ui: ^1.1.0
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  sqlcipher_flutter_libs: ^0.6.6
+  sqlite3: ^2.7.5
+  zstandard: ^1.5.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-
-  # The "flutter_lints" package below contains a set of recommended lints to
-  # encourage good coding practices. The lint set provided by the package is
-  # activated in the `analysis_options.yaml` file located at the root of your
-  # package. See that file for information about deactivating specific lint
-  # rules and activating additional ones.
+  build_runner: ^2.4.15
+  drift_dev: ^2.26.0
+  ffi: ^2.1.4
   flutter_lints: ^6.0.0
 
 # For information on the generic Dart part of this file, see the
