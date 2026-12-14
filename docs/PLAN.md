@@ -9,7 +9,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - [x] **T3**: HL7 FHIR R4 Domain Layer, Source Provenance & Metric Normalization *(depends on T2)*
 - [x] **T4**: PDF Ingestion, Page Rendering & Retention Policy *(depends on T2)*
 - [x] **T5**: Pluggable Parsing Pipeline & Deterministic Baseline Extractor *(depends on T3, T4)*
-- [ ] **T6**: On-Device Local AI Extraction (Model Manager + Local LLM & OCR) *(depends on T5)*
+- [x] **T6**: On-Device Local AI Extraction (Model Manager + Local LLM & OCR) *(depends on T5)*
 - [ ] **T7**: Optional BYOK LLM Extractor *(depends on T5)*
 - [ ] **T8**: Learned Lab Layout Templates & Fast-Path Cache *(depends on T5, T6)*
 - [ ] **T9**: Multi-Profile Management & App Shell Navigation *(depends on T3)*
