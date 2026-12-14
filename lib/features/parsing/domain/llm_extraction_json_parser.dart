@@ -45,7 +45,11 @@ class LlmExtractionJsonParser {
   static const String systemPrompt =
       'You are a medical lab report parser. Extract all laboratory, diagnostic, '
       'and clinical observations from the supplied report text. '
-      'Respond strictly with a single JSON object matching the schema. '
+      'Respond strictly with a single compact JSON object matching: '
+      '{"vendorName": string, "reportTitle": string, "reportDate": "YYYY-MM-DD"|null, '
+      '"observations": [{"label": string, "numericValue": number|null, '
+      '"textValue": string|null, "unit": string|null, "refLow": number|null, '
+      '"refHigh": number|null, "rawReferenceText": string|null, "sourcePage": integer}]}. '
       'Never invent measurements or reference ranges.';
 
   static String buildUserPrompt(IngestedPdfDocument document) {

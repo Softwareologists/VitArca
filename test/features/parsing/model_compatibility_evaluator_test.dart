@@ -4,6 +4,7 @@ import 'package:open_health/core/errors/app_failure.dart';
 import 'package:open_health/core/utils/result.dart';
 import 'package:open_health/features/parsing/data/method_channel_device_capability_service.dart';
 import 'package:open_health/features/parsing/domain/device_capability.dart';
+import 'package:open_health/features/parsing/domain/local_model_models.dart';
 import 'package:open_health/features/parsing/domain/model_compatibility_evaluator.dart';
 
 void main() {
@@ -124,7 +125,7 @@ void main() {
       );
     });
 
-    test('6 GB device recommends Phi-4 mini when memory is healthy and downgrades under memory pressure', () {
+    test('6 GB device recommends Qwen 2.5 3B when memory is healthy and downgrades under memory pressure', () {
       const healthySixGb = DeviceCapability(
         totalRamMb: 6144,
         availableRamMb: 3400,
@@ -137,15 +138,15 @@ void main() {
           a.spec.id: a,
       };
       expect(
-        healthy['phi4_mini_3_8b_q4']?.status,
+        healthy['qwen2_5_3b_q4']?.status,
         equals(ModelCompatibilityStatus.recommended),
       );
       expect(
-        healthy['nuextract_1_5_3_8b_q4']?.status,
+        healthy['phi4_mini_3_8b_q4']?.status,
         equals(ModelCompatibilityStatus.supported),
       );
       expect(
-        healthy['qwen2_5_3b_q4']?.status,
+        healthy['nuextract_1_5_3_8b_q4']?.status,
         equals(ModelCompatibilityStatus.supported),
       );
       expect(
@@ -155,7 +156,7 @@ void main() {
 
       const pressuredSixGb = DeviceCapability(
         totalRamMb: 6144,
-        availableRamMb: 2900,
+        availableRamMb: 2700,
         freeStorageMb: 8192,
         platform: 'ios',
       );
@@ -165,8 +166,12 @@ void main() {
           a.spec.id: a,
       };
       expect(
-        pressured['qwen2_5_3b_q4']?.status,
+        pressured['qwen2_5_1_5b_q4']?.status,
         equals(ModelCompatibilityStatus.recommended),
+      );
+      expect(
+        pressured['qwen2_5_3b_q4']?.reason,
+        equals(ModelIncompatibilityReason.insufficientAvailableRam),
       );
       expect(
         pressured['nuextract_1_5_3_8b_q4']?.reason,
@@ -293,5 +298,35 @@ void main() {
         );
       },
     );
+  });
+
+  test('LocalModelCatalog.builtIn satisfies hardware-adaptive tier and integrity invariants', () {
+    final models = LocalModelCatalog.builtIn;
+    expect(models.length, greaterThanOrEqualTo(7));
+
+    final ids = models.map((m) => m.id).toSet();
+    expect(ids.length, equals(models.length));
+
+    final shaRegex = RegExp(r'^[0-9a-f]{64}$');
+    for (final spec in models) {
+      expect(spec.downloadUrl, startsWith('https://'));
+      expect(shaRegex.hasMatch(spec.sha256), isTrue, reason: spec.id);
+      expect(spec.expectedSizeBytes, greaterThan(0));
+      expect(spec.minRamMb, greaterThanOrEqualTo(2048));
+      expect(spec.minFreeStorageMb, greaterThanOrEqualTo(1024));
+      expect(spec.minAvailableRamMb, greaterThan(0));
+    }
+
+    expect(
+      models.any(
+        (m) => m.tier == ModelRamTier.ultraLight && m.minRamMb == 2048,
+      ),
+      isTrue,
+    );
+    expect(
+      models.any((m) => m.modality == ModelModality.visionLanguage),
+      isTrue,
+    );
+    expect(models.any((m) => m.modality == ModelModality.textOnly), isTrue);
   });
 }
