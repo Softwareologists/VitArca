@@ -10,10 +10,11 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - [x] **T4**: PDF Ingestion, Page Rendering & Retention Policy *(depends on T2)*
 - [x] **T5**: Pluggable Parsing Pipeline & Deterministic Baseline Extractor *(depends on T3, T4)*
 - [x] **T6**: On-Device Local AI Extraction (Model Manager + Local LLM & OCR) *(depends on T5)*
+- [ ] **T6.5**: Hardware-Adaptive Model Tiering, Capability Gating & Model Benchmark *(depends on T6)*
 - [ ] **T7**: Optional BYOK LLM Extractor *(depends on T5)*
 - [ ] **T8**: Learned Lab Layout Templates & Fast-Path Cache *(depends on T5, T6)*
 - [ ] **T9**: Multi-Profile Management & App Shell Navigation *(depends on T3)*
-- [ ] **T10**: PDF Import, Human-in-the-Loop Review/Edit UI & Template Learning *(depends on T6, T7, T8, T9)*
+- [ ] **T10**: PDF Import, Human-in-the-Loop Review/Edit UI & Template Learning *(depends on T6.5, T7, T8, T9)*
 - [ ] **T11**: Medical Records Timeline, Search & Report Detail View *(depends on T9, T10)*
 - [ ] **T12**: Lab Metric Trend Charts & Reference Range Visualization *(depends on T3, T11)*
 - [ ] **T13**: Biometric / PIN App Lock & Secure Key Management *(depends on T2, T9)*
@@ -54,6 +55,10 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - **T6: On-Device Local AI Extraction (Model Manager + Local LLM & OCR)**
   - **Scope**: On-device OCR fallback for scanned pages, GGUF Model Manager (download/progress/delete, SHA-256 verification, RAM tier guidance), and schema-constrained local LLM extractor with heuristic fallback.
   - **Behavioral Verification**: Tests verify checksum rejection on corrupted model files, prompt-to-draft mapping and malformed JSON recovery with stubbed inference, and fallback when no model is installed.
+
+- **T6.5: Hardware-Adaptive Model Tiering, Capability Gating & Model Benchmark**
+  - **Scope**: Native `DeviceCapabilityService` (Android `ActivityManager` + `StatFs` + `Build.SOC_MODEL` / iOS `ProcessInfo.physicalMemory` + `os_proc_available_memory()` + free disk space via `MethodChannel`), `ModelCompatibilityEvaluator` classifying each model as `recommended`, `supported`, or `unsupported(reason)` so UI disables options the device cannot safely run (supporting `NuExtract-tiny` 0.5B down to the lowest local tier >= 2 GB RAM / >= 1 GB free storage, scaling up through `SmolDocling-256M`, `Qwen2.5-1.5B/3B`, `NuExtract 3–4B`, `Phi-4-mini`, and `Gemma 3n` multimodal on flagships), plus a reproducible benchmark using public anonymized lab reports from the web comparing extraction accuracy, JSON validity, latency, and RAM across candidate models vs. the heuristic baseline (`docs/MODEL_BENCHMARK.md`, finalizing `LocalModelCatalog`).
+  - **Behavioral Verification**: Tests verify capability-based tier selection and strict disabling/rejection of unsupported models across simulated 2 GB, 4 GB, 6 GB, and 8 GB device profiles (including low-storage rejection), plus reproducible benchmark evaluation assertions.
 
 - **T7: Optional BYOK LLM Extractor**
   - **Scope**: User-configured OpenAI-compatible, Gemini, and local Ollama providers with secure key storage, explicit privacy opt-in toggle, and connection test.
