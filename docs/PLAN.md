@@ -6,7 +6,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 
 - [x] **T1**: Flutter Environment Setup & Project Scaffold
 - [x] **T2**: Encrypted & Zstd-Compressed Storage Engine *(depends on T1)*
-- [ ] **T3**: HL7 FHIR R4 Domain Layer, Source Provenance & Metric Normalization *(depends on T2)*
+- [x] **T3**: HL7 FHIR R4 Domain Layer, Source Provenance & Metric Normalization *(depends on T2)*
 - [ ] **T4**: PDF Ingestion, Page Rendering & Retention Policy *(depends on T2)*
 - [ ] **T5**: Pluggable Parsing Pipeline & Deterministic Baseline Extractor *(depends on T3, T4)*
 - [ ] **T6**: On-Device Local AI Extraction (Model Manager + Local LLM & OCR) *(depends on T5)*
