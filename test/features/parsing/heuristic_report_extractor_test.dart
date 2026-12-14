@@ -1,0 +1,229 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:open_health/core/fhir/fhir_provenance.dart';
+import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:open_health/core/normalization/metric_normalizer.dart';
+import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
+import 'package:open_health/features/parsing/domain/draft_to_fhir_mapper.dart';
+import 'package:open_health/features/parsing/domain/heuristic_report_extractor.dart';
+import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
+
+void main() {
+  late MetricNormalizer normalizer;
+  late HeuristicReportExtractor extractor;
+  late DraftToFhirMapper mapper;
+
+  setUp(() {
+    normalizer = MetricNormalizer();
+    extractor = HeuristicReportExtractor(normalizer);
+    mapper = DraftToFhirMapper(normalizer);
+  });
+
+  test('extracts multi-space tabular Quest-style layout with flags and upper-bound ranges', () async {
+    final doc = _docFromText(
+      fileName: 'quest_metabolic.pdf',
+      text: '''
+Quest Diagnostics Laboratory Report
+Patient: Jane Doe
+DOB: 1990-04-12
+Reported: 2026-10-14
+Comprehensive Metabolic & Lipid Panel
+
+Test Name                 Result    Flag   Units     Reference Range
+Hemoglobin                14.4             g/dL      12.0 - 17.5
+Fasting Glucose           118       H      mg/dL     70 - 99
+LDL Cholesterol           132       HIGH   mg/dL     < 100
+Potassium                 3.2       L      mmol/L    3.5 - 5.1
+White Blood Cell Count    6.8              10*3/uL   4.0 - 11.0
+''',
+    );
+
+    final result = await extractor.extract(doc);
+    expect(result, isA<Success<ParsedReportDraft>>());
+    final draft = (result as Success<ParsedReportDraft>).value;
+
+    expect(draft.vendorName, contains('Quest Diagnostics'));
+    expect(draft.reportDate, equals(DateTime.utc(2026, 10, 14)));
+    expect(draft.observations, hasLength(5));
+
+    final glucose = draft.observations[1];
+    expect(glucose.canonicalCode, equals('2345-7'));
+    expect(glucose.numericValue, equals(118));
+    expect(glucose.unit, equals('mg/dL'));
+    expect(glucose.refLow, equals(70));
+    expect(glucose.refHigh, equals(99));
+
+    final ldl = draft.observations[2];
+    expect(ldl.canonicalCode, equals('13457-7'));
+    expect(ldl.numericValue, equals(132));
+    expect(ldl.refLow, isNull);
+    expect(ldl.refHigh, equals(100));
+
+    final potassium = draft.observations[3];
+    expect(potassium.rawLabel, equals('Potassium'));
+    expect(potassium.numericValue, equals(3.2));
+    expect(potassium.unit, equals('mmol/L'));
+    expect(potassium.refLow, equals(3.5));
+    expect(potassium.refHigh, equals(5.1));
+  });
+
+  test('extracts colon key-value layout with parenthesized/bracketed ranges and qualitative values', () async {
+    final doc = _docFromText(
+      fileName: 'portal_export.pdf',
+      text: '''
+Apollo Medical Clinic
+Report Date: 18 Nov 2026
+Thyroid & Glycemic Profile
+FBS: 6.1 mmol/L (Ref: 3.9 - 5.5)
+HbA1c: 48 mmol/mol [20 - 42]
+TSH: 2.1 mIU/L (0.4 - 4.0)
+Urine Ketones: Negative
+''',
+    );
+
+    final result = await extractor.extract(doc);
+    expect(result, isA<Success<ParsedReportDraft>>());
+    final draft = (result as Success<ParsedReportDraft>).value;
+
+    expect(draft.vendorName, equals('Apollo Medical Clinic'));
+    expect(draft.reportDate, equals(DateTime.utc(2026, 11, 18)));
+    expect(draft.observations, hasLength(4));
+
+    final fbs = draft.observations[0];
+    expect(fbs.canonicalCode, equals('2345-7'));
+    expect(fbs.numericValue, equals(6.1));
+    expect(fbs.unit, equals('mmol/L'));
+    expect(fbs.refLow, equals(3.9));
+    expect(fbs.refHigh, equals(5.5));
+
+    final hba1c = draft.observations[1];
+    expect(hba1c.canonicalCode, equals('4548-4'));
+    expect(hba1c.numericValue, equals(48));
+    expect(hba1c.unit, equals('mmol/mol'));
+    expect(hba1c.refLow, equals(20));
+    expect(hba1c.refHigh, equals(42));
+
+    final ketones = draft.observations[3];
+    expect(ketones.rawLabel, equals('Urine Ketones'));
+    expect(ketones.textValue, equals('Negative'));
+  });
+
+  test('extracts pipe-delimited multi-page report and normalizes via DraftToFhirMapper', () async {
+    const doc = IngestedPdfDocument(
+      fileName: 'synlab_panel.pdf',
+      sha256: 'deadbeef',
+      sizeBytes: 1024,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+SYNLAB Diagnostics
+Collected: 05/12/2026
+Analyte | Result | Unit | Reference
+Hemoglobin | 142 | g/L | 120 - 175
+Creatinine | 88.4 | µmol/L | 53 - 115
+Page 1 of 2
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+        IngestedPdfPage(
+          pageNumber: 2,
+          width: 595,
+          height: 842,
+          fullText: '''
+eGFR | 85 | mL/min/1.73m2 | >= 60
+Hepatitis B Surface Antigen | Non-Reactive | | Non-Reactive
+Page 2 of 2
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    final extracted = await extractor.extract(doc);
+    expect(extracted, isA<Success<ParsedReportDraft>>());
+    final draft = (extracted as Success<ParsedReportDraft>).value;
+
+    expect(draft.observations, hasLength(4));
+    expect(draft.observations[2].sourcePage, equals(2));
+    expect(draft.observations[2].refLow, equals(60));
+    expect(draft.observations[3].textValue, equals('Non-Reactive'));
+
+    final mapped = mapper.map(
+      draft: draft,
+      patientId: 'p1',
+      reportId: 'rep-synlab',
+      attachmentSha256: doc.sha256,
+    );
+
+    expect(
+      mapped.report.provenance.sourceType,
+      equals(RecordSourceType.labPdf),
+    );
+    expect(mapped.report.provenance.sourceName, equals('SYNLAB Diagnostics'));
+    expect(mapped.report.attachmentSha256, equals('deadbeef'));
+    expect(mapped.observations, hasLength(4));
+
+    final normHb = normalizer.normalizeObservation(mapped.observations[0]);
+    expect(normHb.canonicalCode, equals('718-7'));
+    expect(normHb.normalizedValue, closeTo(14.2, 0.01));
+    expect(normHb.normalizedUnit, equals('g/dL'));
+    expect(normHb.interpretation, equals(ObservationInterpretation.normal));
+
+    final normCr = normalizer.normalizeObservation(mapped.observations[1]);
+    expect(normCr.canonicalCode, equals('2160-0'));
+    expect(normCr.normalizedValue, closeTo(1.0, 0.01));
+    expect(normCr.normalizedUnit, equals('mg/dL'));
+  });
+
+  test('skips malformed rows, comments, and metadata noise without producing garbage observations', () async {
+    final doc = _docFromText(
+      fileName: 'noisy_report.pdf',
+      text: '''
+City Pathology Lab
+Patient Name: John Smith
+Phone: 555-0199
+---
+Test         Result     Units     Range
+ALT          Pending    U/L       7 - 55
+AST          ---        U/L       8 - 48
+Comment: Sample slightly hemolyzed
+Triglycerides  180  H   mg/dL     < 150
+12345
+''',
+    );
+
+    final result = await extractor.extract(doc);
+    expect(result, isA<Success<ParsedReportDraft>>());
+    final draft = (result as Success<ParsedReportDraft>).value;
+
+    expect(draft.observations, hasLength(1));
+    expect(draft.observations.first.canonicalCode, equals('2571-8'));
+    expect(draft.observations.first.numericValue, equals(180));
+  });
+}
+
+IngestedPdfDocument _docFromText({
+  required String fileName,
+  required String text,
+}) {
+  return IngestedPdfDocument(
+    fileName: fileName,
+    sha256: 'hash-$fileName',
+    sizeBytes: text.length,
+    pages: [
+      IngestedPdfPage(
+        pageNumber: 1,
+        width: 595,
+        height: 842,
+        fullText: text,
+        blocks: const [],
+        isLikelyScanned: false,
+      ),
+    ],
+  );
+}
