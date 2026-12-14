@@ -1,0 +1,110 @@
+# OpenHealth Implementation Plan
+
+Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral tests, and committed in a single agentic coding session.
+
+## Progress Checklist
+
+- [x] **T1**: Flutter Environment Setup & Project Scaffold
+- [ ] **T2**: Encrypted & Zstd-Compressed Storage Engine *(depends on T1)*
+- [ ] **T3**: HL7 FHIR R4 Domain Layer, Source Provenance & Metric Normalization *(depends on T2)*
+- [ ] **T4**: PDF Ingestion, Page Rendering & Retention Policy *(depends on T2)*
+- [ ] **T5**: Pluggable Parsing Pipeline & Deterministic Baseline Extractor *(depends on T3, T4)*
+- [ ] **T6**: On-Device Local AI Extraction (Model Manager + Local LLM & OCR) *(depends on T5)*
+- [ ] **T7**: Optional BYOK LLM Extractor *(depends on T5)*
+- [ ] **T8**: Learned Lab Layout Templates & Fast-Path Cache *(depends on T5, T6)*
+- [ ] **T9**: Multi-Profile Management & App Shell Navigation *(depends on T3)*
+- [ ] **T10**: PDF Import, Human-in-the-Loop Review/Edit UI & Template Learning *(depends on T6, T7, T8, T9)*
+- [ ] **T11**: Medical Records Timeline, Search & Report Detail View *(depends on T9, T10)*
+- [ ] **T12**: Lab Metric Trend Charts & Reference Range Visualization *(depends on T3, T11)*
+- [ ] **T13**: Biometric / PIN App Lock & Secure Key Management *(depends on T2, T9)*
+- [ ] **T14**: FHIR R4 Export/Import & Encrypted Local Backup/Restore *(depends on T3, T13)*
+- [ ] **T15**: Zero-Knowledge Cloud Auto-Backup (Google Drive & iCloud Drive) *(depends on T14)*
+- [ ] **T16**: Extensible Health Sync Core, Data Type Registry & Dedup Engine *(depends on T3)*
+- [ ] **T17**: Android Health Connect & Apple HealthKit Adapters + Sync UI *(depends on T9, T16)*
+- [ ] **T18**: Unified Multi-Source PDF Report Generator (Snapshot & Trend Summary) *(depends on T12, T17)*
+
+---
+
+## Task Specifications
+
+### Phase 1: Environment & Foundation
+
+- **T1: Flutter Environment Setup & Project Scaffold**
+  - **Scope**: Install Flutter SDK in `LinuxData`, configure `PUB_CACHE` and Android SDK linkage, initialize Git repo on `main`, write `docs/ARCHITECTURE.md`, `docs/PLAN.md`, `AGENTS.md`, configure strict `analysis_options.yaml`, and scaffold core types (`Result`, `AppFailure`) and minimal Material 3 app shell (`go_router` + `ProviderScope`).
+  - **Behavioral Verification**: `flutter analyze` passes with 0 issues; `flutter test` passes app shell smoke test.
+
+- **T2: Encrypted & Zstd-Compressed Storage Engine**
+  - **Scope**: Set up `drift` with SQLCipher, schema migrations, Zstd compression codec (supporting dictionary compression), and SHA-256 content-addressed PDF blob storage.
+  - **Behavioral Verification**: Real DB + Zstd tests verify round-trip fidelity, failure when opening DB with wrong key, SHA-256 deduplication of identical attachments, and meaningful compression ratio on FHIR-like JSON.
+
+- **T3: HL7 FHIR R4 Domain Layer, Source Provenance & Metric Normalization**
+  - **Scope**: Canonical FHIR R4 models (`Patient`, `DiagnosticReport`, `Observation`, `DocumentReference`, `Bundle`), repository persistence storing compressed FHIR blobs + relational index rows with mandatory `source_type`/`source_name`, LOINC/alias lab catalog, UCUM unit conversion (`mg/dL` ↔ `mmol/L`, etc.), and reference-range flagging.
+  - **Behavioral Verification**: Tests verify FHIR R4 round-trip serialization, multi-lab alias/unit normalization to a single canonical metric, accurate unit conversion, and abnormal-flag computation.
+
+### Phase 2: PDF Ingestion & Local-First Parsing
+
+- **T4: PDF Ingestion, Page Rendering & Retention Policy**
+  - **Scope**: `PdfIngestionService` to import PDFs, extract native text + layout blocks, detect scanned/image-only pages, render previews, and enforce global + per-import PDF retention settings.
+  - **Behavioral Verification**: Fixture tests across digital and image-only PDFs verify text/layout extraction, scanned detection, and that "discard PDF" removes the attachment while keeping FHIR records.
+
+- **T5: Pluggable Parsing Pipeline & Deterministic Baseline Extractor**
+  - **Scope**: `ReportExtractor` pipeline contract (`ParsedReportDraft` with confidence and source page refs) and zero-dependency heuristic/table extractor.
+  - **Behavioral Verification**: Multi-layout synthetic lab fixture tests verify accurate extraction of test names, numeric/qualitative values, units, and reference ranges, plus graceful handling of malformed rows.
+
+- **T6: On-Device Local AI Extraction (Model Manager + Local LLM & OCR)**
+  - **Scope**: On-device OCR fallback for scanned pages, GGUF Model Manager (download/progress/delete, SHA-256 verification, RAM tier guidance), and schema-constrained local LLM extractor with heuristic fallback.
+  - **Behavioral Verification**: Tests verify checksum rejection on corrupted model files, prompt-to-draft mapping and malformed JSON recovery with stubbed inference, and fallback when no model is installed.
+
+- **T7: Optional BYOK LLM Extractor**
+  - **Scope**: User-configured OpenAI-compatible, Gemini, and local Ollama providers with secure key storage, explicit privacy opt-in toggle, and connection test.
+  - **Behavioral Verification**: Local mock HTTP server tests verify auth/request formatting, response parsing, timeout handling, and zero network calls when BYOK is disabled.
+
+- **T8: Learned Lab Layout Templates & Fast-Path Cache**
+  - **Scope**: Layout fingerprinting, `layout_templates` persistence, management UI (view/reset learned templates), deterministic fast-path extraction on template hit, and fallback to LLM on structural drift.
+  - **Behavioral Verification**: Tests verify that confirming a parsed layout allows a subsequent report from the same vendor to parse deterministically without invoking the LLM, and structural mutations trigger fallback.
+
+### Phase 3: Core User Experience
+
+- **T9: Multi-Profile Management & App Shell Navigation**
+  - **Scope**: `go_router` bottom/rail navigation shell, family profile switcher backed by FHIR `Patient`, and strict profile isolation across all queries.
+  - **Behavioral Verification**: Tests verify switching profiles isolates all reports, observations, and charts, and deleting a profile cleans up its associated data.
+
+- **T10: PDF Import, Human-in-the-Loop Review/Edit UI & Template Learning**
+  - **Scope**: End-to-end import flow: pick PDF → run extraction pipeline → side-by-side preview & editable extracted table (low-confidence highlights, add/edit/remove rows, PDF retention toggle) → save FHIR records and learn/update layout template.
+  - **Behavioral Verification**: Widget/integration tests verify user edits override parser output in persisted FHIR records, cancellation discards uncommitted state, and confirmation persists the layout template.
+
+- **T11: Medical Records Timeline, Search & Report Detail View**
+  - **Scope**: Chronological report timeline, full-text/metric/vendor/date-range search, grouped panel detail screen with abnormal badges, and retained PDF viewer.
+  - **Behavioral Verification**: Tests verify search matches across aliases, vendors, and source types; abnormal flags render accurately; and discarded-PDF reports render cleanly.
+
+- **T12: Lab Metric Trend Charts & Reference Range Visualization**
+  - **Scope**: Interactive trend charts per canonical metric with shaded normal reference bands, out-of-range markers, unit toggle, and tap-to-inspect source report.
+  - **Behavioral Verification**: Tests verify multi-lab observations in different units plot on one normalized series, reference bands render accurately, and sparse/qualitative metrics degrade cleanly.
+
+### Phase 4: Security, Interoperability & Cloud Backup
+
+- **T13: Biometric / PIN App Lock & Secure Key Management**
+  - **Scope**: Platform keystore storage for SQLCipher key, PIN + Biometric lock screen, background auto-lock timeout, and PIN rotation flow.
+  - **Behavioral Verification**: Tests verify locked state blocks record access, failed attempts throttle/reject cleanly, and changing PIN preserves DB readability.
+
+- **T14: FHIR R4 Export/Import & Encrypted Local Backup/Restore**
+  - **Scope**: Standard FHIR R4 `Bundle` export/import and passphrase-encrypted `.ohbackup` archives (Argon2id/PBKDF2 + AES-256-GCM + Zstd FHIR Bundle + optional attachments) with conflict-safe restore.
+  - **Behavioral Verification**: Wipe-and-restore round-trip tests verify full fidelity across profiles/attachments, wrong-passphrase rejection, and FHIR R4 Bundle structural validity.
+
+- **T15: Zero-Knowledge Cloud Auto-Backup (Google Drive & iCloud Drive)**
+  - **Scope**: Pluggable `CloudBackupProvider` with Google Drive (`appDataFolder`) and iCloud Drive adapters, debounced/scheduled auto-backup (Wi-Fi-only toggle, rolling retention), and cloud restore UI.
+  - **Behavioral Verification**: Fake-cloud tests verify only encrypted `.ohbackup` payloads are uploaded, wrong-key/corrupted restores fail safely, and retention pruning deletes stale snapshots.
+
+### Phase 5: Health Platform Integrations & Unified PDF Export
+
+- **T16: Extensible Health Sync Core, Data Type Registry & Dedup Engine**
+  - **Scope**: Declarative `HealthDataTypeRegistry` for registering platform types, bidirectional sync orchestrator, incremental sync checkpoints, and cross-source deduplication.
+  - **Behavioral Verification**: Fake-adapter tests verify bidirectional sync, idempotency (no duplicates on re-sync), incremental delta sync, and declarative registration of new types.
+
+- **T17: Android Health Connect & Apple HealthKit Adapters + Sync UI**
+  - **Scope**: `HealthConnectAdapter` (Android) and `HealthKitAdapter` (iOS) for core vitals/activity/glucose types + extensible clinical hooks, per-type permission/direction toggles, and sync status UI.
+  - **Behavioral Verification**: Adapter contract tests verify permission gating, FHIR `Observation` mapping, and graceful degradation on unsupported platforms (e.g., Linux desktop).
+
+- **T18: Unified Multi-Source PDF Report Generator (Snapshot & Trend Summary)**
+  - **Scope**: Cross-source PDF generator combining lab PDFs, vendor diagnostics (e.g., BP, ECG), and health platform metrics into either a **Latest Snapshot** or **Trend Summary** (with embedded charts, summary stats, and source provenance), filterable by profile, date range, metrics, and sources, with native share/save.
+  - **Behavioral Verification**: Tests verify multi-source aggregation, unit normalization across sources in generated PDF data, and clean rendering with sparse/missing metrics.
