@@ -52,20 +52,69 @@ class LlmExtractionJsonParser {
       '"refHigh": number|null, "rawReferenceText": string|null, "sourcePage": integer}]}. '
       'Never invent measurements or reference ranges.';
 
+  static String extractPageText(IngestedPdfPage page) {
+    final text = page.fullText.trim();
+    if (text.isNotEmpty) return text;
+    if (page.blocks.isEmpty) return '';
+
+    final sorted = [...page.blocks]
+      ..sort((a, b) {
+        final topDiff = (a.top - b.top).abs();
+        if (topDiff > 4.0) return a.top.compareTo(b.top);
+        return a.left.compareTo(b.left);
+      });
+
+    final lines = <String>[];
+    var currentTop = sorted.first.top;
+    var parts = <String>[];
+    for (final block in sorted) {
+      final chunk = block.text.trim();
+      if (chunk.isEmpty) continue;
+      if ((block.top - currentTop).abs() > 4.0) {
+        if (parts.isNotEmpty) lines.add(parts.join('   '));
+        parts = [chunk];
+        currentTop = block.top;
+      } else {
+        parts.add(chunk);
+      }
+    }
+    if (parts.isNotEmpty) {
+      lines.add(parts.join('   '));
+    }
+    return lines.join('\n').trim();
+  }
+
+  static String buildPagePrompt(
+    IngestedPdfDocument document,
+    IngestedPdfPage page,
+  ) {
+    final buffer = StringBuffer()
+      ..writeln('File: ${document.fileName}')
+      ..writeln('--- PAGE ${page.pageNumber} ---')
+      ..writeln(extractPageText(page));
+    return buffer.toString().trim();
+  }
+
   static String buildUserPrompt(IngestedPdfDocument document) {
     final buffer = StringBuffer()..writeln('File: ${document.fileName}');
     for (final page in document.pages) {
       buffer
         ..writeln('--- PAGE ${page.pageNumber} ---')
-        ..writeln(page.fullText.trim());
+        ..writeln(extractPageText(page));
     }
     return buffer.toString().trim();
   }
+
+  static String defaultTitleFromFileName(String fileName) =>
+      _stemFromFileName(fileName);
 
   Result<ParsedReportDraft> parseResponse({
     required String rawOutput,
     required ExtractionStrategy strategy,
     required String fallbackFileName,
+    int defaultPage = 1,
+    bool forceDefaultPage = false,
+    int observationIdOffset = 0,
   }) {
     final jsonMap = _decodeJsonObject(rawOutput);
     if (jsonMap == null) {
@@ -91,7 +140,12 @@ class LlmExtractionJsonParser {
         continue;
       }
 
-      final parsed = _parseObservationRow(entry, index: i + 1);
+      final parsed = _parseObservationRow(
+        entry,
+        index: observationIdOffset + i + 1,
+        defaultPage: defaultPage,
+        forceDefaultPage: forceDefaultPage,
+      );
       if (parsed == null) {
         warnings.add('Skipped incomplete observation entry at index $i.');
         continue;
@@ -129,6 +183,8 @@ class LlmExtractionJsonParser {
   ExtractedObservationDraft? _parseObservationRow(
     Map<String, Object?> row, {
     required int index,
+    required int defaultPage,
+    required bool forceDefaultPage,
   }) {
     final rawLabel =
         _nonEmptyString(row['label']) ?? _nonEmptyString(row['name']);
@@ -150,7 +206,9 @@ class LlmExtractionJsonParser {
     final rawRefText = _nonEmptyString(row['rawReferenceText']);
 
     final rawPage = row['sourcePage'];
-    final sourcePage = rawPage is int && rawPage >= 1 ? rawPage : 1;
+    final sourcePage = forceDefaultPage
+        ? defaultPage
+        : (rawPage is int && rawPage >= 1 ? rawPage : defaultPage);
 
     final resolved = _normalizer.resolveMetric(rawLabel);
 
@@ -248,7 +306,7 @@ class LlmExtractionJsonParser {
     return DateTime.tryParse(trimmed)?.toUtc();
   }
 
-  String _stemFromFileName(String fileName) {
+  static String _stemFromFileName(String fileName) {
     final trimmed = fileName.replaceFirst(
       RegExp(r'\.pdf$', caseSensitive: false),
       '',
