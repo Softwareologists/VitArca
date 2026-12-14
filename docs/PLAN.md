@@ -103,7 +103,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 
 - **T17: Android Health Connect & Apple HealthKit Adapters + Sync UI**
   - **Scope**: `HealthConnectAdapter` (Android) and `HealthKitAdapter` (iOS) for core vitals/activity/glucose types + extensible clinical hooks, per-type permission/direction toggles, and sync status UI.
-  - **Behavioral Verification**: Adapter contract tests verify permission gating, FHIR `Observation` mapping, and graceful degradation on unsupported platforms (e.g., Linux desktop).
+  - **Behavioral Verification**: Adapter contract tests verify permission gating, FHIR `Observation` mapping, and graceful degradation when platform services are unavailable.
 
 - **T18: Unified Multi-Source PDF Report Generator (Snapshot & Trend Summary)**
   - **Scope**: Cross-source PDF generator combining lab PDFs, vendor diagnostics (e.g., BP, ECG), and health platform metrics into either a **Latest Snapshot** or **Trend Summary** (with embedded charts, summary stats, and source provenance), filterable by profile, date range, metrics, and sources, with native share/save.

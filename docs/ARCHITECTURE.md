@@ -4,7 +4,7 @@ This document defines the upfront architecture and coding standards for **OpenHe
 
 ## 1. Tech Stack
 
-- **Framework**: Flutter (targets: Android, iOS, Linux desktop).
+- **Framework**: Flutter (targets: Android, iOS; direct testing on Android).
 - **State Management**: `flutter_riverpod` with explicit providers (avoid `@riverpod` codegen; reserve codegen for `drift_dev`).
 - **Routing**: `go_router`.
 - **Canonical Health Format**: HL7 FHIR R4 (`Patient`, `DiagnosticReport`, `Observation`, `DocumentReference`, `Bundle`).
