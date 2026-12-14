@@ -5,7 +5,9 @@ import 'package:http/http.dart' as http;
 import 'package:open_health/core/errors/app_failure.dart';
 import 'package:open_health/core/storage/database/app_database.dart';
 import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/parsing/domain/device_capability.dart';
 import 'package:open_health/features/parsing/domain/local_model_models.dart';
+import 'package:open_health/features/parsing/domain/model_compatibility_evaluator.dart';
 import 'package:path/path.dart' as p;
 
 class FileLocalModelManager implements LocalModelManager {
@@ -14,6 +16,8 @@ class FileLocalModelManager implements LocalModelManager {
     required this._db,
     http.Client? httpClient,
     List<LocalModelSpec>? catalog,
+    this._capabilityService,
+    this._compatibilityEvaluator = const ModelCompatibilityEvaluator(),
   }) : _httpClient = httpClient ?? http.Client(),
        _ownsClient = httpClient == null,
        _catalog = catalog ?? LocalModelCatalog.builtIn;
@@ -25,6 +29,8 @@ class FileLocalModelManager implements LocalModelManager {
   final http.Client _httpClient;
   final bool _ownsClient;
   final List<LocalModelSpec> _catalog;
+  final DeviceCapabilityService? _capabilityService;
+  final ModelCompatibilityEvaluator _compatibilityEvaluator;
 
   @override
   List<LocalModelSpec> get catalog => _catalog;
@@ -61,6 +67,20 @@ class FileLocalModelManager implements LocalModelManager {
         )..where((s) => s.key.equals(_activeModelKey))).go();
         return const Success(null);
       }
+
+      final spec = _findSpec(modelId);
+      if (spec == null) {
+        return Failure(ValidationFailure('Unknown model id: $modelId'));
+      }
+
+      final capabilityFailure = await _checkCompatibility(
+        spec: spec,
+        checkStorageWhenNotInstalled: true,
+      );
+      if (capabilityFailure != null) {
+        return Failure(capabilityFailure);
+      }
+
       await _db
           .into(_db.syncState)
           .insertOnConflictUpdate(
@@ -99,6 +119,14 @@ class FileLocalModelManager implements LocalModelManager {
     required LocalModelSpec spec,
     void Function(int receivedBytes, int totalBytes)? onProgress,
   }) async {
+    final capabilityFailure = await _checkCompatibility(
+      spec: spec,
+      checkStorageWhenNotInstalled: false,
+    );
+    if (capabilityFailure != null) {
+      return Failure(capabilityFailure);
+    }
+
     await _modelsDir.create(recursive: true);
     final finalFile = File(p.join(_modelsDir.path, spec.fileName));
     final partFile = File('${finalFile.path}.part');
@@ -206,6 +234,37 @@ class FileLocalModelManager implements LocalModelManager {
   LocalModelSpec? _findSpec(String modelId) {
     for (final item in _catalog) {
       if (item.id == modelId) return item;
+    }
+    return null;
+  }
+
+  Future<AppFailure?> _checkCompatibility({
+    required LocalModelSpec spec,
+    required bool checkStorageWhenNotInstalled,
+  }) async {
+    final capabilityService = _capabilityService;
+    if (capabilityService == null) return null;
+
+    final capabilityResult = await capabilityService.getCapabilities();
+    if (capabilityResult is Failure<DeviceCapability>) {
+      return capabilityResult.error;
+    }
+    final capability = (capabilityResult as Success<DeviceCapability>).value;
+    final isAlreadyInstalled = checkStorageWhenNotInstalled
+        ? await File(p.join(_modelsDir.path, spec.fileName)).exists()
+        : false;
+
+    final assessment = _compatibilityEvaluator.evaluateModel(
+      spec: spec,
+      capability: capability,
+      catalog: _catalog,
+      isAlreadyInstalled: isAlreadyInstalled,
+    );
+    if (assessment.isUnsupported) {
+      return ValidationFailure(
+        assessment.reasonMessage ??
+            'Model ${spec.id} cannot safely run on this device.',
+      );
     }
     return null;
   }

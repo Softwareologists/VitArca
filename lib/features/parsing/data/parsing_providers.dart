@@ -3,19 +3,36 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_health/core/fhir/fhir_providers.dart';
 import 'package:open_health/core/storage/storage_providers.dart';
+import 'package:open_health/core/utils/result.dart';
 import 'package:open_health/features/ingestion/data/ingestion_providers.dart';
 import 'package:open_health/features/parsing/data/file_local_model_manager.dart';
+import 'package:open_health/features/parsing/data/method_channel_device_capability_service.dart';
 import 'package:open_health/features/parsing/data/method_channel_local_llm_runtime.dart';
 import 'package:open_health/features/parsing/data/mlkit_ocr_engine.dart';
+import 'package:open_health/features/parsing/domain/device_capability.dart';
 import 'package:open_health/features/parsing/domain/draft_to_fhir_mapper.dart';
 import 'package:open_health/features/parsing/domain/heuristic_report_extractor.dart';
 import 'package:open_health/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:open_health/features/parsing/domain/local_llm_extractor.dart';
 import 'package:open_health/features/parsing/domain/local_model_models.dart';
+import 'package:open_health/features/parsing/domain/model_compatibility_evaluator.dart';
 import 'package:open_health/features/parsing/domain/ocr_engine.dart';
 import 'package:open_health/features/parsing/domain/parsing_pipeline.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
+final deviceCapabilityServiceProvider = Provider<DeviceCapabilityService>(
+  (ref) => MethodChannelDeviceCapabilityService(),
+);
+
+final deviceCapabilityProvider = FutureProvider<Result<DeviceCapability>>(
+  (ref) => ref.watch(deviceCapabilityServiceProvider).getCapabilities(),
+);
+
+final modelCompatibilityEvaluatorProvider =
+    Provider<ModelCompatibilityEvaluator>(
+      (ref) => const ModelCompatibilityEvaluator(),
+    );
 
 final localModelManagerProvider = FutureProvider<LocalModelManager>((
   ref,
@@ -24,10 +41,38 @@ final localModelManagerProvider = FutureProvider<LocalModelManager>((
   final manager = FileLocalModelManager(
     modelsDir: Directory(p.join(dir.path, 'models')),
     db: ref.watch(appDatabaseProvider),
+    capabilityService: ref.watch(deviceCapabilityServiceProvider),
+    compatibilityEvaluator: ref.watch(modelCompatibilityEvaluatorProvider),
   );
   ref.onDispose(manager.dispose);
   return manager;
 });
+
+final modelCompatibilityProvider =
+    FutureProvider<Result<List<ModelCompatibilityAssessment>>>((ref) async {
+      final capabilityResult = await ref.watch(deviceCapabilityProvider.future);
+      return capabilityResult.when(
+        success: (capability) async {
+          final manager = await ref.watch(localModelManagerProvider.future);
+          final installedIds = <String>{};
+          for (final spec in manager.catalog) {
+            final pathResult = await manager.getInstalledModelPath(spec.id);
+            if (pathResult is Success<String?> && pathResult.value != null) {
+              installedIds.add(spec.id);
+            }
+          }
+          final evaluator = ref.watch(modelCompatibilityEvaluatorProvider);
+          return Success(
+            evaluator.evaluateCatalog(
+              capability: capability,
+              catalog: manager.catalog,
+              installedModelIds: installedIds,
+            ),
+          );
+        },
+        failure: Failure.new,
+      );
+    });
 
 final ocrEngineProvider = Provider<OcrEngine>((ref) => MlKitOcrEngine());
 
