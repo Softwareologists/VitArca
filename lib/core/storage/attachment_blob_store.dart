@@ -2,46 +2,21 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
-import 'package:equatable/equatable.dart';
 import 'package:open_health/core/errors/app_failure.dart';
+import 'package:open_health/core/storage/attachment_store.dart';
 import 'package:open_health/core/storage/compression_codec.dart';
 import 'package:open_health/core/storage/database/app_database.dart';
 import 'package:open_health/core/utils/result.dart';
 
-class StoredAttachmentMeta extends Equatable {
-  const StoredAttachmentMeta({
-    required this.sha256,
-    required this.mimeType,
-    required this.originalSizeBytes,
-    required this.compressedSizeBytes,
-    required this.compressionAlgo,
-    required this.deduplicated,
-  });
+export 'package:open_health/core/storage/attachment_store.dart';
 
-  final String sha256;
-  final String mimeType;
-  final int originalSizeBytes;
-  final int compressedSizeBytes;
-  final String compressionAlgo;
-  final bool deduplicated;
-
-  @override
-  List<Object?> get props => [
-    sha256,
-    mimeType,
-    originalSizeBytes,
-    compressedSizeBytes,
-    compressionAlgo,
-    deduplicated,
-  ];
-}
-
-class AttachmentBlobStore {
+class AttachmentBlobStore implements AttachmentStore {
   const AttachmentBlobStore(this._db, this._codec);
 
   final AppDatabase _db;
   final CompressionCodec _codec;
 
+  @override
   Future<Result<StoredAttachmentMeta>> put({
     required Uint8List bytes,
     required String mimeType,
@@ -102,6 +77,7 @@ class AttachmentBlobStore {
     }
   }
 
+  @override
   Future<Result<Uint8List>> get(String contentSha256) async {
     try {
       final row = await (_db.select(
@@ -120,6 +96,7 @@ class AttachmentBlobStore {
     }
   }
 
+  @override
   Future<Result<bool>> deleteIfUnreferenced(String contentSha256) async {
     try {
       final referencingReports =

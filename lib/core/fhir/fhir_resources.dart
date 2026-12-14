@@ -293,6 +293,24 @@ final class FhirDiagnosticReport extends FhirResource {
   @override
   String get resourceType => 'DiagnosticReport';
 
+  FhirDiagnosticReport copyWith({
+    String? attachmentSha256,
+    bool clearAttachment = false,
+  }) {
+    return FhirDiagnosticReport(
+      id: id,
+      patientId: patientId,
+      title: title,
+      effectiveDateTime: effectiveDateTime,
+      observationIds: observationIds,
+      attachmentSha256: clearAttachment
+          ? null
+          : (attachmentSha256 ?? this.attachmentSha256),
+      status: status,
+      provenance: provenance,
+    );
+  }
+
   @override
   Map<String, Object?> toJson() => {
     'resourceType': resourceType,

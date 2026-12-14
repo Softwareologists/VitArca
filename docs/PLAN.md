@@ -7,7 +7,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - [x] **T1**: Flutter Environment Setup & Project Scaffold
 - [x] **T2**: Encrypted & Zstd-Compressed Storage Engine *(depends on T1)*
 - [x] **T3**: HL7 FHIR R4 Domain Layer, Source Provenance & Metric Normalization *(depends on T2)*
-- [ ] **T4**: PDF Ingestion, Page Rendering & Retention Policy *(depends on T2)*
+- [x] **T4**: PDF Ingestion, Page Rendering & Retention Policy *(depends on T2)*
 - [ ] **T5**: Pluggable Parsing Pipeline & Deterministic Baseline Extractor *(depends on T3, T4)*
 - [ ] **T6**: On-Device Local AI Extraction (Model Manager + Local LLM & OCR) *(depends on T5)*
 - [ ] **T7**: Optional BYOK LLM Extractor *(depends on T5)*
@@ -70,7 +70,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
   - **Behavioral Verification**: Tests verify switching profiles isolates all reports, observations, and charts, and deleting a profile cleans up its associated data.
 
 - **T10: PDF Import, Human-in-the-Loop Review/Edit UI & Template Learning**
-  - **Scope**: End-to-end import flow: pick PDF → run extraction pipeline → side-by-side preview & editable extracted table (low-confidence highlights, add/edit/remove rows, PDF retention toggle) → save FHIR records and learn/update layout template.
+  - **Scope**: End-to-end import flow: pick PDF → run extraction pipeline → mobile-first editable review screen (low-confidence highlights, add/edit/remove rows, PDF retention toggle, optional on-demand source inspection without a split-screen PDF viewer) → save FHIR records and learn/update layout template.
   - **Behavioral Verification**: Widget/integration tests verify user edits override parser output in persisted FHIR records, cancellation discards uncommitted state, and confirmation persists the layout template.
 
 - **T11: Medical Records Timeline, Search & Report Detail View**
