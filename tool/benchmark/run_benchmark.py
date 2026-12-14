@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Containerized benchmark runner for OpenHealth on-device GGUF model candidates.
+"""Containerized benchmark and ablation runner for OpenHealth on-device GGUF models.
 
-Evaluates real-world digital (text-bearing) PDF lab reports across multiple
-countries (USA, India, UK, Malaysia/APAC, Australia) using a deterministic
-heuristic baseline and 6 GGUF models served via ghcr.io/ggml-org/llama.cpp:server
-in Podman, sampling peak container RAM and cleaning up weights afterward.
+Supports persistent disk caching of downloaded GGUF weights and Podman image,
+warm container reuse across strategies, and controlled zero-shot ablation over:
+  - s1_spatial: Coordinate-sorted PDF layoutText instead of raw PDF stream
+  - s2_spatial_causal: Spatial layout + causal JSON field ordering (rawReferenceText first)
+  - s3_chunked: Sticky-header overlapping chunking on dense pages (>22 lines)
+  - s4_two_pass_audit: Single-model Extract -> Deterministic Audit -> Conditional Pass 2 repair
+  - s5a_hybrid: Deterministic heuristic + s3_chunked merge (0 extra LLM calls)
+  - s5b_chain_1_5b_to_3b: Deterministic audit escalation from Qwen 2.5 1.5B to Qwen 2.5 3B
 """
 
 from __future__ import annotations
@@ -13,7 +17,6 @@ import argparse
 import hashlib
 import json
 import math
-import os
 import re
 import shutil
 import subprocess
@@ -29,9 +32,9 @@ import requests
 CONTAINER_NAME = "openhealth-bench-llama"
 DEFAULT_IMAGE = "ghcr.io/ggml-org/llama.cpp:server"
 DEFAULT_CORPUS = "tool/benchmark/corpus/real_digital_lab_reports.json"
-DEFAULT_RESULTS_JSON = "/tmp/openhealth_benchmark_results.json"
+DEFAULT_CACHE_DIR = "/home/parijat.khan/LinuxData/openhealth_bench_cache"
 
-EXTRACTION_JSON_SCHEMA: dict[str, Any] = {
+STANDARD_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
     "required": ["vendorName", "reportTitle", "observations"],
@@ -59,11 +62,40 @@ EXTRACTION_JSON_SCHEMA: dict[str, Any] = {
     },
 }
 
-SYSTEM_PROMPT = (
+CAUSAL_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["vendorName", "reportTitle", "observations"],
+    "properties": {
+        "vendorName": {"type": "string"},
+        "reportTitle": {"type": "string"},
+        "reportDate": {"type": ["string", "null"]},
+        "observations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["label"],
+                "properties": {
+                    "label": {"type": "string"},
+                    "numericValue": {"type": ["number", "null"]},
+                    "textValue": {"type": ["string", "null"]},
+                    "unit": {"type": ["string", "null"]},
+                    "rawReferenceText": {"type": ["string", "null"]},
+                    "refLow": {"type": ["number", "null"]},
+                    "refHigh": {"type": ["number", "null"]},
+                    "sourcePage": {"type": "integer"},
+                },
+            },
+        },
+    },
+}
+
+STANDARD_SYSTEM_PROMPT = (
     "You are a medical lab report parser. Extract all patient laboratory test "
     "results from the supplied report page. Ignore clinical guideline cutoffs, "
     "interpretation paragraphs, and doctor/lab address metadata. "
-    "Respond strictly with compact JSON (no markdown, no extra prose) matching:\n"
+    "Respond strictly with single-line compact JSON with no indentation or markdown matching:\n"
     '{"vendorName": string, "reportTitle": string, "reportDate": "YYYY-MM-DD"|null, '
     '"observations": [{"label": string, "numericValue": number|null, '
     '"textValue": string|null, "unit": string|null, "refLow": number|null, '
@@ -71,7 +103,33 @@ SYSTEM_PROMPT = (
     "Never invent measurements or reference ranges."
 )
 
-NUEXTRACT_TEMPLATE = json.dumps(
+CAUSAL_SYSTEM_PROMPT = (
+    "You are a medical lab report parser. Extract all patient laboratory test "
+    "results from the supplied report text. Ignore clinical guideline cutoffs, "
+    "interpretation paragraphs, and doctor/lab address metadata. "
+    "Copy the exact printed reference interval text into rawReferenceText before "
+    "deriving refLow and refHigh (e.g., '3.4 - 10.8', '< 100', '>59'). "
+    "Respond strictly with single-line compact JSON with no indentation or markdown matching:\n"
+    '{"vendorName": string, "reportTitle": string, "reportDate": "YYYY-MM-DD"|null, '
+    '"observations": [{"label": string, "numericValue": number|null, '
+    '"textValue": string|null, "unit": string|null, "rawReferenceText": string|null, '
+    '"refLow": number|null, "refHigh": number|null, "sourcePage": integer}]}\n'
+    "Never invent measurements or reference ranges."
+)
+
+AUDITOR_SYSTEM_PROMPT = (
+    "You are a clinical lab report data auditor. Review the source page text and "
+    "the initial extracted observations JSON. Fix any missing units or reference "
+    "ranges and add any patient lab test rows missed in the initial pass. "
+    "Return the complete corrected single-line compact JSON object with no indentation or markdown matching:\n"
+    '{"vendorName": string, "reportTitle": string, "reportDate": "YYYY-MM-DD"|null, '
+    '"observations": [{"label": string, "numericValue": number|null, '
+    '"textValue": string|null, "unit": string|null, "rawReferenceText": string|null, '
+    '"refLow": number|null, "refHigh": number|null, "sourcePage": integer}]}\n'
+    "Only include real patient test results printed in the source text."
+)
+
+NUEXTRACT_STANDARD_TEMPLATE = json.dumps(
     {
         "vendorName": "",
         "reportTitle": "",
@@ -79,12 +137,33 @@ NUEXTRACT_TEMPLATE = json.dumps(
         "observations": [
             {
                 "label": "",
-                "numericValue": 0.0,
+                "numericValue": "",
                 "textValue": "",
                 "unit": "",
-                "refLow": 0.0,
-                "refHigh": 0.0,
-                "sourcePage": 1,
+                "refLow": "",
+                "refHigh": "",
+                "sourcePage": "",
+            }
+        ],
+    },
+    indent=2,
+)
+
+NUEXTRACT_CAUSAL_TEMPLATE = json.dumps(
+    {
+        "vendorName": "",
+        "reportTitle": "",
+        "reportDate": "",
+        "observations": [
+            {
+                "label": "",
+                "numericValue": "",
+                "textValue": "",
+                "unit": "",
+                "rawReferenceText": "",
+                "refLow": "",
+                "refHigh": "",
+                "sourcePage": "",
             }
         ],
     },
@@ -98,9 +177,10 @@ class ModelCandidate:
     display_name: str
     file_name: str
     download_url: str
-    prompt_style: str  # "chat_json_schema" | "nuextract"
+    expected_size_bytes: int
     tier: str
     min_ram_mb: int
+    prompt_style: str = "chat_json_schema"
 
 
 CANDIDATES: list[ModelCandidate] = [
@@ -112,9 +192,46 @@ CANDIDATES: list[ModelCandidate] = [
             "https://huggingface.co/QuantFactory/NuExtract-1.5-tiny-GGUF/"
             "resolve/main/NuExtract-1.5-tiny.Q4_K_M.gguf"
         ),
+        expected_size_bytes=491400416,
+        tier="ultraLight (4 GB)",
+        min_ram_mb=4096,
         prompt_style="nuextract",
-        tier="ultraLight (2 GB)",
-        min_ram_mb=2048,
+    ),
+    ModelCandidate(
+        model_id="qwen2_5_0_5b_q4",
+        display_name="Qwen 2.5 0.5B Instruct (Q4_K_M)",
+        file_name="qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        download_url=(
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/"
+            "resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+        ),
+        expected_size_bytes=491400032,
+        tier="ultraLight (4 GB)",
+        min_ram_mb=4096,
+    ),
+    ModelCandidate(
+        model_id="gemma_3_1b_q4",
+        display_name="Gemma 3 1B IT (Q4_K_M)",
+        file_name="gemma-3-1b-it-Q4_K_M.gguf",
+        download_url=(
+            "https://huggingface.co/unsloth/gemma-3-1b-it-GGUF/"
+            "resolve/main/gemma-3-1b-it-Q4_K_M.gguf"
+        ),
+        expected_size_bytes=806058272,
+        tier="ultraLight (4 GB)",
+        min_ram_mb=4096,
+    ),
+    ModelCandidate(
+        model_id="llama_3_2_1b_q4",
+        display_name="Llama 3.2 1B Instruct (Q4_K_M)",
+        file_name="Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+        download_url=(
+            "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/"
+            "resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf"
+        ),
+        expected_size_bytes=807694464,
+        tier="ultraLight (4 GB)",
+        min_ram_mb=4096,
     ),
     ModelCandidate(
         model_id="qwen2_5_1_5b_q4",
@@ -124,7 +241,7 @@ CANDIDATES: list[ModelCandidate] = [
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/"
             "resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
         ),
-        prompt_style="chat_json_schema",
+        expected_size_bytes=1117320736,
         tier="lightweight (4 GB)",
         min_ram_mb=4096,
     ),
@@ -136,20 +253,8 @@ CANDIDATES: list[ModelCandidate] = [
             "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/"
             "resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf"
         ),
-        prompt_style="chat_json_schema",
-        tier="balanced (6 GB)",
-        min_ram_mb=6144,
-    ),
-    ModelCandidate(
-        model_id="nuextract_1_5_3_8b_q4",
-        display_name="NuExtract 1.5 3.8B (Q4_K_M)",
-        file_name="NuExtract-v1.5-Q4_K_M.gguf",
-        download_url=(
-            "https://huggingface.co/bartowski/NuExtract-v1.5-GGUF/"
-            "resolve/main/NuExtract-v1.5-Q4_K_M.gguf"
-        ),
-        prompt_style="nuextract",
-        tier="balanced (6 GB)",
+        expected_size_bytes=2104932768,
+        tier="highCapacity (6 GB)",
         min_ram_mb=6144,
     ),
     ModelCandidate(
@@ -160,8 +265,8 @@ CANDIDATES: list[ModelCandidate] = [
             "https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/"
             "resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf"
         ),
-        prompt_style="chat_json_schema",
-        tier="highCapacity (6 GB)",
+        expected_size_bytes=2491874688,
+        tier="balanced (6 GB)",
         min_ram_mb=6144,
     ),
     ModelCandidate(
@@ -172,7 +277,7 @@ CANDIDATES: list[ModelCandidate] = [
             "https://huggingface.co/unsloth/gemma-3n-E4B-it-GGUF/"
             "resolve/main/gemma-3n-E4B-it-Q4_K_M.gguf"
         ),
-        prompt_style="chat_json_schema",
+        expected_size_bytes=4539054208,
         tier="flagship (8 GB)",
         min_ram_mb=8192,
     ),
@@ -238,11 +343,7 @@ for _canonical, _aliases in {
     "ast": ["ast", "sgot", "sgot ast", "aspartate aminotransferase"],
     "alp": ["alp", "alkaline phosphatase", "serum alkaline phosphatase"],
     "ggt": ["ggt", "gamma gt"],
-    "bilirubin_total": [
-        "bilirubin total",
-        "total bilirubin",
-        "serum bilirubin total",
-    ],
+    "bilirubin_total": ["bilirubin total", "total bilirubin", "serum bilirubin total"],
     "bilirubin_direct": ["serum bilirubin direct", "direct bilirubin", "bilirubin direct"],
     "bilirubin_indirect": ["serum bilirubin indirect", "indirect bilirubin", "bilirubin indirect"],
     "total_protein": ["serum protein", "total protein"],
@@ -326,12 +427,42 @@ def canonicalize_unit(raw_unit: str | None) -> str | None:
     return UNIT_ALIASES.get(compact.lower(), raw_unit.strip())
 
 
-def build_page_prompt(file_name: str, page: dict[str, Any]) -> str:
-    return (
-        f"File: {file_name}\n"
-        f"--- PAGE {page['pageNumber']} ---\n"
-        f"{page['fullText'].strip()}"
-    )
+def compact_layout_text(raw_layout: str) -> str:
+    cleaned = re.sub(r"[\x00-\x08\x0b-\x1f]", "", raw_layout)
+    lines = []
+    for line in cleaned.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        lines.append(re.sub(r" {3,}", "  ", stripped))
+    return "\n".join(lines)
+
+
+def parse_reference_range(raw: str | None) -> tuple[float | None, float | None]:
+    if not raw or not isinstance(raw, str):
+        return None, None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None, None
+
+    # Handle Randox-style Optimal column or "27.0 - 32.0"
+    between = re.search(r"(-?\d+(?:\.\d+)?)\s*(?:-|–|—|\bto\b)\s*(-?\d+(?:\.\d+)?)", cleaned, re.IGNORECASE)
+    if between:
+        low = float(between.group(1))
+        high = float(between.group(2))
+        if low <= high:
+            return low, high
+
+    # Handle combined Randox cutoff string like "≥5.0 <5.0" -> desirable <5.0
+    upper = re.search(r"(?:<=|<|≤)\s*(-?\d+(?:\.\d+)?)", cleaned)
+    lower = re.search(r"(?:>=|>|≥)\s*(-?\d+(?:\.\d+)?)", cleaned)
+    if upper and not lower:
+        return None, float(upper.group(1))
+    if lower and not upper:
+        return float(lower.group(1)), None
+    if upper and lower:
+        return None, float(upper.group(1))
+    return None, None
 
 
 def decode_json_object(raw: str) -> dict[str, Any] | None:
@@ -386,6 +517,7 @@ def parse_number(value: Any) -> float | None:
 def normalize_observations(
     parsed_json: dict[str, Any],
     default_page: int = 1,
+    parse_raw_ref: bool = False,
 ) -> list[dict[str, Any]]:
     raw_obs = parsed_json.get("observations")
     if not isinstance(raw_obs, list):
@@ -409,6 +541,15 @@ def normalize_observations(
                 txt = val.strip()
         if num is None and (not isinstance(txt, str) or not txt.strip()):
             continue
+
+        ref_low = parse_number(row.get("refLow"))
+        ref_high = parse_number(row.get("refHigh"))
+        raw_ref = row.get("rawReferenceText")
+        if parse_raw_ref and ref_low is None and ref_high is None and isinstance(raw_ref, str):
+            p_low, p_high = parse_reference_range(raw_ref)
+            ref_low = p_low
+            ref_high = p_high
+
         result.append(
             {
                 "label": label.strip(),
@@ -416,12 +557,206 @@ def normalize_observations(
                 "numericValue": num,
                 "textValue": txt.strip() if isinstance(txt, str) and txt.strip() else None,
                 "unit": canonicalize_unit(row.get("unit")),
-                "refLow": parse_number(row.get("refLow")),
-                "refHigh": parse_number(row.get("refHigh")),
+                "rawReferenceText": raw_ref.strip() if isinstance(raw_ref, str) and raw_ref.strip() else None,
+                "refLow": ref_low,
+                "refHigh": ref_high,
                 "sourcePage": row.get("sourcePage") or default_page,
             }
         )
     return result
+
+
+def deduplicate_observations(obs_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_key: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for obs in obs_list:
+        key = obs["canonicalKey"]
+        if key not in by_key:
+            by_key[key] = dict(obs)
+            order.append(key)
+        else:
+            cur = by_key[key]
+            if cur.get("unit") is None and obs.get("unit") is not None:
+                cur["unit"] = obs["unit"]
+            if cur.get("refLow") is None and obs.get("refLow") is not None:
+                cur["refLow"] = obs["refLow"]
+            if cur.get("refHigh") is None and obs.get("refHigh") is not None:
+                cur["refHigh"] = obs["refHigh"]
+    return [by_key[k] for k in order]
+
+
+def split_page_into_chunks(page_text: str, max_lines_no_chunk: int = 22) -> list[str]:
+    lines = [ln for ln in page_text.splitlines() if ln.strip()]
+    if len(lines) <= max_lines_no_chunk:
+        return [page_text]
+
+    header_tokens = {"test", "tests", "analyte", "result", "unit", "units", "reference", "interval", "range", "flag", "value"}
+    header_lines: list[str] = []
+    body_start = 0
+    for i, ln in enumerate(lines[:35]):
+        words = set(re.findall(r"[a-z]+", ln.lower()))
+        if len(words & header_tokens) >= 2:
+            header_lines = [ln]
+            body_start = i + 1
+            break
+    if not header_lines:
+        header_lines = lines[:2]
+        body_start = 2
+
+    body = lines[body_start:]
+    if len(body) <= 16:
+        return [page_text]
+
+    chunks: list[str] = []
+    chunk_size = 14
+    stride = 11
+    idx = 0
+    while idx < len(body):
+        slice_lines = body[idx : idx + chunk_size]
+        chunks.append("\n".join([*header_lines, *slice_lines]))
+        if idx + chunk_size >= len(body):
+            break
+        idx += stride
+    return chunks
+
+
+_HEURISTIC_HEADER_WORDS = {"test", "tests", "analyte", "result", "unit", "units", "reference", "range", "flag", "value"}
+_HEURISTIC_META_RE = re.compile(
+    r"^(patient|name|dob|age|sex|gender|specimen|date|collected|reported|ordered|"
+    r"physician|doctor|id|pid|ref\.?\s*by|phone|acct|control|page|normal|ifg|dm|"
+    r"source|category|comment|alternate|total volume|instruments|thanks|generated|registered|received)\b",
+    re.IGNORECASE,
+)
+_HEURISTIC_ROW_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9\s\-/().]{1,48}?)\s+"
+    r"([<>]?\s*[+-]?\d+(?:\.\d+)?)\s*"
+    r"(?:High|Low|H|L|HIGH|LOW)?\s+"
+    r"([A-Za-z0-9/*^.%¹²⁹µμ]+(?:/[A-Za-z0-9.*^]+)*)"
+    r"(?:\s+(.*))?$"
+)
+
+
+def heuristic_extract_text(text: str, page_number: int) -> list[dict[str, Any]]:
+    extracted: list[dict[str, Any]] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or _HEURISTIC_META_RE.match(line):
+            continue
+        words = set(re.findall(r"[a-z]+", line.lower()))
+        if len(words & _HEURISTIC_HEADER_WORDS) >= 2:
+            continue
+        m = _HEURISTIC_ROW_RE.match(line)
+        if not m:
+            continue
+        label = m.group(1).strip()
+        val = parse_number(m.group(2))
+        unit = canonicalize_unit(m.group(3))
+        tail = (m.group(4) or "").strip()
+        ref_low, ref_high = parse_reference_range(tail)
+        if val is not None:
+            extracted.append(
+                {
+                    "label": label,
+                    "canonicalKey": resolve_canonical(label),
+                    "numericValue": val,
+                    "textValue": None,
+                    "unit": unit,
+                    "rawReferenceText": tail or None,
+                    "refLow": ref_low,
+                    "refHigh": ref_high,
+                    "sourcePage": page_number,
+                }
+            )
+    return extracted
+
+
+def audit_page_observations(
+    page_text: str,
+    page_obs: list[dict[str, Any]],
+    page_number: int,
+    page_ok: bool = True,
+) -> dict[str, Any]:
+    """Deterministic page auditor detecting missed rows, mismatches, loops, or missing units/ranges."""
+    non_empty_lines = [ln for ln in page_text.splitlines() if ln.strip()]
+    heuristic_candidates = heuristic_extract_text(page_text, page_number)
+    heur_by_key: dict[str, dict[str, Any]] = {}
+    for h in heuristic_candidates:
+        key = h["canonicalKey"]
+        if key not in heur_by_key:
+            heur_by_key[key] = h
+
+    obs_by_key: dict[str, dict[str, Any]] = {}
+    for o in page_obs:
+        key = o["canonicalKey"]
+        if key not in obs_by_key:
+            obs_by_key[key] = o
+
+    missing_unit_or_range: list[str] = []
+    for o in page_obs:
+        missing_unit = o.get("unit") is None
+        missing_range = o.get("refLow") is None and o.get("refHigh") is None
+        h_match = heur_by_key.get(o["canonicalKey"])
+        heur_has_range = bool(
+            h_match is not None and (h_match.get("refLow") is not None or h_match.get("refHigh") is not None)
+        )
+        if (missing_unit and missing_range) or (missing_range and heur_has_range):
+            missing_unit_or_range.append(o["label"])
+
+    missed_rows = [
+        h["label"]
+        for h in heuristic_candidates
+        if h["canonicalKey"] not in obs_by_key
+        and h["canonicalKey"] in ALIAS_TO_CANONICAL.values()
+    ]
+
+    value_mismatches: list[str] = []
+    for key, h in heur_by_key.items():
+        if key not in obs_by_key:
+            continue
+        o = obs_by_key[key]
+        h_val = h.get("numericValue")
+        o_val = o.get("numericValue")
+        if h_val is not None and o_val is not None and abs(float(o_val) - float(h_val)) > 1e-3:
+            value_mismatches.append(o["label"])
+
+    repetition_loop = len(page_obs) > max(30, len(non_empty_lines))
+    needs_escalation = (
+        not page_ok
+        or len(page_obs) == 0
+        or len(missed_rows) > 0
+        or len(value_mismatches) > 0
+        or len(missing_unit_or_range) >= 2
+        or repetition_loop
+    )
+    return {
+        "needsEscalation": needs_escalation,
+        "missedRows": missed_rows,
+        "valueMismatches": value_mismatches,
+        "incompleteRows": missing_unit_or_range,
+    }
+
+
+def merge_hybrid_observations(
+    llm_obs: list[dict[str, Any]],
+    heur_obs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    merged = [dict(o) for o in llm_obs]
+    by_key = {o["canonicalKey"]: o for o in merged}
+    for h in heur_obs:
+        key = h["canonicalKey"]
+        if key not in by_key:
+            if key in ALIAS_TO_CANONICAL.values():
+                merged.append(dict(h))
+                by_key[key] = merged[-1]
+        else:
+            cur = by_key[key]
+            if cur.get("unit") is None and h.get("unit") is not None:
+                cur["unit"] = h["unit"]
+            if cur.get("refLow") is None and cur.get("refHigh") is None:
+                if h.get("refLow") is not None or h.get("refHigh") is not None:
+                    cur["refLow"] = h.get("refLow")
+                    cur["refHigh"] = h.get("refHigh")
+    return merged
 
 
 def score_case_observations(
@@ -540,7 +875,7 @@ def _close_opt(expected: float | None, actual: float | None) -> bool:
 
 def aggregate_metrics(
     model_id: str,
-    display_name: str,
+    strategy: str,
     case_results: list[dict[str, Any]],
 ) -> dict[str, Any]:
     n = len(case_results)
@@ -565,7 +900,7 @@ def aggregate_metrics(
 
     return {
         "modelId": model_id,
-        "displayName": display_name,
+        "strategy": strategy,
         "cases": n,
         "jsonValidRate": valid / n if n else 0.0,
         "precision": prec,
@@ -581,71 +916,14 @@ def aggregate_metrics(
     }
 
 
-def run_heuristic_baseline(cases: list[dict[str, Any]]) -> dict[str, Any]:
-    """Simple regex/column line parser baseline mirroring deterministic line heuristics."""
-    header_words = {"test", "tests", "analyte", "result", "unit", "units", "reference", "range", "flag", "value"}
-    meta_prefix = re.compile(
-        r"^(patient|name|dob|age|sex|gender|specimen|date|collected|reported|ordered|"
-        r"physician|doctor|id|pid|ref\.?\s*by|phone|acct|control|page|normal|ifg|dm)\b",
-        re.IGNORECASE,
-    )
-    row_re = re.compile(
-        r"^([A-Za-z][A-Za-z0-9\s\-/().]{1,48}?)\s+"
-        r"([<>]?\s*[+-]?\d+(?:\.\d+)?)\s*"
-        r"(?:High|Low|H|L|HIGH|LOW)?\s+"
-        r"([A-Za-z0-9/*^.%¹²⁹µμ]+(?:/[A-Za-z0-9.*^]+)*)"
-        r"(?:\s+(.*))?$"
-    )
-    range_between = re.compile(r"(-?\d+(?:\.\d+)?)\s*[-–]\s*(-?\d+(?:\.\d+)?)")
-    range_upper = re.compile(r"(?:<=|<)\s*(-?\d+(?:\.\d+)?)")
-    range_lower = re.compile(r"(?:>=|>)\s*(-?\d+(?:\.\d+)?)")
-
+def run_heuristic_benchmark(cases: list[dict[str, Any]], use_layout: bool) -> dict[str, Any]:
     case_results = []
     for case in cases:
         t0 = time.perf_counter()
         extracted: list[dict[str, Any]] = []
         for page in case["pages"]:
-            for raw_line in page["fullText"].splitlines():
-                line = raw_line.strip()
-                if not line or meta_prefix.match(line):
-                    continue
-                words = set(re.findall(r"[a-z]+", line.lower()))
-                if len(words & header_words) >= 2:
-                    continue
-                m = row_re.match(line)
-                if not m:
-                    continue
-                label = m.group(1).strip()
-                val = parse_number(m.group(2))
-                unit = canonicalize_unit(m.group(3))
-                tail = (m.group(4) or "").strip()
-                ref_low = None
-                ref_high = None
-                if tail:
-                    mb = range_between.search(tail)
-                    if mb:
-                        ref_low = float(mb.group(1))
-                        ref_high = float(mb.group(2))
-                    else:
-                        mu = range_upper.search(tail)
-                        ml = range_lower.search(tail)
-                        if mu:
-                            ref_high = float(mu.group(1))
-                        elif ml:
-                            ref_low = float(ml.group(1))
-                if val is not None:
-                    extracted.append(
-                        {
-                            "label": label,
-                            "canonicalKey": resolve_canonical(label),
-                            "numericValue": val,
-                            "textValue": None,
-                            "unit": unit,
-                            "refLow": ref_low,
-                            "refHigh": ref_high,
-                            "sourcePage": page["pageNumber"],
-                        }
-                    )
+            txt = compact_layout_text(page["layoutText"]) if use_layout else page["fullText"]
+            extracted.extend(heuristic_extract_text(txt, page["pageNumber"]))
         ms = (time.perf_counter() - t0) * 1000.0
         case_results.append(
             score_case_observations(
@@ -657,21 +935,28 @@ def run_heuristic_baseline(cases: list[dict[str, Any]]) -> dict[str, Any]:
                 error=None if extracted else "Zero observations matched line regex",
             )
         )
-    agg = aggregate_metrics("heuristic_baseline", "Deterministic Line Heuristic", case_results)
-    agg["status"] = "ok"
-    agg["tier"] = "No AI (0 MB)"
-    return agg
+    return aggregate_metrics(
+        "heuristic_baseline",
+        "layout_heuristic" if use_layout else "raw_heuristic",
+        case_results,
+    )
 
 
-def download_gguf(url: str, dest: Path) -> tuple[int, str]:
-    dest.parent.mkdir(parents=True, exist_ok=True)
+def ensure_gguf_cached(candidate: ModelCandidate, models_dir: Path) -> Path:
+    models_dir.mkdir(parents=True, exist_ok=True)
+    dest = models_dir / candidate.file_name
+    if dest.exists() and dest.stat().st_size == candidate.expected_size_bytes:
+        print(f"    using cached GGUF: {dest} ({dest.stat().st_size} bytes)", flush=True)
+        return dest
+
+    print(f"    downloading {candidate.file_name} to persistent cache ...", flush=True)
     part = Path(f"{dest}.part")
     if part.exists():
         part.unlink()
 
     sha = hashlib.sha256()
     total_bytes = 0
-    with requests.get(url, stream=True, timeout=(15, 120), allow_redirects=True) as resp:
+    with requests.get(candidate.download_url, stream=True, timeout=(15, 120), allow_redirects=True) as resp:
         resp.raise_for_status()
         content_len = int(resp.headers.get("Content-Length") or 0)
         last_log = time.monotonic()
@@ -692,7 +977,8 @@ def download_gguf(url: str, dest: Path) -> tuple[int, str]:
                     print(f"    download progress: {pct_s}", flush=True)
                     last_log = now
     part.replace(dest)
-    return total_bytes, sha.hexdigest()
+    print(f"    cached size={total_bytes} sha256={sha.hexdigest()}", flush=True)
+    return dest
 
 
 def parse_mem_mib(raw: str) -> float:
@@ -738,14 +1024,7 @@ class ContainerRamSampler:
         while not self._stop.is_set():
             try:
                 proc = subprocess.run(
-                    [
-                        "podman",
-                        "stats",
-                        "--no-stream",
-                        "--format",
-                        "{{.MemUsage}}",
-                        self.container_name,
-                    ],
+                    ["podman", "stats", "--no-stream", "--format", "{{.MemUsage}}", self.container_name],
                     capture_output=True,
                     text=True,
                     timeout=5,
@@ -759,13 +1038,7 @@ class ContainerRamSampler:
             self._stop.wait(0.4)
 
 
-def run_podman_server(
-    image: str,
-    model_dir: Path,
-    file_name: str,
-    port: int,
-    threads: int,
-) -> None:
+def run_podman_server(image: str, model_dir: Path, file_name: str, port: int, threads: int) -> None:
     subprocess.run(["podman", "rm", "-f", CONTAINER_NAME], capture_output=True, check=False)
     cmd = [
         "podman",
@@ -787,6 +1060,10 @@ def run_podman_server(
         "8080",
         "-c",
         "8192",
+        "-np",
+        "1",
+        "-fa",
+        "on",
         "-t",
         str(threads),
         "--no-webui",
@@ -806,14 +1083,8 @@ def wait_for_health(port: int, timeout_s: int = 180) -> None:
             text=True,
         )
         if inspect.returncode != 0 or inspect.stdout.strip() != "true":
-            logs = subprocess.run(
-                ["podman", "logs", CONTAINER_NAME],
-                capture_output=True,
-                text=True,
-            )
-            raise RuntimeError(
-                f"llama-server container exited early:\n{logs.stdout}\n{logs.stderr}"
-            )
+            logs = subprocess.run(["podman", "logs", CONTAINER_NAME], capture_output=True, text=True)
+            raise RuntimeError(f"llama-server exited early:\n{logs.stdout}\n{logs.stderr}")
         try:
             resp = requests.get(url, timeout=2)
             if resp.status_code == 200:
@@ -824,205 +1095,607 @@ def wait_for_health(port: int, timeout_s: int = 180) -> None:
     raise TimeoutError(f"llama-server did not become healthy within {timeout_s}s")
 
 
-def infer_page(
+def call_chat_json(
     port: int,
-    candidate: ModelCandidate,
-    file_name: str,
-    page: dict[str, Any],
+    model_id: str,
+    system_prompt: str,
+    user_prompt: str,
+    schema: dict[str, Any],
 ) -> tuple[str, float]:
-    page_prompt = build_page_prompt(file_name, page)
     start = time.perf_counter()
-
-    if candidate.prompt_style == "nuextract":
-        prompt = (
-            "<|input|>\n"
-            f"### Template:\n{NUEXTRACT_TEMPLATE}\n"
-            f"### Text:\n{page_prompt}\n"
-            "<|output|>\n"
-        )
-        resp = requests.post(
-            f"http://127.0.0.1:{port}/completion",
-            json={
-                "prompt": prompt,
-                "temperature": 0.0,
-                "n_predict": 2400,
-                "stop": ["<|end-output|>", "<|input|>"],
+    payload = {
+        "model": model_id,
+        "temperature": 0.0,
+        "max_tokens": 2048,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "lab_report",
+                "strict": True,
+                "schema": schema,
             },
-            timeout=300,
-        )
-        resp.raise_for_status()
-        content = resp.json().get("content", "")
-    else:
-        payload = {
-            "model": candidate.model_id,
-            "temperature": 0.0,
-            "max_tokens": 2400,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": page_prompt},
-            ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "lab_report",
-                    "strict": True,
-                    "schema": EXTRACTION_JSON_SCHEMA,
-                },
-            },
-        }
-        resp = requests.post(
-            f"http://127.0.0.1:{port}/v1/chat/completions",
-            json=payload,
-            timeout=300,
-        )
+        },
+    }
+    try:
+        resp = requests.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=payload, timeout=600)
         if resp.status_code >= 400:
             payload.pop("response_format", None)
-            resp = requests.post(
-                f"http://127.0.0.1:{port}/v1/chat/completions",
-                json=payload,
-                timeout=300,
-            )
+            resp = requests.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=payload, timeout=600)
         resp.raise_for_status()
         choices = resp.json().get("choices") or []
+        content = choices[0].get("message", {}).get("content", "") or "" if choices else ""
+    except requests.RequestException as exc:
+        print(f"    [warn] request failed ({exc}); returning empty output", flush=True)
         content = ""
-        if choices:
-            content = choices[0].get("message", {}).get("content", "") or ""
-
-    elapsed_ms = (time.perf_counter() - start) * 1000.0
-    return content, elapsed_ms
+    return content, (time.perf_counter() - start) * 1000.0
 
 
-def benchmark_candidate(
+def call_nuextract_completion(
+    port: int,
+    template_json: str,
+    text: str,
+) -> tuple[str, float]:
+    start = time.perf_counter()
+    prompt = f"<|input|>\n### Template:\n{template_json}\n### Text:\n{text}\n<|output|>\n"
+    payload = {
+        "prompt": prompt,
+        "temperature": 0.0,
+        "n_predict": 2048,
+        "stop": ["<|end-output|>", "<|end|>"],
+    }
+    try:
+        resp = requests.post(f"http://127.0.0.1:{port}/completion", json=payload, timeout=600)
+        resp.raise_for_status()
+        content = resp.json().get("content", "") or ""
+    except requests.RequestException as exc:
+        print(f"    [warn] request failed ({exc}); returning empty output", flush=True)
+        content = ""
+    return content, (time.perf_counter() - start) * 1000.0
+
+
+def run_ablation_for_model(
     candidate: ModelCandidate,
     cases: list[dict[str, Any]],
     image: str,
     models_dir: Path,
     port: int,
     threads: int,
-    keep_weights: bool,
-) -> dict[str, Any]:
-    model_path = models_dir / candidate.file_name
-    print(f"\n==> [{candidate.model_id}] Downloading {candidate.file_name} ...", flush=True)
-    size_bytes, sha256_hex = download_gguf(candidate.download_url, model_path)
-    print(f"    verified size={size_bytes} bytes sha256={sha256_hex}", flush=True)
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run zero-shot ablation strategies on one warm server and return summaries + per-page cache."""
+    print(f"\n==> [{candidate.model_id}] Preparing {candidate.file_name} ...", flush=True)
+    ensure_gguf_cached(candidate, models_dir)
+
+    is_nuextract = candidate.prompt_style == "nuextract"
+    strategies = (
+        ["s1_spatial", "s2_spatial_causal", "s3_chunked", "s5a_hybrid"]
+        if is_nuextract
+        else ["s1_spatial", "s2_spatial_causal", "s3_chunked", "s4_two_pass_audit", "s5a_hybrid"]
+    )
 
     sampler = ContainerRamSampler(CONTAINER_NAME)
-    case_results: list[dict[str, Any]] = []
-    status = "ok"
-    error_detail: str | None = None
+    per_strategy_cases: dict[str, list[dict[str, Any]]] = {s: [] for s in strategies}
+    pages_by_strat: dict[str, dict[str, dict[int, dict[str, Any]]]] = {
+        "s1_spatial": {},
+        "s2_spatial_causal": {},
+        "s3_chunked": {},
+    }
 
     try:
-        print(f"    starting {image} on port {port} (threads={threads}) ...", flush=True)
-        run_podman_server(
-            image=image,
-            model_dir=models_dir,
-            file_name=candidate.file_name,
-            port=port,
-            threads=threads,
-        )
-        wait_for_health(port=port)
+        print(f"    starting warm {image} on port {port} (threads={threads}, -np 1, -fa on) ...", flush=True)
+        run_podman_server(image, models_dir, candidate.file_name, port, threads)
+        wait_for_health(port)
         sampler.start()
 
         for case in cases:
-            case_obs: list[dict[str, Any]] = []
-            case_latency_ms = 0.0
-            all_pages_valid = True
-            page_errors: list[str] = []
+            cid = case["id"]
+            for strat_key in pages_by_strat:
+                pages_by_strat[strat_key][cid] = {}
+
+            s1_obs_all: list[dict[str, Any]] = []
+            s1_ms = 0.0
+            s1_ok = True
+
+            s2_obs_all: list[dict[str, Any]] = []
+            s2_ms = 0.0
+            s2_ok = True
+
+            s3_obs_all: list[dict[str, Any]] = []
+            s3_ms = 0.0
+            s3_ok = True
+
+            s4_obs_all: list[dict[str, Any]] = []
+            s4_ms = 0.0
+            s4_ok = True
+
+            s5a_obs_all: list[dict[str, Any]] = []
 
             for page in case["pages"]:
-                try:
-                    raw_out, p_ms = infer_page(port, candidate, case["fileName"], page)
-                    case_latency_ms += p_ms
-                    parsed = decode_json_object(raw_out)
-                    if parsed is None or not isinstance(parsed.get("observations"), list):
-                        all_pages_valid = False
-                        page_errors.append(
-                            f"p{page['pageNumber']}: invalid JSON ({raw_out[:120]!r})"
-                        )
-                        continue
-                    obs = normalize_observations(parsed, default_page=page["pageNumber"])
-                    if not obs:
-                        all_pages_valid = False
-                        page_errors.append(f"p{page['pageNumber']}: empty observations")
-                    case_obs.extend(obs)
-                except Exception as exc:
-                    all_pages_valid = False
-                    page_errors.append(f"p{page['pageNumber']}: {exc}")
+                pno = page["pageNumber"]
+                page_txt = compact_layout_text(page["layoutText"])
+                base_prompt = f"File: {case['fileName']}\n--- PAGE {pno} ---\n{page_txt}"
 
-            scored = score_case_observations(
-                case=case,
-                extracted=case_obs,
-                json_valid=all_pages_valid and len(case_obs) > 0,
-                latency_ms=case_latency_ms,
-                peak_ram_mb=sampler.peak_mib,
-                error="; ".join(page_errors) if page_errors else None,
+                # s1_spatial: single pass on layoutText with standard schema
+                if is_nuextract:
+                    raw1, ms1 = call_nuextract_completion(port, NUEXTRACT_STANDARD_TEMPLATE, base_prompt)
+                else:
+                    raw1, ms1 = call_chat_json(
+                        port, candidate.model_id, STANDARD_SYSTEM_PROMPT, base_prompt, STANDARD_JSON_SCHEMA
+                    )
+                s1_ms += ms1
+                p1 = decode_json_object(raw1)
+                obs1 = normalize_observations(p1, default_page=pno, parse_raw_ref=False) if p1 else []
+                ok1 = bool(obs1)
+                if not ok1:
+                    s1_ok = False
+                s1_obs_all.extend(obs1)
+                pages_by_strat["s1_spatial"][cid][pno] = {
+                    "obs": obs1,
+                    "latencyMs": ms1,
+                    "ok": ok1,
+                }
+
+                # s2_spatial_causal: single pass on layoutText with causal rawReferenceText ordering
+                if is_nuextract:
+                    raw2, ms2 = call_nuextract_completion(port, NUEXTRACT_CAUSAL_TEMPLATE, base_prompt)
+                else:
+                    raw2, ms2 = call_chat_json(
+                        port, candidate.model_id, CAUSAL_SYSTEM_PROMPT, base_prompt, CAUSAL_JSON_SCHEMA
+                    )
+                s2_ms += ms2
+                p2 = decode_json_object(raw2)
+                obs2 = normalize_observations(p2, default_page=pno, parse_raw_ref=True) if p2 else []
+                ok2 = bool(obs2)
+                if not ok2:
+                    s2_ok = False
+                s2_obs_all.extend(obs2)
+                pages_by_strat["s2_spatial_causal"][cid][pno] = {
+                    "obs": obs2,
+                    "latencyMs": ms2,
+                    "ok": ok2,
+                }
+
+                # s3_chunked: sticky-header chunking when page has >22 lines; else reuse s2
+                chunks = split_page_into_chunks(page_txt)
+                if len(chunks) == 1:
+                    obs3 = list(obs2)
+                    ms3 = ms2
+                    ok3 = ok2
+                else:
+                    obs3_raw: list[dict[str, Any]] = []
+                    ms3 = 0.0
+                    ok3 = True
+                    for c_idx, chunk in enumerate(chunks, 1):
+                        chunk_prompt = (
+                            f"File: {case['fileName']}\n--- PAGE {pno} CHUNK {c_idx}/{len(chunks)} ---\n{chunk}"
+                        )
+                        if is_nuextract:
+                            raw_c, ms_c = call_nuextract_completion(port, NUEXTRACT_CAUSAL_TEMPLATE, chunk_prompt)
+                        else:
+                            raw_c, ms_c = call_chat_json(
+                                port, candidate.model_id, CAUSAL_SYSTEM_PROMPT, chunk_prompt, CAUSAL_JSON_SCHEMA
+                            )
+                        ms3 += ms_c
+                        pc = decode_json_object(raw_c)
+                        oc = normalize_observations(pc, default_page=pno, parse_raw_ref=True) if pc else []
+                        if not oc:
+                            ok3 = False
+                        obs3_raw.extend(oc)
+                    obs3 = deduplicate_observations(obs3_raw)
+                    ok3 = ok3 and bool(obs3)
+
+                if not ok3:
+                    s3_ok = False
+                s3_ms += ms3
+                s3_obs_all.extend(obs3)
+                pages_by_strat["s3_chunked"][cid][pno] = {
+                    "obs": obs3,
+                    "latencyMs": ms3,
+                    "ok": ok3,
+                }
+
+                # s4_two_pass_audit: conditional Pass 2 audit/repair (chat_json_schema models only)
+                if not is_nuextract:
+                    audit = audit_page_observations(page_txt, obs3, pno, page_ok=ok3)
+                    if not audit["needsEscalation"]:
+                        obs4 = list(obs3)
+                        ms4 = ms3
+                        ok4 = ok3
+                    else:
+                        init_compact = json.dumps(
+                            {
+                                "observations": [
+                                    {
+                                        "label": o["label"],
+                                        "numericValue": o["numericValue"],
+                                        "textValue": o["textValue"],
+                                        "unit": o["unit"],
+                                        "rawReferenceText": o.get("rawReferenceText"),
+                                        "refLow": o["refLow"],
+                                        "refHigh": o["refHigh"],
+                                        "sourcePage": pno,
+                                    }
+                                    for o in obs3
+                                ]
+                            },
+                            ensure_ascii=False,
+                        )
+                        audit_prompt = (
+                            f"File: {case['fileName']}\n--- PAGE {pno} ---\n{page_txt}\n\n"
+                            f"Initial extraction JSON:\n{init_compact}\n"
+                            f"Potentially missed rows: {audit['missedRows']}\n"
+                            f"Value mismatches: {audit['valueMismatches']}\n"
+                            f"Rows missing unit/reference range: {audit['incompleteRows']}"
+                        )
+                        raw4, ms_p2 = call_chat_json(
+                            port, candidate.model_id, AUDITOR_SYSTEM_PROMPT, audit_prompt, CAUSAL_JSON_SCHEMA
+                        )
+                        ms4 = ms3 + ms_p2
+                        p4 = decode_json_object(raw4)
+                        repaired = normalize_observations(p4, default_page=pno, parse_raw_ref=True) if p4 else []
+                        obs4 = deduplicate_observations([*obs3, *repaired]) if repaired else list(obs3)
+                        ok4 = bool(obs4)
+                    if not ok4:
+                        s4_ok = False
+                    s4_ms += ms4
+                    s4_obs_all.extend(obs4)
+
+                # s5a_hybrid: merge heuristic + s3_chunked (zero extra LLM calls)
+                heur_p = heuristic_extract_text(page_txt, pno)
+                s5a_obs_all.extend(merge_hybrid_observations(obs3, heur_p))
+
+            ram = sampler.peak_mib
+            per_strategy_cases["s1_spatial"].append(
+                score_case_observations(case, s1_obs_all, s1_ok and bool(s1_obs_all), s1_ms, ram)
             )
-            case_results.append(scored)
+            per_strategy_cases["s2_spatial_causal"].append(
+                score_case_observations(case, s2_obs_all, s2_ok and bool(s2_obs_all), s2_ms, ram)
+            )
+            per_strategy_cases["s3_chunked"].append(
+                score_case_observations(case, s3_obs_all, s3_ok and bool(s3_obs_all), s3_ms, ram)
+            )
+            if not is_nuextract:
+                per_strategy_cases["s4_two_pass_audit"].append(
+                    score_case_observations(case, s4_obs_all, s4_ok and bool(s4_obs_all), s4_ms, ram)
+                )
+            per_strategy_cases["s5a_hybrid"].append(
+                score_case_observations(case, s5a_obs_all, bool(s5a_obs_all), s3_ms, ram)
+            )
+
+            s4_msg = (
+                f"s4={per_strategy_cases['s4_two_pass_audit'][-1]['matched']} "
+                if not is_nuextract
+                else ""
+            )
             print(
-                f"    case={scored['caseId']} ({scored['country']}) valid={scored['jsonValid']} "
-                f"matched={scored['matched']}/{scored['expected']} "
-                f"ext={scored['extracted']} latency={scored['latencyMs']:.1f}ms "
-                f"ram={sampler.peak_mib:.1f}MiB",
+                f"    {cid}: s1={per_strategy_cases['s1_spatial'][-1]['matched']}/{len(case['expectedObservations'])} "
+                f"s2={per_strategy_cases['s2_spatial_causal'][-1]['matched']} "
+                f"s3={per_strategy_cases['s3_chunked'][-1]['matched']} "
+                f"{s4_msg}"
+                f"s5a={per_strategy_cases['s5a_hybrid'][-1]['matched']} "
+                f"(ram={ram:.0f}MiB)",
                 flush=True,
             )
-    except Exception as exc:
-        status = "failed"
-        error_detail = str(exc)
-        print(f"    ERROR: {error_detail}", file=sys.stderr, flush=True)
     finally:
         peak_ram = sampler.stop()
         subprocess.run(["podman", "rm", "-f", CONTAINER_NAME], capture_output=True, check=False)
-        if not keep_weights and model_path.exists():
-            model_path.unlink()
-            print(f"    deleted temporary weights: {model_path}", flush=True)
 
-    for c in case_results:
-        if peak_ram > c["peakRamMb"]:
-            c["peakRamMb"] = peak_ram
+    summaries: list[dict[str, Any]] = []
+    for strat in strategies:
+        for c in per_strategy_cases[strat]:
+            if peak_ram > c["peakRamMb"]:
+                c["peakRamMb"] = peak_ram
+        summaries.append(aggregate_metrics(candidate.model_id, strat, per_strategy_cases[strat]))
 
-    agg = aggregate_metrics(candidate.model_id, candidate.display_name, case_results)
-    agg["status"] = status
-    agg["error"] = error_detail
-    agg["tier"] = candidate.tier
-    agg["minRamMb"] = candidate.min_ram_mb
-    agg["verifiedSizeBytes"] = size_bytes
-    agg["verifiedSha256"] = sha256_hex
+    page_cache_payload = {
+        "modelId": candidate.model_id,
+        "peakRamMb": peak_ram,
+        "pages": pages_by_strat,
+    }
+    return summaries, page_cache_payload
+
+
+def save_page_cache(page_caches_dir: Path, payload: dict[str, Any]) -> Path:
+    page_caches_dir.mkdir(parents=True, exist_ok=True)
+    serializable_pages: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
+    for strat, by_case in payload["pages"].items():
+        serializable_pages[strat] = {}
+        for cid, by_page in by_case.items():
+            serializable_pages[strat][cid] = {str(pno): entry for pno, entry in by_page.items()}
+    dest = page_caches_dir / f"{payload['modelId']}.json"
+    dest.write_text(
+        json.dumps(
+            {
+                "modelId": payload["modelId"],
+                "peakRamMb": payload["peakRamMb"],
+                "pages": serializable_pages,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return dest
+
+
+def load_all_page_caches(page_caches_dir: Path) -> dict[str, dict[str, Any]]:
+    caches: dict[str, dict[str, Any]] = {}
+    if not page_caches_dir.exists():
+        return caches
+    for path in sorted(page_caches_dir.glob("*.json")):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        pages_norm: dict[str, dict[str, dict[int, dict[str, Any]]]] = {}
+        for strat, by_case in raw.get("pages", {}).items():
+            pages_norm[strat] = {}
+            for cid, by_page in by_case.items():
+                pages_norm[strat][cid] = {int(pno): entry for pno, entry in by_page.items()}
+        caches[raw["modelId"]] = {
+            "modelId": raw["modelId"],
+            "peakRamMb": float(raw.get("peakRamMb", 0.0)),
+            "pages": pages_norm,
+        }
+    return caches
+
+
+def _short_strat(strat: str) -> str:
+    if strat == "s2_spatial_causal":
+        return "s2"
+    if strat == "s3_chunked":
+        return "s3"
+    if strat == "s1_spatial":
+        return "s1"
+    return strat
+
+
+CHAIN_SPECS: list[tuple[str, str, str, str]] = [
+    # 4 GB tier chains (-> qwen2_5_1_5b_q4)
+    ("nuextract_tiny_0_5b_q4", "s1_spatial", "qwen2_5_1_5b_q4", "s1_spatial"),
+    ("nuextract_tiny_0_5b_q4", "s2_spatial_causal", "qwen2_5_1_5b_q4", "s3_chunked"),
+    ("nuextract_tiny_0_5b_q4", "s3_chunked", "qwen2_5_1_5b_q4", "s3_chunked"),
+    ("qwen2_5_0_5b_q4", "s1_spatial", "qwen2_5_1_5b_q4", "s1_spatial"),
+    ("qwen2_5_0_5b_q4", "s2_spatial_causal", "qwen2_5_1_5b_q4", "s3_chunked"),
+    ("qwen2_5_0_5b_q4", "s3_chunked", "qwen2_5_1_5b_q4", "s3_chunked"),
+    ("gemma_3_1b_q4", "s1_spatial", "qwen2_5_1_5b_q4", "s1_spatial"),
+    ("gemma_3_1b_q4", "s2_spatial_causal", "qwen2_5_1_5b_q4", "s3_chunked"),
+    ("gemma_3_1b_q4", "s3_chunked", "qwen2_5_1_5b_q4", "s3_chunked"),
+    ("llama_3_2_1b_q4", "s1_spatial", "qwen2_5_1_5b_q4", "s1_spatial"),
+    ("llama_3_2_1b_q4", "s2_spatial_causal", "qwen2_5_1_5b_q4", "s3_chunked"),
+    ("llama_3_2_1b_q4", "s3_chunked", "qwen2_5_1_5b_q4", "s3_chunked"),
+    # 6 GB tier chains (-> qwen2_5_3b_q4)
+    ("nuextract_tiny_0_5b_q4", "s1_spatial", "qwen2_5_3b_q4", "s1_spatial"),
+    ("nuextract_tiny_0_5b_q4", "s2_spatial_causal", "qwen2_5_3b_q4", "s3_chunked"),
+    ("nuextract_tiny_0_5b_q4", "s3_chunked", "qwen2_5_3b_q4", "s3_chunked"),
+    ("qwen2_5_0_5b_q4", "s1_spatial", "qwen2_5_3b_q4", "s1_spatial"),
+    ("qwen2_5_0_5b_q4", "s2_spatial_causal", "qwen2_5_3b_q4", "s3_chunked"),
+    ("qwen2_5_0_5b_q4", "s3_chunked", "qwen2_5_3b_q4", "s3_chunked"),
+    ("gemma_3_1b_q4", "s1_spatial", "qwen2_5_3b_q4", "s1_spatial"),
+    ("gemma_3_1b_q4", "s2_spatial_causal", "qwen2_5_3b_q4", "s3_chunked"),
+    ("gemma_3_1b_q4", "s3_chunked", "qwen2_5_3b_q4", "s3_chunked"),
+    ("llama_3_2_1b_q4", "s1_spatial", "qwen2_5_3b_q4", "s1_spatial"),
+    ("llama_3_2_1b_q4", "s2_spatial_causal", "qwen2_5_3b_q4", "s3_chunked"),
+    ("llama_3_2_1b_q4", "s3_chunked", "qwen2_5_3b_q4", "s3_chunked"),
+    ("qwen2_5_1_5b_q4", "s1_spatial", "qwen2_5_3b_q4", "s1_spatial"),
+    ("qwen2_5_1_5b_q4", "s2_spatial_causal", "qwen2_5_3b_q4", "s3_chunked"),
+    ("qwen2_5_1_5b_q4", "s3_chunked", "qwen2_5_3b_q4", "s3_chunked"),
+    # 8 GB tier chains (-> gemma_3n_e4b_q4)
+    ("gemma_3_1b_q4", "s1_spatial", "gemma_3n_e4b_q4", "s1_spatial"),
+    ("gemma_3_1b_q4", "s3_chunked", "gemma_3n_e4b_q4", "s3_chunked"),
+    ("llama_3_2_1b_q4", "s1_spatial", "gemma_3n_e4b_q4", "s1_spatial"),
+    ("llama_3_2_1b_q4", "s3_chunked", "gemma_3n_e4b_q4", "s3_chunked"),
+    ("qwen2_5_1_5b_q4", "s1_spatial", "gemma_3n_e4b_q4", "s1_spatial"),
+    ("qwen2_5_1_5b_q4", "s3_chunked", "gemma_3n_e4b_q4", "s3_chunked"),
+]
+
+
+def evaluate_escalation_chain(
+    cases: list[dict[str, Any]],
+    fast_id: str,
+    fast_strat: str,
+    strong_id: str,
+    strong_strat: str,
+    page_caches: dict[str, dict[str, Any]],
+    apply_hybrid: bool = False,
+) -> dict[str, Any]:
+    """Approach 5b: run fast model Pass 1, escalate auditor-flagged pages to strong model."""
+    fast_cache = page_caches[fast_id]
+    strong_cache = page_caches[strong_id]
+    fast_pages = fast_cache["pages"][fast_strat]
+    strong_pages = strong_cache["pages"][strong_strat]
+    peak_ram = max(fast_cache["peakRamMb"], strong_cache["peakRamMb"])
+
+    case_results = []
+    escalated_pages = 0
+    total_pages = 0
+
+    for case in cases:
+        cid = case["id"]
+        obs_all: list[dict[str, Any]] = []
+        lat_ms = 0.0
+        ok = True
+        for page in case["pages"]:
+            total_pages += 1
+            pno = page["pageNumber"]
+            page_txt = compact_layout_text(page["layoutText"])
+            fast_entry = fast_pages[cid][pno]
+            lat_ms += fast_entry["latencyMs"]
+            audit = audit_page_observations(
+                page_txt,
+                fast_entry["obs"],
+                pno,
+                page_ok=bool(fast_entry["ok"]),
+            )
+            if audit["needsEscalation"]:
+                escalated_pages += 1
+                strong_entry = strong_pages[cid][pno]
+                lat_ms += strong_entry["latencyMs"]
+                page_obs = list(strong_entry["obs"])
+                if not strong_entry["ok"]:
+                    ok = False
+            else:
+                page_obs = list(fast_entry["obs"])
+                if not fast_entry["ok"]:
+                    ok = False
+
+            if apply_hybrid:
+                heur_p = heuristic_extract_text(page_txt, pno)
+                page_obs = merge_hybrid_observations(page_obs, heur_p)
+            obs_all.extend(page_obs)
+
+        case_results.append(
+            score_case_observations(
+                case,
+                obs_all,
+                (ok and bool(obs_all)) if not apply_hybrid else bool(obs_all),
+                lat_ms,
+                peak_ram,
+            )
+        )
+
+    chain_label = f"{fast_id}->{strong_id}"
+    hyb_suffix = "+hybrid" if apply_hybrid else ""
+    strategy_name = f"s5b_chain({_short_strat(fast_strat)}->{_short_strat(strong_strat)}){hyb_suffix}"
+    agg = aggregate_metrics(chain_label, strategy_name, case_results)
+    agg["chainLabel"] = chain_label
+    agg["fastStrategy"] = fast_strat
+    agg["strongStrategy"] = strong_strat
+    agg["escalatedPages"] = escalated_pages
+    agg["totalPages"] = total_pages
     return agg
+
+
+def evaluate_cached_hybrids(
+    cases: list[dict[str, Any]],
+    page_caches: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Compute s1_spatial+hybrid and s2_spatial_causal+hybrid deterministically from page caches."""
+    hybrid_rows: list[dict[str, Any]] = []
+    for model_id, cache in page_caches.items():
+        peak_ram = float(cache.get("peakRamMb", 0.0))
+        for strat in ["s1_spatial", "s2_spatial_causal"]:
+            strat_pages = cache.get("pages", {}).get(strat)
+            if not strat_pages:
+                continue
+            case_results = []
+            for case in cases:
+                cid = case["id"]
+                obs_all: list[dict[str, Any]] = []
+                lat_ms = 0.0
+                for page in case["pages"]:
+                    pno = page["pageNumber"]
+                    page_txt = compact_layout_text(page["layoutText"])
+                    entry = strat_pages[cid][pno]
+                    lat_ms += entry["latencyMs"]
+                    heur_p = heuristic_extract_text(page_txt, pno)
+                    obs_all.extend(merge_hybrid_observations(entry["obs"], heur_p))
+                case_results.append(
+                    score_case_observations(case, obs_all, bool(obs_all), lat_ms, peak_ram)
+                )
+            hybrid_rows.append(aggregate_metrics(model_id, f"{strat}+hybrid", case_results))
+    return hybrid_rows
+
+
+def evaluate_all_chains(
+    cases: list[dict[str, Any]],
+    page_caches: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    chain_rows: list[dict[str, Any]] = []
+    for fast_id, fast_strat, strong_id, strong_strat in CHAIN_SPECS:
+        if fast_id not in page_caches or strong_id not in page_caches:
+            continue
+        if fast_strat not in page_caches[fast_id].get("pages", {}):
+            continue
+        if strong_strat not in page_caches[strong_id].get("pages", {}):
+            continue
+        for apply_hybrid in (False, True):
+            chain_rows.append(
+                evaluate_escalation_chain(
+                    cases=cases,
+                    fast_id=fast_id,
+                    fast_strat=fast_strat,
+                    strong_id=strong_id,
+                    strong_strat=strong_strat,
+                    page_caches=page_caches,
+                    apply_hybrid=apply_hybrid,
+                )
+            )
+    return chain_rows
+
+
+def merge_rows(existing: list[dict[str, Any]], new_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    order: list[tuple[str, str]] = []
+    for row in [*existing, *new_rows]:
+        key = (row["modelId"], row["strategy"])
+        if key not in by_key:
+            order.append(key)
+        by_key[key] = row
+    return [by_key[k] for k in order]
 
 
 def pct(v: float) -> str:
     return f"{v * 100.0:.1f}%"
 
 
-def print_summary_table(results: list[dict[str, Any]]) -> None:
+def print_table(rows: list[dict[str, Any]]) -> None:
+    single_rows = [r for r in rows if not r["strategy"].startswith("s5b_chain")]
+    chain_rows = [r for r in rows if r["strategy"].startswith("s5b_chain")]
+
     print(
-        "\n| Model | Status | JSON Valid | Precision | Recall | F1 | "
-        "Value Match | Unit Acc | Range Acc | Mean ms | P95 ms | Peak RAM (MiB) |"
+        "\n### Per-Model Zero-Shot Ablation\n"
+        "| Model | Strategy | JSON Valid | Precision | Recall | F1 | "
+        "Value Match | Unit Acc | Range Acc | Mean ms | Peak RAM (MiB) |"
     )
-    print(
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
-    )
-    for r in results:
+    print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for r in single_rows:
         print(
-            f"| {r['modelId']} | {r['status']} | {pct(r['jsonValidRate'])} | "
+            f"| {r['modelId']} | {r['strategy']} | {pct(r['jsonValidRate'])} | "
             f"{pct(r['precision'])} | {pct(r['recall'])} | {pct(r['f1'])} | "
             f"{pct(r['valueMatchRate'])} | {pct(r['unitAccuracy'])} | "
-            f"{pct(r['rangeAccuracy'])} | {r['meanLatencyMs']:.1f} | "
-            f"{r['p95LatencyMs']:.1f} | {r['peakRamMb']:.1f} |"
+            f"{pct(r['rangeAccuracy'])} | {r['meanLatencyMs']:.1f} | {r['peakRamMb']:.1f} |"
         )
+
+    if chain_rows:
+        print(
+            "\n### Escalation Chains (Pass 1 -> Auditor -> Escalated Pass 2)\n"
+            "| Chain | Pipeline | Escalated Pages | Precision | Recall | F1 | "
+            "Value | Unit | Range | Mean ms | Peak RAM |"
+        )
+        print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        for r in chain_rows:
+            esc = f"{r.get('escalatedPages', 0)}/{r.get('totalPages', 0)}"
+            print(
+                f"| {r.get('chainLabel', r['modelId'])} | {r['strategy']} | "
+                f"{esc} | {pct(r['precision'])} | {pct(r['recall'])} | {pct(r['f1'])} | "
+                f"{pct(r['valueMatchRate'])} | {pct(r['unitAccuracy'])} | "
+                f"{pct(r['rangeAccuracy'])} | {r['meanLatencyMs']:.1f} | {r['peakRamMb']:.1f} |"
+            )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", default=DEFAULT_CORPUS)
     parser.add_argument("--image", default=DEFAULT_IMAGE)
-    parser.add_argument("--models-dir", default="/tmp/openhealth_bench_models")
-    parser.add_argument("--results-json", default=DEFAULT_RESULTS_JSON)
+    parser.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR)
     parser.add_argument("--models", help="Comma-separated candidate model IDs")
     parser.add_argument("--port", type=int, default=18080)
-    parser.add_argument("--threads", type=int, default=16)
-    parser.add_argument("--keep-weights", action="store_true")
-    parser.add_argument("--remove-image", action="store_true")
+    parser.add_argument("--threads", type=int, default=8)
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Re-run inference even when page_caches and summary rows already exist",
+    )
+    parser.add_argument(
+        "--chains-only",
+        action="store_true",
+        help="Recompute escalation chains from saved page_caches without starting any container",
+    )
+    parser.add_argument(
+        "--cleanup-all",
+        action="store_true",
+        help="Delete cached weights, PDFs, and container image after completion",
+    )
     args = parser.parse_args()
 
     corpus_path = Path(args.corpus)
@@ -1039,42 +1712,80 @@ def main() -> int:
             print(f"No matching candidate IDs in {wanted}", file=sys.stderr)
             return 2
 
-    results: list[dict[str, Any]] = [run_heuristic_baseline(cases)]
-    out_path = Path(args.results_json)
-    out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    cache_dir = Path(args.cache_dir)
+    models_dir = cache_dir / "models"
+    page_caches_dir = cache_dir / "page_caches"
+    results_path = cache_dir / "ablation_results.json"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    page_caches_dir.mkdir(parents=True, exist_ok=True)
 
-    exists_proc = subprocess.run(["podman", "image", "exists", args.image], capture_output=True)
-    if exists_proc.returncode != 0:
-        print(f"Pulling container image {args.image} ...", flush=True)
-        subprocess.run(["podman", "pull", args.image], check=True)
-    else:
-        print(f"Using cached container image {args.image}", flush=True)
+    existing_rows: list[dict[str, Any]] = []
+    if results_path.exists():
+        try:
+            existing_rows = json.loads(results_path.read_text(encoding="utf-8"))
+        except Exception:
+            existing_rows = []
 
-    models_dir = Path(args.models_dir)
-    models_dir.mkdir(parents=True, exist_ok=True)
+    heur_rows = [
+        run_heuristic_benchmark(cases, use_layout=False),
+        run_heuristic_benchmark(cases, use_layout=True),
+    ]
+    rows = merge_rows(existing_rows, heur_rows)
+    results_path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+
+    page_caches = load_all_page_caches(page_caches_dir)
 
     try:
-        for candidate in selected:
-            results.append(
-                benchmark_candidate(
+        if not args.chains_only:
+            exists_proc = subprocess.run(["podman", "image", "exists", args.image], capture_output=True)
+            if exists_proc.returncode != 0:
+                print(f"Pulling container image {args.image} ...", flush=True)
+                subprocess.run(["podman", "pull", args.image], check=True)
+            else:
+                print(f"Using cached container image {args.image}", flush=True)
+
+            existing_model_ids = {r["modelId"] for r in rows if not r["strategy"].startswith("s5b_chain")}
+            for candidate in selected:
+                cache_file = page_caches_dir / f"{candidate.model_id}.json"
+                if (
+                    not args.force
+                    and candidate.model_id in page_caches
+                    and cache_file.exists()
+                    and candidate.model_id in existing_model_ids
+                ):
+                    print(f"\n==> [{candidate.model_id}] Using cached page results ({cache_file})", flush=True)
+                    continue
+
+                model_rows, page_payload = run_ablation_for_model(
                     candidate=candidate,
                     cases=cases,
                     image=args.image,
                     models_dir=models_dir,
                     port=args.port,
                     threads=args.threads,
-                    keep_weights=args.keep_weights,
                 )
-            )
-            out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
+                save_page_cache(page_caches_dir, page_payload)
+                page_caches[candidate.model_id] = page_payload
+                rows = merge_rows(rows, model_rows)
+                results_path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+
+        hybrid_rows = evaluate_cached_hybrids(cases, page_caches)
+        if hybrid_rows:
+            rows = merge_rows(rows, hybrid_rows)
+            results_path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+
+        chain_rows = evaluate_all_chains(cases, page_caches)
+        if chain_rows:
+            rows = merge_rows(rows, chain_rows)
+            results_path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+            print(f"\n==> Evaluated {len(chain_rows)} escalation chain configurations", flush=True)
     finally:
-        if not args.keep_weights and models_dir.exists():
-            shutil.rmtree(models_dir, ignore_errors=True)
-        if args.remove_image:
+        if args.cleanup_all:
+            shutil.rmtree(cache_dir, ignore_errors=True)
             subprocess.run(["podman", "rmi", "-f", args.image], check=False)
 
-    print_summary_table(results)
-    print(f"\nSaved detailed results JSON to {out_path}")
+    print_table(rows)
+    print(f"\nSaved ablation JSON to {results_path}")
     return 0
 
 
