@@ -13,82 +13,55 @@ void main() {
   const evaluator = ModelCompatibilityEvaluator();
 
   group('ModelCompatibilityEvaluator', () {
-    test('rejects all local models on sub-2 GB devices', () {
-      const sub2Gb = DeviceCapability(
-        totalRamMb: 1536,
-        availableRamMb: 600,
-        freeStorageMb: 4096,
-        isLowRamDevice: true,
-        platform: 'android',
-      );
+    test('enforces BYOK-only profile and rejects all local models on sub-4 GB devices', () {
+      for (final ramMb in [1536, 2048, 3072]) {
+        final lowCap = DeviceCapability(
+          totalRamMb: ramMb,
+          availableRamMb: 1200,
+          freeStorageMb: 4096,
+          isLowRamDevice: ramMb <= 2048,
+          platform: 'android',
+        );
 
-      final assessments = evaluator.evaluateCatalog(capability: sub2Gb);
-      expect(assessments, isNotEmpty);
-      expect(assessments.every((a) => a.isUnsupported), isTrue);
-      expect(
-        assessments.every(
-          (a) => a.reason == ModelIncompatibilityReason.insufficientTotalRam,
-        ),
-        isTrue,
-      );
-      expect(evaluator.recommendModel(capability: sub2Gb), isNull);
+        final assessments = evaluator.evaluateCatalog(capability: lowCap);
+        expect(assessments, isNotEmpty);
+        expect(assessments.every((a) => a.isUnsupported), isTrue);
+        expect(evaluator.recommendModel(capability: lowCap), isNull);
+
+        final profile = evaluator.evaluateProfile(capability: lowCap);
+        expect(profile.profile, equals(DeviceExtractionProfile.byokOnly));
+        expect(profile.supportsLocalProcessing, isFalse);
+        expect(profile.requiresByok, isTrue);
+        expect(profile.recommendedModel, isNull);
+        expect(profile.summaryMessage, contains('BYOK'));
+      }
     });
 
-    test('2 GB low-RAM device recommends NuExtract-tiny and disables larger models', () {
-      const twoGb = DeviceCapability(
-        totalRamMb: 2048,
-        availableRamMb: 900,
-        freeStorageMb: 1200,
+    test('disables all local models on low-RAM flagged devices even with 4 GB reported RAM', () {
+      const lowRamFlagged = DeviceCapability(
+        totalRamMb: 4096,
+        availableRamMb: 2000,
+        freeStorageMb: 4096,
         isLowRamDevice: true,
         socModel: 'MT6765',
         cpuCores: 8,
         platform: 'android',
       );
 
-      final assessments = evaluator.evaluateCatalog(capability: twoGb);
-      final byId = {for (final a in assessments) a.spec.id: a};
-
+      final assessments = evaluator.evaluateCatalog(capability: lowRamFlagged);
+      expect(assessments.every((a) => a.isUnsupported), isTrue);
       expect(
-        byId['nuextract_tiny_0_5b_q4']?.status,
-        equals(ModelCompatibilityStatus.recommended),
+        assessments.every(
+          (a) => a.reason == ModelIncompatibilityReason.lowRamDeviceRestriction,
+        ),
+        isTrue,
       );
-      expect(byId['nuextract_tiny_0_5b_q4']?.isSelectable, isTrue);
-
-      for (final entry in byId.entries) {
-        if (entry.key == 'nuextract_tiny_0_5b_q4') continue;
-        expect(entry.value.isUnsupported, isTrue);
-        expect(entry.value.reasonMessage, isNotEmpty);
-      }
-      expect(
-        evaluator.recommendModel(capability: twoGb)?.id,
-        equals('nuextract_tiny_0_5b_q4'),
-      );
+      final profile = evaluator.evaluateProfile(capability: lowRamFlagged);
+      expect(profile.profile, equals(DeviceExtractionProfile.byokOnly));
+      expect(profile.requiresByok, isTrue);
     });
 
-    test('rejects even ultra-light model when free storage is below 1 GB', () {
-      const lowStorage2Gb = DeviceCapability(
-        totalRamMb: 2048,
-        availableRamMb: 900,
-        freeStorageMb: 512,
-        isLowRamDevice: true,
-        platform: 'android',
-      );
-
-      final assessments = evaluator.evaluateCatalog(capability: lowStorage2Gb);
-      final tiny = assessments.firstWhere(
-        (a) => a.spec.id == 'nuextract_tiny_0_5b_q4',
-      );
-
-      expect(tiny.isUnsupported, isTrue);
-      expect(
-        tiny.reason,
-        equals(ModelIncompatibilityReason.insufficientStorage),
-      );
-      expect(tiny.reasonMessage, contains('free storage'));
-      expect(evaluator.recommendModel(capability: lowStorage2Gb), isNull);
-    });
-
-    test('4 GB device recommends Qwen 2.5 1.5B, supports lighter tiers, and blocks 6 GB+ models', () {
+    test('4 GB lightweight profile recommends Qwen 2.5 1.5B, supports SmolDocling, and blocks 6 GB+ models', () {
       const fourGb = DeviceCapability(
         totalRamMb: 4096,
         availableRamMb: 2000,
@@ -104,10 +77,6 @@ void main() {
         equals(ModelCompatibilityStatus.recommended),
       );
       expect(
-        byId['nuextract_tiny_0_5b_q4']?.status,
-        equals(ModelCompatibilityStatus.supported),
-      );
-      expect(
         byId['smoldocling_256m_q4']?.status,
         equals(ModelCompatibilityStatus.supported),
       );
@@ -116,16 +85,18 @@ void main() {
         equals(ModelIncompatibilityReason.insufficientTotalRam),
       );
       expect(
-        byId['phi4_mini_3_8b_q4']?.reason,
-        equals(ModelIncompatibilityReason.insufficientTotalRam),
-      );
-      expect(
         byId['gemma_3n_e4b_q4']?.reason,
         equals(ModelIncompatibilityReason.insufficientTotalRam),
       );
+
+      final profile = evaluator.evaluateProfile(capability: fourGb);
+      expect(profile.profile, equals(DeviceExtractionProfile.lightweight));
+      expect(profile.supportsLocalProcessing, isTrue);
+      expect(profile.requiresByok, isFalse);
+      expect(profile.recommendedModel?.id, equals('qwen2_5_1_5b_q4'));
     });
 
-    test('6 GB device recommends Qwen 2.5 3B when memory is healthy and downgrades under memory pressure', () {
+    test('6 GB balanced profile recommends Qwen 2.5 3B when healthy and downgrades under memory pressure', () {
       const healthySixGb = DeviceCapability(
         totalRamMb: 6144,
         availableRamMb: 3400,
@@ -142,17 +113,18 @@ void main() {
         equals(ModelCompatibilityStatus.recommended),
       );
       expect(
-        healthy['phi4_mini_3_8b_q4']?.status,
-        equals(ModelCompatibilityStatus.supported),
-      );
-      expect(
-        healthy['nuextract_1_5_3_8b_q4']?.status,
+        healthy['qwen2_5_1_5b_q4']?.status,
         equals(ModelCompatibilityStatus.supported),
       );
       expect(
         healthy['gemma_3n_e4b_q4']?.reason,
         equals(ModelIncompatibilityReason.insufficientTotalRam),
       );
+      final healthyProfile = evaluator.evaluateProfile(
+        capability: healthySixGb,
+      );
+      expect(healthyProfile.profile, equals(DeviceExtractionProfile.balanced));
+      expect(healthyProfile.recommendedModel?.id, equals('qwen2_5_3b_q4'));
 
       const pressuredSixGb = DeviceCapability(
         totalRamMb: 6144,
@@ -173,17 +145,16 @@ void main() {
         pressured['qwen2_5_3b_q4']?.reason,
         equals(ModelIncompatibilityReason.insufficientAvailableRam),
       );
-      expect(
-        pressured['nuextract_1_5_3_8b_q4']?.reason,
-        equals(ModelIncompatibilityReason.insufficientAvailableRam),
+      final pressuredProfile = evaluator.evaluateProfile(
+        capability: pressuredSixGb,
       );
       expect(
-        pressured['phi4_mini_3_8b_q4']?.reason,
-        equals(ModelIncompatibilityReason.insufficientAvailableRam),
+        pressuredProfile.profile,
+        equals(DeviceExtractionProfile.lightweight),
       );
     });
 
-    test('8 GB flagship recommends Gemma 3n E4B, enforces storage gate, and exempts installed models from download storage check', () {
+    test('8 GB flagship profile recommends Gemma 3n E4B, enforces storage gate, and exempts installed models', () {
       const eightGbHealthy = DeviceCapability(
         totalRamMb: 8192,
         availableRamMb: 5200,
@@ -199,6 +170,10 @@ void main() {
         equals(ModelCompatibilityStatus.recommended),
       );
       expect(healthy.every((a) => a.isSelectable), isTrue);
+      expect(
+        evaluator.evaluateProfile(capability: eightGbHealthy).profile,
+        equals(DeviceExtractionProfile.flagship),
+      );
 
       const eightGbLowStorage = DeviceCapability(
         totalRamMb: 8192,
@@ -302,7 +277,7 @@ void main() {
 
   test('LocalModelCatalog.builtIn satisfies hardware-adaptive tier and integrity invariants', () {
     final models = LocalModelCatalog.builtIn;
-    expect(models.length, greaterThanOrEqualTo(7));
+    expect(models, hasLength(4));
 
     final ids = models.map((m) => m.id).toSet();
     expect(ids.length, equals(models.length));
@@ -312,17 +287,11 @@ void main() {
       expect(spec.downloadUrl, startsWith('https://'));
       expect(shaRegex.hasMatch(spec.sha256), isTrue, reason: spec.id);
       expect(spec.expectedSizeBytes, greaterThan(0));
-      expect(spec.minRamMb, greaterThanOrEqualTo(2048));
+      expect(spec.minRamMb, greaterThanOrEqualTo(4096));
       expect(spec.minFreeStorageMb, greaterThanOrEqualTo(1024));
       expect(spec.minAvailableRamMb, greaterThan(0));
     }
 
-    expect(
-      models.any(
-        (m) => m.tier == ModelRamTier.ultraLight && m.minRamMb == 2048,
-      ),
-      isTrue,
-    );
     expect(
       models.any((m) => m.modality == ModelModality.visionLanguage),
       isTrue,

@@ -6,6 +6,7 @@ import 'package:open_health/core/normalization/metric_normalizer.dart';
 import 'package:open_health/core/utils/result.dart';
 import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
 import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
+import 'package:open_health/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class LlmExtractionJsonParser {
   const LlmExtractionJsonParser(this._normalizer);
@@ -15,6 +16,7 @@ class LlmExtractionJsonParser {
   static const String extractionJsonSchema = '''
 {
   "type": "object",
+  "additionalProperties": false,
   "required": ["vendorName", "reportTitle", "observations"],
   "properties": {
     "vendorName": { "type": "string" },
@@ -24,15 +26,16 @@ class LlmExtractionJsonParser {
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["label"],
         "properties": {
           "label": { "type": "string" },
           "numericValue": { "type": ["number", "null"] },
           "textValue": { "type": ["string", "null"] },
           "unit": { "type": ["string", "null"] },
+          "rawReferenceText": { "type": ["string", "null"] },
           "refLow": { "type": ["number", "null"] },
           "refHigh": { "type": ["number", "null"] },
-          "rawReferenceText": { "type": ["string", "null"] },
           "sourcePage": { "type": "integer" },
           "confidence": { "type": "number" }
         }
@@ -43,46 +46,21 @@ class LlmExtractionJsonParser {
 ''';
 
   static const String systemPrompt =
-      'You are a medical lab report parser. Extract all laboratory, diagnostic, '
-      'and clinical observations from the supplied report text. '
-      'Respond strictly with a single compact JSON object matching: '
+      'You are a medical lab report parser. Extract all patient laboratory, '
+      'diagnostic, and clinical observations from the supplied report text. '
+      'Ignore clinical guideline cutoffs, interpretation paragraphs, and '
+      'doctor or lab address metadata. Copy the exact printed reference interval '
+      'text into rawReferenceText before deriving refLow and refHigh '
+      '(for example, "3.4 - 10.8", "< 100", ">59"). '
+      'Respond strictly with single-line compact JSON with no indentation or markdown matching: '
       '{"vendorName": string, "reportTitle": string, "reportDate": "YYYY-MM-DD"|null, '
       '"observations": [{"label": string, "numericValue": number|null, '
-      '"textValue": string|null, "unit": string|null, "refLow": number|null, '
-      '"refHigh": number|null, "rawReferenceText": string|null, "sourcePage": integer}]}. '
+      '"textValue": string|null, "unit": string|null, "rawReferenceText": string|null, '
+      '"refLow": number|null, "refHigh": number|null, "sourcePage": integer}]}. '
       'Never invent measurements or reference ranges.';
 
-  static String extractPageText(IngestedPdfPage page) {
-    final text = page.fullText.trim();
-    if (text.isNotEmpty) return text;
-    if (page.blocks.isEmpty) return '';
-
-    final sorted = [...page.blocks]
-      ..sort((a, b) {
-        final topDiff = (a.top - b.top).abs();
-        if (topDiff > 4.0) return a.top.compareTo(b.top);
-        return a.left.compareTo(b.left);
-      });
-
-    final lines = <String>[];
-    var currentTop = sorted.first.top;
-    var parts = <String>[];
-    for (final block in sorted) {
-      final chunk = block.text.trim();
-      if (chunk.isEmpty) continue;
-      if ((block.top - currentTop).abs() > 4.0) {
-        if (parts.isNotEmpty) lines.add(parts.join('   '));
-        parts = [chunk];
-        currentTop = block.top;
-      } else {
-        parts.add(chunk);
-      }
-    }
-    if (parts.isNotEmpty) {
-      lines.add(parts.join('   '));
-    }
-    return lines.join('\n').trim();
-  }
+  static String extractPageText(IngestedPdfPage page) =>
+      SpatialPageTextFormatter.formatPageText(page);
 
   static String buildPagePrompt(
     IngestedPdfDocument document,
@@ -92,6 +70,22 @@ class LlmExtractionJsonParser {
       ..writeln('File: ${document.fileName}')
       ..writeln('--- PAGE ${page.pageNumber} ---')
       ..writeln(extractPageText(page));
+    return buffer.toString().trim();
+  }
+
+  static String buildChunkPrompt(
+    IngestedPdfDocument document,
+    IngestedPdfPage page, {
+    required String chunkText,
+    required int chunkIndex,
+    required int totalChunks,
+  }) {
+    final buffer = StringBuffer()
+      ..writeln('File: ${document.fileName}')
+      ..writeln(
+        '--- PAGE ${page.pageNumber} CHUNK $chunkIndex/$totalChunks ---',
+      )
+      ..writeln(chunkText);
     return buffer.toString().trim();
   }
 
@@ -190,7 +184,9 @@ class LlmExtractionJsonParser {
         _nonEmptyString(row['label']) ?? _nonEmptyString(row['name']);
     if (rawLabel == null) return null;
 
-    final numericValue = _parseNumber(row['numericValue'] ?? row['value']);
+    final numericValue =
+        _parseNumber(row['numericValue'] ?? row['value']) ??
+        (row['textValue'] is String ? _parseNumber(row['textValue']) : null);
     final textValue = numericValue == null
         ? _nonEmptyString(row['textValue'] ?? row['value'])
         : _nonEmptyString(row['textValue']);
@@ -201,9 +197,16 @@ class LlmExtractionJsonParser {
     final normalizedUnit = rawUnit != null
         ? UnitNormalizer.canonicalize(rawUnit)
         : null;
-    final refLow = _parseNumber(row['refLow']);
-    final refHigh = _parseNumber(row['refHigh']);
     final rawRefText = _nonEmptyString(row['rawReferenceText']);
+    var refLow = _parseNumber(row['refLow']);
+    var refHigh = _parseNumber(row['refHigh']);
+    if (refLow == null && refHigh == null && rawRefText != null) {
+      final parsedRange = parseReferenceRange(rawRefText);
+      if (parsedRange != null) {
+        refLow = parsedRange.low;
+        refHigh = parsedRange.high;
+      }
+    }
 
     final rawPage = row['sourcePage'];
     final sourcePage = forceDefaultPage
@@ -276,10 +279,44 @@ class LlmExtractionJsonParser {
     return null;
   }
 
+  static ({double? low, double? high})? parseReferenceRange(String raw) {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty) return null;
+
+    final between = RegExp(
+      r'(-?\d+(?:\.\d+)?)\s*(?:-|–|—|\bto\b)\s*(-?\d+(?:\.\d+)?)',
+      caseSensitive: false,
+    ).firstMatch(cleaned);
+    if (between != null) {
+      final low = double.tryParse(between.group(1)!);
+      final high = double.tryParse(between.group(2)!);
+      if (low != null && high != null && low <= high) {
+        return (low: low, high: high);
+      }
+    }
+
+    final upper = RegExp(r'(?:<=|<|≤)\s*(-?\d+(?:\.\d+)?)').firstMatch(cleaned);
+    final lower = RegExp(r'(?:>=|>|≥)\s*(-?\d+(?:\.\d+)?)').firstMatch(cleaned);
+    if (upper != null && lower == null) {
+      return (low: null, high: double.tryParse(upper.group(1)!));
+    }
+    if (lower != null && upper == null) {
+      return (low: double.tryParse(lower.group(1)!), high: null);
+    }
+    // Combined cutoffs like "≥5.0 <5.0" encode undesirable vs. desirable upper bound.
+    if (upper != null && lower != null) {
+      return (low: null, high: double.tryParse(upper.group(1)!));
+    }
+    return null;
+  }
+
   double? _parseNumber(Object? value) {
     if (value is num) return value.toDouble();
     if (value is String) {
-      return double.tryParse(value.trim());
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) return null;
+      final stripped = trimmed.replaceFirst(RegExp(r'^[<>≤≥]=?\s*'), '');
+      return double.tryParse(stripped);
     }
     return null;
   }

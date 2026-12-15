@@ -63,24 +63,6 @@ class LocalModelSpec extends Equatable {
 class LocalModelCatalog {
   static const List<LocalModelSpec> builtIn = [
     LocalModelSpec(
-      id: 'nuextract_tiny_0_5b_q4',
-      displayName: 'NuExtract 1.5 Tiny 0.5B (Q4_K_M)',
-      fileName: 'NuExtract-1.5-tiny.Q4_K_M.gguf',
-      downloadUrl: 'https://huggingface.co/QuantFactory/NuExtract-1.5-tiny-GGUF/resolve/main/NuExtract-1.5-tiny.Q4_K_M.gguf',
-      expectedSizeBytes: 491400416,
-      sha256:
-          '8b8b036a90260d96c942a1aee38cd869545b91a147a50e02f09772380bd5186a',
-      minRamMb: 2048,
-      minAvailableRamMb: 768,
-      minFreeStorageMb: 1024,
-      estimatedPeakRamMb: 400,
-      tier: ModelRamTier.ultraLight,
-      modality: ModelModality.textOnly,
-      quantization: 'Q4_K_M',
-      recommendedTemperature: 0.0,
-      qualityRank: 10,
-    ),
-    LocalModelSpec(
       id: 'smoldocling_256m_q4',
       displayName: 'SmolDocling 256M Vision (i1-Q4_K_S)',
       fileName: 'SmolDocling-256M-preview.i1-Q4_K_S.gguf',
@@ -88,7 +70,7 @@ class LocalModelCatalog {
       expectedSizeBytes: 121637504,
       sha256:
           'fefb2871ddc0116fb039b9e3dccf6b752f8e2fc2d7efad7e5f4a200e6a1aad6f',
-      minRamMb: 3072,
+      minRamMb: 4096,
       minAvailableRamMb: 1024,
       minFreeStorageMb: 1024,
       estimatedPeakRamMb: 900,
@@ -117,42 +99,6 @@ class LocalModelCatalog {
       qualityRank: 20,
     ),
     LocalModelSpec(
-      id: 'nuextract_1_5_3_8b_q4',
-      displayName: 'NuExtract 1.5 3.8B (Q4_K_M)',
-      fileName: 'NuExtract-v1.5-Q4_K_M.gguf',
-      downloadUrl: 'https://huggingface.co/bartowski/NuExtract-v1.5-GGUF/resolve/main/NuExtract-v1.5-Q4_K_M.gguf',
-      expectedSizeBytes: 2393232800,
-      sha256:
-          '0db8d385745db71a5760feefa81dc1e99b38e3d243d0a5cced12a499e0ec6457',
-      minRamMb: 6144,
-      minAvailableRamMb: 3000,
-      minFreeStorageMb: 4096,
-      estimatedPeakRamMb: 4460,
-      tier: ModelRamTier.balanced,
-      modality: ModelModality.textOnly,
-      quantization: 'Q4_K_M',
-      recommendedTemperature: 0.0,
-      qualityRank: 25,
-    ),
-    LocalModelSpec(
-      id: 'phi4_mini_3_8b_q4',
-      displayName: 'Phi-4 Mini Instruct 3.8B (Q4_K_M)',
-      fileName: 'microsoft_Phi-4-mini-instruct-Q4_K_M.gguf',
-      downloadUrl: 'https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf',
-      expectedSizeBytes: 2491874688,
-      sha256:
-          '01999f17c39cc3074afae5e9c539bc82d45f2dd7faa3917c66cbef76fce8c0c2',
-      minRamMb: 6144,
-      minAvailableRamMb: 3200,
-      minFreeStorageMb: 4096,
-      estimatedPeakRamMb: 3730,
-      tier: ModelRamTier.balanced,
-      modality: ModelModality.textOnly,
-      quantization: 'Q4_K_M',
-      recommendedTemperature: 0.0,
-      qualityRank: 35,
-    ),
-    LocalModelSpec(
       id: 'qwen2_5_3b_q4',
       displayName: 'Qwen 2.5 3B Instruct (Q4_K_M)',
       fileName: 'qwen2.5-3b-instruct-q4_k_m.gguf',
@@ -164,7 +110,7 @@ class LocalModelCatalog {
       minAvailableRamMb: 2800,
       minFreeStorageMb: 3584,
       estimatedPeakRamMb: 2150,
-      tier: ModelRamTier.highCapacity,
+      tier: ModelRamTier.balanced,
       modality: ModelModality.textOnly,
       quantization: 'Q4_K_M',
       recommendedTemperature: 0.0,
@@ -196,6 +142,7 @@ class DeviceRamAdvisor {
     int totalRamMb, {
     List<LocalModelSpec>? catalog,
   }) {
+    if (totalRamMb < 4096) return null;
     final models = [...(catalog ?? LocalModelCatalog.builtIn)]
       ..sort((a, b) {
         final rankCompare = b.qualityRank.compareTo(a.qualityRank);

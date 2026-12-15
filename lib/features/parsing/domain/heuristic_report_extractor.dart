@@ -6,6 +6,7 @@ import 'package:open_health/core/utils/result.dart';
 import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
 import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
 import 'package:open_health/features/parsing/domain/report_extractor.dart';
+import 'package:open_health/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class HeuristicReportExtractor implements ReportExtractor {
   const HeuristicReportExtractor(this._normalizer);
@@ -107,17 +108,10 @@ class HeuristicReportExtractor implements ReportExtractor {
     final reportTitle = _extractReportTitle(plainLines, document.fileName);
 
     final observations = <ExtractedObservationDraft>[];
-    var obsCounter = 0;
-    for (final entry in allPageLines) {
-      final parsed = _parseLine(
-        entry.line,
-        pageNumber: entry.pageNumber,
-        index: obsCounter + 1,
+    for (final page in document.pages) {
+      observations.addAll(
+        extractPageObservations(page, indexOffset: observations.length),
       );
-      if (parsed != null) {
-        obsCounter++;
-        observations.add(parsed);
-      }
     }
 
     if (observations.isEmpty) {
@@ -147,41 +141,26 @@ class HeuristicReportExtractor implements ReportExtractor {
     );
   }
 
-  List<String> _extractPageLines(IngestedPdfPage page) {
-    final text = page.fullText.trim();
-    if (text.isNotEmpty) {
-      return text
-          .split(RegExp(r'\r?\n'))
-          .map((l) => l.trim())
-          .where((l) => l.isNotEmpty)
-          .toList();
-    }
-    if (page.blocks.isEmpty) return const [];
-
-    final sorted = [...page.blocks]
-      ..sort((a, b) {
-        final topDiff = (a.top - b.top).abs();
-        if (topDiff > 4.0) return a.top.compareTo(b.top);
-        return a.left.compareTo(b.left);
-      });
-
-    final lines = <String>[];
-    var currentTop = sorted.first.top;
-    var parts = <String>[];
-    for (final block in sorted) {
-      if ((block.top - currentTop).abs() > 4.0) {
-        lines.add(parts.join('   '));
-        parts = [block.text.trim()];
-        currentTop = block.top;
-      } else {
-        parts.add(block.text.trim());
+  List<ExtractedObservationDraft> extractPageObservations(
+    IngestedPdfPage page, {
+    int indexOffset = 0,
+  }) {
+    final observations = <ExtractedObservationDraft>[];
+    for (final line in _extractPageLines(page)) {
+      final parsed = _parseLine(
+        line,
+        pageNumber: page.pageNumber,
+        index: indexOffset + observations.length + 1,
+      );
+      if (parsed != null) {
+        observations.add(parsed);
       }
     }
-    if (parts.isNotEmpty) {
-      lines.add(parts.join('   '));
-    }
-    return lines;
+    return observations;
   }
+
+  List<String> _extractPageLines(IngestedPdfPage page) =>
+      SpatialPageTextFormatter.formatPageLines(page);
 
   ExtractedObservationDraft? _parseLine(
     String rawLine, {

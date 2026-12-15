@@ -1,9 +1,11 @@
 import 'package:open_health/core/errors/app_failure.dart';
 import 'package:open_health/core/utils/result.dart';
 import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
+import 'package:open_health/features/parsing/domain/extraction_hybrid_auditor.dart';
 import 'package:open_health/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
 import 'package:open_health/features/parsing/domain/report_extractor.dart';
+import 'package:open_health/features/parsing/domain/spatial_page_text_formatter.dart';
 
 abstract class LocalLlmRuntime {
   bool get isModelLoaded;
@@ -16,10 +18,15 @@ abstract class LocalLlmRuntime {
 }
 
 class LocalLlmExtractor implements ReportExtractor {
-  const LocalLlmExtractor({required this.runtime, required this.jsonParser});
+  const LocalLlmExtractor({
+    required this.runtime,
+    required this.jsonParser,
+    this.hybridAuditor,
+  });
 
   final LocalLlmRuntime runtime;
   final LlmExtractionJsonParser jsonParser;
+  final ExtractionHybridAuditor? hybridAuditor;
 
   @override
   String get extractorId => 'local_llm';
@@ -57,6 +64,9 @@ class LocalLlmExtractor implements ReportExtractor {
         continue;
       }
 
+      var pageObservations = <ExtractedObservationDraft>[];
+      var singlePassUsable = false;
+
       final generated = await runtime.generateStructuredJson(
         systemPrompt: LlmExtractionJsonParser.systemPrompt,
         userPrompt: LlmExtractionJsonParser.buildPagePrompt(document, page),
@@ -68,38 +78,120 @@ class LocalLlmExtractor implements ReportExtractor {
         warnings.add(
           'Page ${page.pageNumber} inference failed: ${generated.error.message}',
         );
-        continue;
+      } else {
+        final rawOutput = (generated as Success<String>).value;
+        final parsed = jsonParser.parseResponse(
+          rawOutput: rawOutput,
+          strategy: ExtractionStrategy.localLlm,
+          fallbackFileName: document.fileName,
+          defaultPage: page.pageNumber,
+          forceDefaultPage: true,
+          observationIdOffset: mergedObservations.length,
+        );
+
+        parsed.when(
+          success: (pageDraft) {
+            singlePassUsable = true;
+            pageObservations = pageDraft.observations;
+            warnings.addAll(pageDraft.warnings);
+            if (vendorName == null && pageDraft.vendorName != 'Unknown Lab') {
+              vendorName = pageDraft.vendorName;
+            }
+            if (reportTitle == null && pageDraft.reportTitle != fallbackTitle) {
+              reportTitle = pageDraft.reportTitle;
+            }
+            reportDate ??= pageDraft.reportDate;
+          },
+          failure: (error) {
+            lastFailure = error;
+            warnings.add(
+              'Page ${page.pageNumber} produced no usable observations: ${error.message}',
+            );
+          },
+        );
       }
 
-      final rawOutput = (generated as Success<String>).value;
-      final parsed = jsonParser.parseResponse(
-        rawOutput: rawOutput,
-        strategy: ExtractionStrategy.localLlm,
-        fallbackFileName: document.fileName,
-        defaultPage: page.pageNumber,
-        forceDefaultPage: true,
-        observationIdOffset: mergedObservations.length,
-      );
-
-      parsed.when(
-        success: (pageDraft) {
-          mergedObservations.addAll(pageDraft.observations);
-          warnings.addAll(pageDraft.warnings);
-          if (vendorName == null && pageDraft.vendorName != 'Unknown Lab') {
-            vendorName = pageDraft.vendorName;
-          }
-          if (reportTitle == null && pageDraft.reportTitle != fallbackTitle) {
-            reportTitle = pageDraft.reportTitle;
-          }
-          reportDate ??= pageDraft.reportDate;
-        },
-        failure: (error) {
-          lastFailure = error;
-          warnings.add(
-            'Page ${page.pageNumber} produced no usable observations: ${error.message}',
+      final repetitionDetected =
+          singlePassUsable &&
+          ExtractionHybridAuditor.isRepetitionLoop(
+            page,
+            pageObservations.length,
           );
-        },
-      );
+      if (!singlePassUsable || repetitionDetected) {
+        final chunks = SpatialPageTextFormatter.splitPageIntoStickyChunks(
+          pageText,
+        );
+        if (chunks.length > 1) {
+          final chunkObservations = <ExtractedObservationDraft>[];
+          for (var i = 0; i < chunks.length; i++) {
+            final chunkGenerated = await runtime.generateStructuredJson(
+              systemPrompt: LlmExtractionJsonParser.systemPrompt,
+              userPrompt: LlmExtractionJsonParser.buildChunkPrompt(
+                document,
+                page,
+                chunkText: chunks[i],
+                chunkIndex: i + 1,
+                totalChunks: chunks.length,
+              ),
+              jsonSchema: LlmExtractionJsonParser.extractionJsonSchema,
+            );
+            if (chunkGenerated is Failure<String>) {
+              warnings.add(
+                'Page ${page.pageNumber} chunk ${i + 1} failed: ${chunkGenerated.error.message}',
+              );
+              continue;
+            }
+            final chunkParsed = jsonParser.parseResponse(
+              rawOutput: (chunkGenerated as Success<String>).value,
+              strategy: ExtractionStrategy.localLlm,
+              fallbackFileName: document.fileName,
+              defaultPage: page.pageNumber,
+              forceDefaultPage: true,
+              observationIdOffset:
+                  mergedObservations.length + chunkObservations.length,
+            );
+            chunkParsed.when(
+              success: (chunkDraft) {
+                chunkObservations.addAll(chunkDraft.observations);
+                warnings.addAll(chunkDraft.warnings);
+                if (vendorName == null &&
+                    chunkDraft.vendorName != 'Unknown Lab') {
+                  vendorName = chunkDraft.vendorName;
+                }
+                if (reportTitle == null &&
+                    chunkDraft.reportTitle != fallbackTitle) {
+                  reportTitle = chunkDraft.reportTitle;
+                }
+                reportDate ??= chunkDraft.reportDate;
+              },
+              failure: (error) {
+                warnings.add(
+                  'Page ${page.pageNumber} chunk ${i + 1} produced no usable observations: ${error.message}',
+                );
+              },
+            );
+          }
+
+          if (chunkObservations.isNotEmpty) {
+            final deduped = hybridAuditor != null
+                ? hybridAuditor!.deduplicateObservations(chunkObservations)
+                : ExtractionHybridAuditor.deduplicateList(chunkObservations);
+            pageObservations = deduped;
+          }
+        }
+      }
+
+      if (hybridAuditor != null) {
+        final mergeResult = hybridAuditor!.mergeAndAuditPage(
+          page: page,
+          llmObservations: pageObservations,
+          idOffset: mergedObservations.length,
+        );
+        mergedObservations.addAll(mergeResult.observations);
+        warnings.addAll(mergeResult.warnings);
+      } else {
+        mergedObservations.addAll(pageObservations);
+      }
     }
 
     if (mergedObservations.isEmpty) {

@@ -205,6 +205,205 @@ Triglycerides  180  H   mg/dL     < 150
     expect(draft.observations.first.canonicalCode, equals('2571-8'));
     expect(draft.observations.first.numericValue, equals(180));
   });
+
+  test('reconstructs tabular rows from spatial blocks even when fullText is scrambled and handles bottom-up coordinates', () async {
+    const scrambledTopDown = IngestedPdfDocument(
+      fileName: 'labsmart_vertical.pdf',
+      sha256: 'hash-vertical',
+      sizeBytes: 1024,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          // Scrambled vertical stream: labels first, values later
+          fullText: 'Labsmart LIS\nHemoglobin\nGlucose\n13.6\n98',
+          blocks: [
+            PdfTextBlock(
+              text: 'Labsmart LIS',
+              left: 40,
+              top: 30,
+              right: 200,
+              bottom: 44,
+            ),
+            PdfTextBlock(
+              text: 'Test',
+              left: 40,
+              top: 60,
+              right: 90,
+              bottom: 74,
+            ),
+            PdfTextBlock(
+              text: 'Result',
+              left: 220,
+              top: 60,
+              right: 260,
+              bottom: 74,
+            ),
+            PdfTextBlock(
+              text: 'Units',
+              left: 310,
+              top: 60,
+              right: 350,
+              bottom: 74,
+            ),
+            PdfTextBlock(
+              text: 'Reference',
+              left: 400,
+              top: 60,
+              right: 470,
+              bottom: 74,
+            ),
+            // Intentionally unordered blocks on row 1 and row 2
+            PdfTextBlock(
+              text: '13.6',
+              left: 220,
+              top: 90,
+              right: 250,
+              bottom: 104,
+            ),
+            PdfTextBlock(
+              text: 'Hemoglobin',
+              left: 40,
+              top: 90,
+              right: 120,
+              bottom: 104,
+            ),
+            PdfTextBlock(
+              text: '12.0 - 15.5',
+              left: 400,
+              top: 90,
+              right: 470,
+              bottom: 104,
+            ),
+            PdfTextBlock(
+              text: 'g/dL',
+              left: 310,
+              top: 90,
+              right: 345,
+              bottom: 104,
+            ),
+            PdfTextBlock(
+              text: 'Glucose',
+              left: 40,
+              top: 112,
+              right: 95,
+              bottom: 126,
+            ),
+            PdfTextBlock(
+              text: '98',
+              left: 220,
+              top: 112,
+              right: 240,
+              bottom: 126,
+            ),
+            PdfTextBlock(
+              text: 'mg/dL',
+              left: 310,
+              top: 112,
+              right: 350,
+              bottom: 126,
+            ),
+            PdfTextBlock(
+              text: '70 - 99',
+              left: 400,
+              top: 112,
+              right: 450,
+              bottom: 126,
+            ),
+          ],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    final topDownResult = await extractor.extract(scrambledTopDown);
+    expect(topDownResult, isA<Success<ParsedReportDraft>>());
+    final topDownDraft = (topDownResult as Success<ParsedReportDraft>).value;
+    expect(topDownDraft.observations, hasLength(2));
+    expect(topDownDraft.observations[0].canonicalCode, equals('718-7'));
+    expect(topDownDraft.observations[0].numericValue, equals(13.6));
+    expect(topDownDraft.observations[0].unit, equals('g/dL'));
+    expect(topDownDraft.observations[0].refLow, equals(12.0));
+    expect(topDownDraft.observations[1].canonicalCode, equals('2345-7'));
+    expect(topDownDraft.observations[1].numericValue, equals(98));
+
+    // Bottom-up PDF coordinates (higher y = higher on page, top > bottom)
+    const bottomUpDoc = IngestedPdfDocument(
+      fileName: 'bottom_up.pdf',
+      sha256: 'hash-bu',
+      sizeBytes: 512,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: 'unstructured',
+          blocks: [
+            PdfTextBlock(
+              text: 'Creatinine',
+              left: 40,
+              top: 700,
+              right: 110,
+              bottom: 688,
+            ),
+            PdfTextBlock(
+              text: '0.85',
+              left: 200,
+              top: 700,
+              right: 230,
+              bottom: 688,
+            ),
+            PdfTextBlock(
+              text: 'mg/dL',
+              left: 280,
+              top: 700,
+              right: 320,
+              bottom: 688,
+            ),
+            PdfTextBlock(
+              text: '0.6 - 1.2',
+              left: 370,
+              top: 700,
+              right: 430,
+              bottom: 688,
+            ),
+            PdfTextBlock(
+              text: 'ALT',
+              left: 40,
+              top: 680,
+              right: 70,
+              bottom: 668,
+            ),
+            PdfTextBlock(
+              text: '24',
+              left: 200,
+              top: 680,
+              right: 220,
+              bottom: 668,
+            ),
+            PdfTextBlock(
+              text: 'U/L',
+              left: 280,
+              top: 680,
+              right: 310,
+              bottom: 668,
+            ),
+          ],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    final bottomUpResult = await extractor.extract(bottomUpDoc);
+    expect(bottomUpResult, isA<Success<ParsedReportDraft>>());
+    final bottomUpDraft = (bottomUpResult as Success<ParsedReportDraft>).value;
+    expect(bottomUpDraft.observations, hasLength(2));
+    expect(bottomUpDraft.observations[0].canonicalCode, equals('2160-0'));
+    expect(bottomUpDraft.observations[0].numericValue, equals(0.85));
+    expect(bottomUpDraft.observations[1].canonicalCode, equals('1742-6'));
+    expect(bottomUpDraft.observations[1].numericValue, equals(24));
+  });
 }
 
 IngestedPdfDocument _docFromText({

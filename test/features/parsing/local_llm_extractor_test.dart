@@ -3,6 +3,7 @@ import 'package:open_health/core/errors/app_failure.dart';
 import 'package:open_health/core/normalization/metric_normalizer.dart';
 import 'package:open_health/core/utils/result.dart';
 import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
+import 'package:open_health/features/parsing/domain/extraction_hybrid_auditor.dart';
 import 'package:open_health/features/parsing/domain/heuristic_report_extractor.dart';
 import 'package:open_health/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:open_health/features/parsing/domain/local_llm_extractor.dart';
@@ -326,6 +327,323 @@ Let me know if you need anything else.
       );
     },
   );
+
+  test('strips control characters, spatially orders blocks, and parses causal rawReferenceText fallbacks', () async {
+    const dirtyDoc = IngestedPdfDocument(
+      fileName: 'labcorp_controls.pdf',
+      sha256: 'hash-ctrl',
+      sizeBytes: 512,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '\u0001\u0002scrambled\u0003',
+          blocks: [
+            PdfTextBlock(
+              text: 'mg/dL',
+              left: 260,
+              top: 80,
+              right: 300,
+              bottom: 92,
+            ),
+            PdfTextBlock(
+              text: 'LDL Cholesterol',
+              left: 40,
+              top: 80,
+              right: 140,
+              bottom: 92,
+            ),
+            PdfTextBlock(
+              text: '\u0001128',
+              left: 190,
+              top: 80,
+              right: 220,
+              bottom: 92,
+            ),
+            PdfTextBlock(
+              text: '>59',
+              left: 350,
+              top: 100,
+              right: 380,
+              bottom: 112,
+            ),
+            PdfTextBlock(
+              text: 'eGFR',
+              left: 40,
+              top: 100,
+              right: 80,
+              bottom: 112,
+            ),
+            PdfTextBlock(
+              text: '92',
+              left: 190,
+              top: 100,
+              right: 210,
+              bottom: 112,
+            ),
+          ],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    final prompt = LlmExtractionJsonParser.buildPagePrompt(
+      dirtyDoc,
+      dirtyDoc.pages.first,
+    );
+    expect(prompt, isNot(contains('\u0001')));
+    expect(prompt, isNot(contains('\u0002')));
+    expect(prompt, contains('LDL Cholesterol   128   mg/dL'));
+    expect(prompt, contains('eGFR   92   >59'));
+
+    expect(
+      LlmExtractionJsonParser.parseReferenceRange('3.4 - 10.8'),
+      equals((low: 3.4, high: 10.8)),
+    );
+    expect(
+      LlmExtractionJsonParser.parseReferenceRange('< 100'),
+      equals((low: null, high: 100.0)),
+    );
+    expect(
+      LlmExtractionJsonParser.parseReferenceRange('>59'),
+      equals((low: 59.0, high: null)),
+    );
+    expect(
+      LlmExtractionJsonParser.parseReferenceRange('≥5.0 <5.0'),
+      equals((low: null, high: 5.0)),
+    );
+
+    const runtime = _StubLocalLlmRuntime(
+      isModelLoaded: true,
+      output: Success('''
+{
+  "vendorName": "LabCorp",
+  "reportTitle": "Lipids & Renal",
+  "observations": [
+    {
+      "label": "LDL Cholesterol",
+      "numericValue": "<100",
+      "unit": "mg/dL",
+      "rawReferenceText": "< 100",
+      "refLow": null,
+      "refHigh": null
+    },
+    {
+      "label": "eGFR",
+      "numericValue": 92,
+      "unit": "mL/min/1.73m2",
+      "rawReferenceText": ">59",
+      "refLow": null,
+      "refHigh": null
+    }
+  ]
+}
+'''),
+    );
+
+    final extractor = LocalLlmExtractor(
+      runtime: runtime,
+      jsonParser: jsonParser,
+    );
+    final parsed = await extractor.extract(dirtyDoc);
+    expect(parsed, isA<Success<ParsedReportDraft>>());
+    final draft = (parsed as Success<ParsedReportDraft>).value;
+    expect(draft.observations[0].numericValue, equals(100));
+    expect(draft.observations[0].refLow, isNull);
+    expect(draft.observations[0].refHigh, equals(100));
+    expect(draft.observations[1].refLow, equals(59));
+    expect(draft.observations[1].refHigh, isNull);
+  });
+
+  test(
+    'falls back to sticky-header chunks only when dense page single-pass fails',
+    () async {
+      final rows = List<String>.generate(
+        24,
+        (i) => 'Metric${i + 1}   ${50 + i}   mg/dL   40 - 100',
+      );
+      final densePageText = [
+        'Metro Reference Lab',
+        'Test   Result   Units   Reference Range',
+        ...rows,
+      ].join('\n');
+
+      final denseDoc = IngestedPdfDocument(
+        fileName: 'dense_panel.pdf',
+        sha256: 'hash-dense',
+        sizeBytes: 2048,
+        pages: [
+          IngestedPdfPage(
+            pageNumber: 1,
+            width: 595,
+            height: 842,
+            fullText: densePageText,
+            blocks: const [],
+            isLikelyScanned: false,
+          ),
+        ],
+      );
+
+      // 1. Single-pass failure triggers 2 sticky-header chunk calls
+      final chunkedRuntime = _RecordingLocalLlmRuntime([
+        const Success(
+          '{"vendorName":"Metro","reportTitle":"CBC","observations":[',
+        ),
+        const Success(
+          '{"vendorName":"Metro","reportTitle":"CBC","observations":['
+          '{"label":"Hemoglobin","numericValue":14.0,"unit":"g/dL","refLow":12,"refHigh":16},'
+          '{"label":"Glucose","numericValue":95,"unit":null}'
+          ']}',
+        ),
+        const Success(
+          '{"vendorName":"Metro","reportTitle":"CBC","observations":['
+          '{"label":"Glucose","numericValue":95,"unit":"mg/dL","refLow":70,"refHigh":99},'
+          '{"label":"Creatinine","numericValue":0.9,"unit":"mg/dL","refLow":0.6,"refHigh":1.2}'
+          ']}',
+        ),
+      ]);
+
+      final extractor = LocalLlmExtractor(
+        runtime: chunkedRuntime,
+        jsonParser: jsonParser,
+      );
+      final chunkResult = await extractor.extract(denseDoc);
+      expect(chunkedRuntime.recordedPrompts, hasLength(3));
+      expect(chunkedRuntime.recordedPrompts[1], contains('CHUNK 1/2'));
+      expect(
+        chunkedRuntime.recordedPrompts[1],
+        contains('Test   Result   Units   Reference Range'),
+      );
+      expect(chunkedRuntime.recordedPrompts[2], contains('CHUNK 2/2'));
+      expect(
+        chunkedRuntime.recordedPrompts[2],
+        contains('Test   Result   Units   Reference Range'),
+      );
+
+      expect(chunkResult, isA<Success<ParsedReportDraft>>());
+      final chunkDraft = (chunkResult as Success<ParsedReportDraft>).value;
+      expect(chunkDraft.observations, hasLength(3));
+      final glucose = chunkDraft.observations.firstWhere(
+        (o) => o.canonicalCode == '2345-7',
+      );
+      expect(glucose.unit, equals('mg/dL'));
+      expect(glucose.refLow, equals(70));
+      expect(glucose.refHigh, equals(99));
+
+      // 2. When single-pass succeeds with normal row count, chunking is NOT triggered
+      final singlePassRuntime = _RecordingLocalLlmRuntime([
+        const Success(
+          '{"vendorName":"Metro","reportTitle":"CBC","observations":['
+          '{"label":"Hemoglobin","numericValue":14.0,"unit":"g/dL","refLow":12,"refHigh":16}'
+          ']}',
+        ),
+      ]);
+      final singleExtractor = LocalLlmExtractor(
+        runtime: singlePassRuntime,
+        jsonParser: jsonParser,
+      );
+      final singleResult = await singleExtractor.extract(denseDoc);
+      expect(singleResult, isA<Success<ParsedReportDraft>>());
+      expect(singlePassRuntime.recordedPrompts, hasLength(1));
+    },
+  );
+
+  test('hybrid auditor backfills metadata, recovers missed canonical rows, and flags value disagreements for review', () async {
+    const pageDoc = IngestedPdfDocument(
+      fileName: 'hybrid_audit.pdf',
+      sha256: 'hash-hyb',
+      sizeBytes: 1024,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+Quest Diagnostics
+Test   Result   Units   Reference
+Hemoglobin   14.2   g/dL   12.0 - 15.5
+Fasting Glucose   118   mg/dL   70 - 99
+Creatinine   0.92   mg/dL   0.6 - 1.3
+Unknown Marker   5.0
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    // LLM misses Potassium completely, omits Glucose unit/range, and disagrees on Hemoglobin value (14.8 vs 14.2).
+    const runtime = _StubLocalLlmRuntime(
+      isModelLoaded: true,
+      output: Success('''
+{
+  "vendorName": "Quest Diagnostics",
+  "reportTitle": "Metabolic Panel",
+  "observations": [
+    {
+      "label": "Hemoglobin",
+      "numericValue": 14.8,
+      "unit": "g/dL",
+      "refLow": 12.0,
+      "refHigh": 15.5,
+      "confidence": 0.92
+    },
+    {
+      "label": "Fasting Glucose",
+      "numericValue": 118
+    },
+    {
+      "label": "Unknown Marker",
+      "numericValue": 5.0
+    }
+  ]
+}
+'''),
+    );
+
+    final auditor = ExtractionHybridAuditor(
+      normalizer: normalizer,
+      heuristicExtractor: HeuristicReportExtractor(normalizer),
+    );
+    final extractor = LocalLlmExtractor(
+      runtime: runtime,
+      jsonParser: jsonParser,
+      hybridAuditor: auditor,
+    );
+
+    final result = await extractor.extract(pageDoc);
+    expect(result, isA<Success<ParsedReportDraft>>());
+    final draft = (result as Success<ParsedReportDraft>).value;
+
+    expect(draft.observations, hasLength(4));
+
+    final hb = draft.observations.firstWhere((o) => o.canonicalCode == '718-7');
+    expect(hb.needsReview, isTrue);
+    expect(hb.confidence, lessThanOrEqualTo(0.65));
+    expect(hb.reviewReasons.join(' '), contains('differs'));
+
+    final glucose = draft.observations.firstWhere(
+      (o) => o.canonicalCode == '2345-7',
+    );
+    expect(glucose.unit, equals('mg/dL'));
+    expect(glucose.refLow, equals(70));
+    expect(glucose.refHigh, equals(99));
+    expect(glucose.needsReview, isFalse);
+
+    final creatinine = draft.observations.firstWhere(
+      (o) => o.canonicalCode == '2160-0',
+    );
+    expect(creatinine.numericValue, equals(0.92));
+    expect(creatinine.needsReview, isTrue);
+    expect(creatinine.reviewReasons.join(' '), contains('heuristic'));
+
+    final unknown = draft.observations.firstWhere(
+      (o) => o.rawLabel == 'Unknown Marker',
+    );
+    expect(unknown.needsReview, isTrue);
+    expect(unknown.reviewReasons.join(' '), contains('Missing unit'));
+  });
 }
 
 class _StubLocalLlmRuntime implements LocalLlmRuntime {

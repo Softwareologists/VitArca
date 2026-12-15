@@ -152,8 +152,8 @@ void main() {
 
   test('blocks downloading or activating unsupported models by RAM or storage without hitting network', () async {
     var httpRequestCount = 0;
-    final payloadBytes = utf8.encode('GGUF_TINY_WEIGHTS_' * 100);
-    final tinySha = sha256.convert(payloadBytes).toString();
+    final payloadBytes = utf8.encode('GGUF_LIGHTWEIGHT_WEIGHTS_' * 100);
+    final lightSha = sha256.convert(payloadBytes).toString();
 
     server.listen((request) async {
       httpRequestCount++;
@@ -163,18 +163,18 @@ void main() {
       await request.response.close();
     });
 
-    final tinySpec = LocalModelSpec(
-      id: 'nuextract_tiny_test',
-      displayName: 'NuExtract Tiny',
-      fileName: 'tiny.gguf',
-      downloadUrl: 'http://127.0.0.1:${server.port}/tiny.gguf',
+    final lightSpec = LocalModelSpec(
+      id: 'qwen_light_test',
+      displayName: 'Qwen 1.5B',
+      fileName: 'qwen_1_5b.gguf',
+      downloadUrl: 'http://127.0.0.1:${server.port}/qwen_1_5b.gguf',
       expectedSizeBytes: payloadBytes.length,
-      sha256: tinySha,
-      minRamMb: 2048,
-      minAvailableRamMb: 768,
-      minFreeStorageMb: 1024,
-      tier: ModelRamTier.ultraLight,
-      qualityRank: 10,
+      sha256: lightSha,
+      minRamMb: 4096,
+      minAvailableRamMb: 1600,
+      minFreeStorageMb: 2048,
+      tier: ModelRamTier.lightweight,
+      qualityRank: 20,
     );
     final heavySpec = LocalModelSpec(
       id: 'gemma_flagship_test',
@@ -182,7 +182,7 @@ void main() {
       fileName: 'gemma.gguf',
       downloadUrl: 'http://127.0.0.1:${server.port}/gemma.gguf',
       expectedSizeBytes: payloadBytes.length,
-      sha256: tinySha,
+      sha256: lightSha,
       minRamMb: 8192,
       minAvailableRamMb: 4600,
       minFreeStorageMb: 6144,
@@ -194,7 +194,7 @@ void main() {
       const DeviceCapability(
         totalRamMb: 2048,
         availableRamMb: 900,
-        freeStorageMb: 1536,
+        freeStorageMb: 4096,
         isLowRamDevice: true,
         platform: 'android',
       ),
@@ -203,195 +203,78 @@ void main() {
     final manager = FileLocalModelManager(
       modelsDir: modelsDir,
       db: db,
-      catalog: [tinySpec, heavySpec],
+      catalog: [lightSpec, heavySpec],
       capabilityService: capabilityService,
     );
     addTearDown(manager.dispose);
 
-    final rejectedDownload = await manager.downloadAndVerify(spec: heavySpec);
-    expect(rejectedDownload, isA<Failure<LocalModelInstallResult>>());
+    final rejectedOn2Gb = await manager.downloadAndVerify(spec: lightSpec);
+    expect(rejectedOn2Gb, isA<Failure<LocalModelInstallResult>>());
     expect(
-      (rejectedDownload as Failure<LocalModelInstallResult>).error,
+      (rejectedOn2Gb as Failure<LocalModelInstallResult>).error,
       isA<ValidationFailure>(),
     );
     expect(httpRequestCount, equals(0));
     expect(await modelsDir.exists(), isFalse);
 
-    final rejectedActivate = await manager.setActiveModelId(heavySpec.id);
-    expect(rejectedActivate, isA<Failure<void>>());
-    expect((rejectedActivate as Failure<void>).error, isA<ValidationFailure>());
-
-    capabilityService.current = const DeviceCapability(
-      totalRamMb: 2048,
-      availableRamMb: 900,
-      freeStorageMb: 512,
-      isLowRamDevice: true,
-      platform: 'android',
-    );
-    final lowStorageDownload = await manager.downloadAndVerify(spec: tinySpec);
-    expect(lowStorageDownload, isA<Failure<LocalModelInstallResult>>());
-    expect(httpRequestCount, equals(0));
-
-    capabilityService.current = const DeviceCapability(
-      totalRamMb: 2048,
-      availableRamMb: 900,
-      freeStorageMb: 1536,
-      isLowRamDevice: true,
-      platform: 'android',
-    );
-    final okDownload = await manager.downloadAndVerify(spec: tinySpec);
-    expect(okDownload, isA<Success<LocalModelInstallResult>>());
-    expect(httpRequestCount, equals(1));
-
-    capabilityService.current = const DeviceCapability(
-      totalRamMb: 2048,
-      availableRamMb: 900,
-      freeStorageMb: 256,
-      isLowRamDevice: true,
-      platform: 'android',
-    );
-    final activateInstalledWithLowStorage = await manager.setActiveModelId(
-      tinySpec.id,
-    );
-    expect(activateInstalledWithLowStorage, isA<Success<void>>());
-
-    capabilityService.current = const DeviceCapability(
-      totalRamMb: 2048,
-      availableRamMb: 500,
-      freeStorageMb: 256,
-      isLowRamDevice: true,
-      platform: 'android',
-    );
-    final activateUnderRamPressure = await manager.setActiveModelId(
-      tinySpec.id,
-    );
-    expect(activateUnderRamPressure, isA<Failure<void>>());
-  });
-
-  test('blocks downloading or activating unsupported models by RAM or storage without hitting network', () async {
-    var httpRequestCount = 0;
-    final payloadBytes = utf8.encode('GGUF_TINY_WEIGHTS_' * 100);
-    final tinySha = sha256.convert(payloadBytes).toString();
-
-    server.listen((request) async {
-      httpRequestCount++;
-      request.response.statusCode = HttpStatus.ok;
-      request.response.contentLength = payloadBytes.length;
-      request.response.add(payloadBytes);
-      await request.response.close();
-    });
-
-    final tinySpec = LocalModelSpec(
-      id: 'nuextract_tiny_test',
-      displayName: 'NuExtract Tiny',
-      fileName: 'tiny.gguf',
-      downloadUrl: 'http://127.0.0.1:${server.port}/tiny.gguf',
-      expectedSizeBytes: payloadBytes.length,
-      sha256: tinySha,
-      minRamMb: 2048,
-      minAvailableRamMb: 768,
-      minFreeStorageMb: 1024,
-      tier: ModelRamTier.ultraLight,
-      qualityRank: 10,
-    );
-    final heavySpec = LocalModelSpec(
-      id: 'gemma_flagship_test',
-      displayName: 'Gemma 3n Flagship',
-      fileName: 'gemma.gguf',
-      downloadUrl: 'http://127.0.0.1:${server.port}/gemma.gguf',
-      expectedSizeBytes: payloadBytes.length,
-      sha256: tinySha,
-      minRamMb: 8192,
-      minAvailableRamMb: 4600,
-      minFreeStorageMb: 6144,
-      tier: ModelRamTier.flagship,
-      qualityRank: 50,
-    );
-
-    final capabilityService = _MutableCapabilityService(
-      const DeviceCapability(
-        totalRamMb: 2048,
-        availableRamMb: 900,
-        freeStorageMb: 1536,
-        isLowRamDevice: true,
-        platform: 'android',
-      ),
-    );
-
-    final manager = FileLocalModelManager(
-      modelsDir: modelsDir,
-      db: db,
-      catalog: [tinySpec, heavySpec],
-      capabilityService: capabilityService,
-    );
-    addTearDown(manager.dispose);
-
-    final rejectedDownload = await manager.downloadAndVerify(spec: heavySpec);
-    expect(rejectedDownload, isA<Failure<LocalModelInstallResult>>());
+    final rejectedActivate2Gb = await manager.setActiveModelId(lightSpec.id);
+    expect(rejectedActivate2Gb, isA<Failure<void>>());
     expect(
-      (rejectedDownload as Failure<LocalModelInstallResult>).error,
+      (rejectedActivate2Gb as Failure<void>).error,
       isA<ValidationFailure>(),
     );
-    expect(httpRequestCount, equals(0));
-    expect(await modelsDir.exists(), isFalse);
-
-    final rejectedActivate = await manager.setActiveModelId(heavySpec.id);
-    expect(rejectedActivate, isA<Failure<void>>());
-    expect((rejectedActivate as Failure<void>).error, isA<ValidationFailure>());
 
     capabilityService.current = const DeviceCapability(
-      totalRamMb: 2048,
-      availableRamMb: 900,
-      freeStorageMb: 512,
-      isLowRamDevice: true,
+      totalRamMb: 4096,
+      availableRamMb: 2000,
+      freeStorageMb: 1024,
       platform: 'android',
     );
-    final lowStorageDownload = await manager.downloadAndVerify(spec: tinySpec);
+    final lowStorageDownload = await manager.downloadAndVerify(spec: lightSpec);
     expect(lowStorageDownload, isA<Failure<LocalModelInstallResult>>());
     expect(httpRequestCount, equals(0));
 
     capabilityService.current = const DeviceCapability(
-      totalRamMb: 2048,
-      availableRamMb: 900,
-      freeStorageMb: 1536,
-      isLowRamDevice: true,
+      totalRamMb: 4096,
+      availableRamMb: 2000,
+      freeStorageMb: 3072,
       platform: 'android',
     );
-    final okDownload = await manager.downloadAndVerify(spec: tinySpec);
+    final rejectedHeavy4Gb = await manager.downloadAndVerify(spec: heavySpec);
+    expect(rejectedHeavy4Gb, isA<Failure<LocalModelInstallResult>>());
+    expect(httpRequestCount, equals(0));
+
+    final okDownload = await manager.downloadAndVerify(spec: lightSpec);
     expect(okDownload, isA<Success<LocalModelInstallResult>>());
     expect(httpRequestCount, equals(1));
 
     capabilityService.current = const DeviceCapability(
-      totalRamMb: 2048,
-      availableRamMb: 900,
-      freeStorageMb: 256,
-      isLowRamDevice: true,
+      totalRamMb: 4096,
+      availableRamMb: 2000,
+      freeStorageMb: 512,
       platform: 'android',
     );
     final activateInstalledWithLowStorage = await manager.setActiveModelId(
-      tinySpec.id,
+      lightSpec.id,
     );
     expect(activateInstalledWithLowStorage, isA<Success<void>>());
 
     capabilityService.current = const DeviceCapability(
-      totalRamMb: 2048,
-      availableRamMb: 500,
-      freeStorageMb: 256,
-      isLowRamDevice: true,
+      totalRamMb: 4096,
+      availableRamMb: 1000,
+      freeStorageMb: 512,
       platform: 'android',
     );
     final activateUnderRamPressure = await manager.setActiveModelId(
-      tinySpec.id,
+      lightSpec.id,
     );
     expect(activateUnderRamPressure, isA<Failure<void>>());
   });
 
   test('DeviceRamAdvisor selects appropriate model tier by RAM budget', () {
     expect(DeviceRamAdvisor.recommendModel(1024), isNull);
-    expect(
-      DeviceRamAdvisor.recommendModel(2048)?.id,
-      equals('nuextract_tiny_0_5b_q4'),
-    );
+    expect(DeviceRamAdvisor.recommendModel(2048), isNull);
+    expect(DeviceRamAdvisor.recommendModel(3072), isNull);
     expect(
       DeviceRamAdvisor.recommendModel(4096)?.id,
       equals('qwen2_5_1_5b_q4'),

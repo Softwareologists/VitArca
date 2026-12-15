@@ -11,6 +11,7 @@ import 'package:open_health/features/parsing/data/method_channel_local_llm_runti
 import 'package:open_health/features/parsing/data/mlkit_ocr_engine.dart';
 import 'package:open_health/features/parsing/domain/device_capability.dart';
 import 'package:open_health/features/parsing/domain/draft_to_fhir_mapper.dart';
+import 'package:open_health/features/parsing/domain/extraction_hybrid_auditor.dart';
 import 'package:open_health/features/parsing/domain/heuristic_report_extractor.dart';
 import 'package:open_health/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:open_health/features/parsing/domain/local_llm_extractor.dart';
@@ -50,6 +51,17 @@ final localModelManagerProvider = FutureProvider<LocalModelManager>((
 
 final modelCompatibilityProvider =
     FutureProvider<Result<List<ModelCompatibilityAssessment>>>((ref) async {
+      final profileResult = await ref.watch(
+        deviceProfileRecommendationProvider.future,
+      );
+      return profileResult.when(
+        success: (rec) => Success(rec.assessments),
+        failure: Failure.new,
+      );
+    });
+
+final deviceProfileRecommendationProvider =
+    FutureProvider<Result<DeviceProfileRecommendation>>((ref) async {
       final capabilityResult = await ref.watch(deviceCapabilityProvider.future);
       return capabilityResult.when(
         success: (capability) async {
@@ -63,7 +75,7 @@ final modelCompatibilityProvider =
           }
           final evaluator = ref.watch(modelCompatibilityEvaluatorProvider);
           return Success(
-            evaluator.evaluateCatalog(
+            evaluator.evaluateProfile(
               capability: capability,
               catalog: manager.catalog,
               installedModelIds: installedIds,
@@ -91,15 +103,23 @@ final localLlmRuntimeProvider = Provider<LocalLlmRuntime>(
   (ref) => MethodChannelLocalLlmRuntime(),
 );
 
+final heuristicReportExtractorProvider = Provider<HeuristicReportExtractor>(
+  (ref) => HeuristicReportExtractor(ref.watch(metricNormalizerProvider)),
+);
+
+final extractionHybridAuditorProvider = Provider<ExtractionHybridAuditor>(
+  (ref) => ExtractionHybridAuditor(
+    normalizer: ref.watch(metricNormalizerProvider),
+    heuristicExtractor: ref.watch(heuristicReportExtractorProvider),
+  ),
+);
+
 final localLlmExtractorProvider = Provider<LocalLlmExtractor>(
   (ref) => LocalLlmExtractor(
     runtime: ref.watch(localLlmRuntimeProvider),
     jsonParser: ref.watch(llmExtractionJsonParserProvider),
+    hybridAuditor: ref.watch(extractionHybridAuditorProvider),
   ),
-);
-
-final heuristicReportExtractorProvider = Provider<HeuristicReportExtractor>(
-  (ref) => HeuristicReportExtractor(ref.watch(metricNormalizerProvider)),
 );
 
 final parsingPipelineProvider = Provider<ParsingPipeline>(

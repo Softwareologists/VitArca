@@ -21,13 +21,21 @@ class PdfrxPdfEngine implements PdfEngine {
         for (final fragment in structured.fragments) {
           final text = fragment.text.trim();
           if (text.isEmpty) continue;
+          // PDFium uses bottom-left origin on some pages (top > bottom); normalize to top-down.
+          final isBottomUp = fragment.bounds.top > fragment.bounds.bottom;
+          final top = isBottomUp
+              ? page.height - fragment.bounds.top
+              : fragment.bounds.top;
+          final bottom = isBottomUp
+              ? page.height - fragment.bounds.bottom
+              : fragment.bounds.bottom;
           blocks.add(
             PdfTextBlock(
               text: text,
               left: fragment.bounds.left,
-              top: fragment.bounds.top,
+              top: top,
               right: fragment.bounds.right,
-              bottom: fragment.bounds.bottom,
+              bottom: bottom,
             ),
           );
         }

@@ -55,17 +55,17 @@ python3 tool/benchmark/run_benchmark.py --remove-image
 3. **`Gemma 3n E4B` leads complex extraction & ranges**: Achieved **100.0% precision**, **96.2% F1**, and **94.4% reference-range accuracy**—the only model to extract all **19/19** observations (including the reordered top `BLOOD INDICES` block) from the India Drlogy CBC PDF—at **3.01 GiB** text-mode peak RAM.
 4. **`NuExtract 1.5 Tiny 0.5B` struggles on real multi-panel PDFs**: Only reliable on short single-panel tables (`6/6` on AU UNE); returned empty arrays on dense 2,000–4,000-char real PDF pages, confirming that 2 GB devices should prefer deterministic heuristics + learned templates (`T8`) over 0.5B local inference unless necessary.
 
-## 4. Finalized `LocalModelCatalog` Hardware-Adaptive Tiers
+## 4. Finalized `LocalModelCatalog` Hardware-Adaptive Tiers & Profiles
 
-| Model ID | Modality | Quant | File Size | Min Total RAM | Min Avail RAM | Min Free Storage | Est. Peak RAM | Tier | Rank |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
-| `nuextract_tiny_0_5b_q4` | Text | `Q4_K_M` | 469 MiB | 2 GB (2048 MB) | 768 MB | 1 GB (1024 MB) | ~400 MB | `ultraLight` | 10 |
-| `smoldocling_256m_q4` | VLM | `i1-Q4_K_S` | 116 MiB | 3 GB (3072 MB) | 1024 MB | 1 GB (1024 MB) | ~900 MB | `lightweight` | 15 |
-| `qwen2_5_1_5b_q4` | Text | `Q4_K_M` | 1.04 GiB | 4 GB (4096 MB) | 1600 MB | 2 GB (2048 MB) | ~1400 MB | `lightweight` | 20 |
-| `nuextract_1_5_3_8b_q4` | Text | `Q4_K_M` | 2.23 GiB | 6 GB (6144 MB) | 3000 MB | 4 GB (4096 MB) | ~4460 MB | `balanced` | 25 |
-| `phi4_mini_3_8b_q4` | Text | `Q4_K_M` | 2.32 GiB | 6 GB (6144 MB) | 3200 MB | 4 GB (4096 MB) | ~3730 MB | `balanced` | 35 |
-| `qwen2_5_3b_q4` | Text | `Q4_K_M` | 1.96 GiB | 6 GB (6144 MB) | 2800 MB | 3.5 GB (3584 MB) | ~2150 MB | `highCapacity` | 40 |
-| `gemma_3n_e4b_q4` | VLM | `Q4_K_M` | 4.23 GiB | 8 GB (8192 MB) | 4600 MB | 6 GB (6144 MB) | ~3011 MB | `flagship` | 50 |
+Devices with `< 4 GB` RAM or flagged `isLowRamDevice` map to **`DeviceExtractionProfile.byokOnly`** (no local LLM processing; uses deterministic table heuristics + optional user-configured BYOK provider). Local inference is enabled starting at `4 GB` RAM with the shared spatial + causal + conditional sticky-header chunking fallback + deterministic hybrid merge pipeline:
+
+| Profile / Tier | Model ID | Modality | Quant | File Size | Min Total RAM | Min Avail RAM | Min Free Storage | Est. Peak RAM | Rank |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `byokOnly` *(Ultra-Light)* | *No local LLM (BYOK + heuristics)* | — | — | 0 MB | < 4 GB (< 4096 MB) | — | — | 0 MB | — |
+| `lightweight` *(4 GB scanned)* | `smoldocling_256m_q4` | VLM | `i1-Q4_K_S` | 116 MiB | 4 GB (4096 MB) | 1024 MB | 1 GB (1024 MB) | ~900 MB | 15 |
+| `lightweight` *(4 GB)* | `qwen2_5_1_5b_q4` | Text | `Q4_K_M` | 1.04 GiB | 4 GB (4096 MB) | 1600 MB | 2 GB (2048 MB) | ~1400 MB | 20 |
+| `balanced` *(6 GB)* | `qwen2_5_3b_q4` | Text | `Q4_K_M` | 1.96 GiB | 6 GB (6144 MB) | 2800 MB | 3.5 GB (3584 MB) | ~2150 MB | 40 |
+| `flagship` *(8 GB+)* | `gemma_3n_e4b_q4` | VLM | `Q4_K_M` | 4.23 GiB | 8 GB (8192 MB) | 4600 MB | 6 GB (6144 MB) | ~3011 MB | 50 |
 
 ## 5. Zero-Shot Extraction Pipeline Ablation & Cheap-Model Escalation Chains
 

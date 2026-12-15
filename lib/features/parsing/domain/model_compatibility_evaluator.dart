@@ -34,8 +34,39 @@ class ModelCompatibilityAssessment extends Equatable {
   List<Object?> get props => [spec, status, reason, reasonMessage];
 }
 
+enum DeviceExtractionProfile { byokOnly, lightweight, balanced, flagship }
+
+class DeviceProfileRecommendation extends Equatable {
+  const DeviceProfileRecommendation({
+    required this.profile,
+    required this.assessments,
+    required this.summaryMessage,
+    this.recommendedModel,
+  });
+
+  final DeviceExtractionProfile profile;
+  final List<ModelCompatibilityAssessment> assessments;
+  final LocalModelSpec? recommendedModel;
+  final String summaryMessage;
+
+  bool get supportsLocalProcessing =>
+      profile != DeviceExtractionProfile.byokOnly;
+
+  bool get requiresByok => profile == DeviceExtractionProfile.byokOnly;
+
+  @override
+  List<Object?> get props => [
+    profile,
+    assessments,
+    recommendedModel,
+    summaryMessage,
+  ];
+}
+
 class ModelCompatibilityEvaluator {
   const ModelCompatibilityEvaluator();
+
+  static const int minLocalProcessingRamMb = 4096;
 
   List<ModelCompatibilityAssessment> evaluateCatalog({
     required DeviceCapability capability,
@@ -113,11 +144,83 @@ class ModelCompatibilityEvaluator {
     return null;
   }
 
+  DeviceProfileRecommendation evaluateProfile({
+    required DeviceCapability capability,
+    List<LocalModelSpec>? catalog,
+    Set<String> installedModelIds = const {},
+  }) {
+    final assessments = evaluateCatalog(
+      capability: capability,
+      catalog: catalog,
+      installedModelIds: installedModelIds,
+    );
+    LocalModelSpec? recommended;
+    for (final assessment in assessments) {
+      if (assessment.isRecommended) {
+        recommended = assessment.spec;
+        break;
+      }
+    }
+
+    if (recommended == null) {
+      return DeviceProfileRecommendation(
+        profile: DeviceExtractionProfile.byokOnly,
+        assessments: assessments,
+        summaryMessage: 'On-device AI requires >= 4 GB RAM and sufficient free memory/storage. Configure a BYOK provider for AI extraction.',
+      );
+    }
+
+    final profile = switch (recommended.tier) {
+      ModelRamTier.ultraLight => DeviceExtractionProfile.byokOnly,
+      ModelRamTier.lightweight => DeviceExtractionProfile.lightweight,
+      ModelRamTier.balanced ||
+      ModelRamTier.highCapacity => DeviceExtractionProfile.balanced,
+      ModelRamTier.flagship => DeviceExtractionProfile.flagship,
+    };
+
+    final summaryMessage = switch (profile) {
+      DeviceExtractionProfile.byokOnly =>
+        'Configure a BYOK provider for AI extraction on this device.',
+      DeviceExtractionProfile.lightweight =>
+        'Lightweight 4 GB profile: ${recommended.displayName} with spatial-causal-hybrid pipeline.',
+      DeviceExtractionProfile.balanced =>
+        'Balanced 6 GB profile: ${recommended.displayName} with spatial-causal-hybrid pipeline.',
+      DeviceExtractionProfile.flagship =>
+        'Flagship 8 GB+ profile: ${recommended.displayName} multimodal extraction with spatial-hybrid pipeline.',
+    };
+
+    return DeviceProfileRecommendation(
+      profile: profile,
+      assessments: assessments,
+      recommendedModel: recommended,
+      summaryMessage: summaryMessage,
+    );
+  }
+
   ModelCompatibilityAssessment _evaluateHardGates({
     required LocalModelSpec spec,
     required DeviceCapability capability,
     required bool isAlreadyInstalled,
   }) {
+    if (capability.totalRamMb < minLocalProcessingRamMb) {
+      return ModelCompatibilityAssessment(
+        spec: spec,
+        status: ModelCompatibilityStatus.unsupported,
+        reason: ModelIncompatibilityReason.insufficientTotalRam,
+        reasonMessage:
+            'On-device AI requires at least 4 GB RAM (device has ${_formatGb(capability.totalRamMb)}). Configure a BYOK provider instead.',
+      );
+    }
+
+    if (capability.isLowRamDevice) {
+      return ModelCompatibilityAssessment(
+        spec: spec,
+        status: ModelCompatibilityStatus.unsupported,
+        reason: ModelIncompatibilityReason.lowRamDeviceRestriction,
+        reasonMessage: 'On-device AI is disabled on low-RAM devices. Configure a BYOK provider instead.',
+      );
+    }
+
     if (capability.totalRamMb < spec.minRamMb) {
       return ModelCompatibilityAssessment(
         spec: spec,
@@ -125,16 +228,6 @@ class ModelCompatibilityEvaluator {
         reason: ModelIncompatibilityReason.insufficientTotalRam,
         reasonMessage:
             'Requires at least ${_formatGb(spec.minRamMb)} RAM (device has ${_formatGb(capability.totalRamMb)}).',
-      );
-    }
-
-    if (capability.isLowRamDevice && spec.tier != ModelRamTier.ultraLight) {
-      return ModelCompatibilityAssessment(
-        spec: spec,
-        status: ModelCompatibilityStatus.unsupported,
-        reason: ModelIncompatibilityReason.lowRamDeviceRestriction,
-        reasonMessage:
-            'Disabled on low-RAM devices; use an ultra-light model instead.',
       );
     }
 
