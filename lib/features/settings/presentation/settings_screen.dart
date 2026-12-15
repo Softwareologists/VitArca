@@ -1,0 +1,248 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_health/app/design_tokens.dart';
+import 'package:open_health/features/ingestion/domain/pdf_retention_policy.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({
+    super.key,
+    required this.profileCount,
+    required this.retentionModeAsync,
+    required this.onManageProfiles,
+    required this.onOpenCloudBackup,
+    required this.onOpenLearnedTemplates,
+    required this.onToggleKeepPdfs,
+    required this.onOpenExport,
+  });
+
+  final int profileCount;
+  final AsyncValue<PdfRetentionMode?> retentionModeAsync;
+  final VoidCallback onManageProfiles;
+  final VoidCallback onOpenCloudBackup;
+  final VoidCallback onOpenLearnedTemplates;
+  final ValueChanged<bool> onToggleKeepPdfs;
+  final VoidCallback onOpenExport;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final clinical = context.clinicalColors;
+    final layout = context.layoutTokens;
+
+    final profileBadge = profileCount == 1
+        ? '1 profile'
+        : '$profileCount profiles';
+    final retentionMode = retentionModeAsync.valueOrNull;
+    final keepOriginalPdfs =
+        retentionMode == null ||
+        retentionMode == PdfRetentionMode.keepCompressed;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          layout.pageHorizontalPadding,
+          8,
+          layout.pageHorizontalPadding,
+          24,
+        ),
+        children: [
+          const _SectionHeader(title: 'Family'),
+          Card(
+            child: _SettingsRow(
+              icon: Icons.group_outlined,
+              title: 'Manage Profiles',
+              subtitle: 'Add, edit, switch, or remove family profiles',
+              badgeText: profileBadge,
+              badgeBg: colors.primaryContainer,
+              badgeFg: colors.onPrimaryContainer,
+              onTap: onManageProfiles,
+            ),
+          ),
+          const SizedBox(height: 18),
+          const _SectionHeader(title: 'Cloud Backup'),
+          Card(
+            child: _SettingsRow(
+              icon: Icons.cloud_outlined,
+              title: 'Cloud Backup',
+              subtitle: 'Automatic private backup to Google Drive or iCloud',
+              badgeText: 'Not set up',
+              badgeBg: clinical.tonalCard,
+              badgeFg: colors.onSurfaceVariant,
+              onTap: onOpenCloudBackup,
+            ),
+          ),
+          const SizedBox(height: 18),
+          const _SectionHeader(title: 'Lab Import'),
+          Card(
+            child: Column(
+              children: [
+                _SettingsRow(
+                  icon: Icons.table_chart_outlined,
+                  title: 'Learned Lab Formats',
+                  subtitle: 'Saved lab report layouts for faster imports',
+                  onTap: onOpenLearnedTemplates,
+                ),
+                Divider(height: 1, color: colors.outlineVariant),
+                SwitchListTile.adaptive(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  secondary: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: clinical.tonalCard,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.picture_as_pdf_outlined,
+                      color: colors.primary,
+                      size: 20,
+                    ),
+                  ),
+                  title: Text(
+                    'Keep Original PDFs',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Save original PDF files after import',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  value: keepOriginalPdfs,
+                  onChanged: retentionMode == null ? null : onToggleKeepPdfs,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          const _SectionHeader(title: 'Sharing & Data'),
+          Card(
+            child: _SettingsRow(
+              icon: Icons.ios_share_rounded,
+              title: 'Export & Share',
+              subtitle: 'Doctor PDF, Dynamic QR, or Health File',
+              onTap: onOpenExport,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Text(
+        title.toUpperCase(),
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: Theme.of(context).colorScheme.primary,
+          letterSpacing: 0.7,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.badgeText,
+    this.badgeBg,
+    this.badgeFg,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final String? badgeText;
+  final Color? badgeBg;
+  final Color? badgeFg;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final clinical = context.clinicalColors;
+    final layout = context.layoutTokens;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(layout.cardRadius),
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 64),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: clinical.tonalCard,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: colors.primary, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (badgeText != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeBg ?? colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(layout.chipRadius),
+                  ),
+                  child: Text(
+                    badgeText!,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: badgeFg ?? colors.onPrimaryContainer,
+                    ),
+                  ),
+                )
+              else
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: colors.onSurfaceVariant,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

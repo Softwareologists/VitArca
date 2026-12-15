@@ -73,6 +73,17 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
     required FhirDiagnosticReport report,
     required List<FhirObservation> observations,
   }) async {
+    for (final obs in observations) {
+      if (obs.patientId != report.patientId) {
+        return Failure(
+          ValidationFailure(
+            'Observation ${obs.id} patientId (${obs.patientId}) '
+            'does not match report patientId (${report.patientId}).',
+          ),
+        );
+      }
+    }
+
     final encodedReport = await _payloadCodec.encodeJson(report.toJson());
     if (encodedReport is Failure<Uint8List>) {
       return Failure(encodedReport.error);
@@ -174,13 +185,132 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
   }
 
   @override
-  Future<Result<ReportWithObservations?>> getReportWithObservations(
-    String reportId,
+  Future<Result<List<FhirDiagnosticReport>>> listReportsForProfile(
+    String profileId,
   ) async {
     try {
-      final reportRow = await (_db.select(
-        _db.reports,
-      )..where((r) => r.id.equals(reportId))).getSingleOrNull();
+      final rows =
+          await (_db.select(_db.reports)
+                ..where((r) => r.profileId.equals(profileId))
+                ..orderBy([(r) => OrderingTerm.desc(r.reportDate)]))
+              .get();
+
+      final reports = <FhirDiagnosticReport>[];
+      for (final row in rows) {
+        final decoded = await _payloadCodec.decodeJson(row.fhirPayload);
+        if (decoded is Failure<Map<String, Object?>>) {
+          return Failure(decoded.error);
+        }
+        reports.add(
+          FhirDiagnosticReport.fromJson(
+            (decoded as Success<Map<String, Object?>>).value,
+          ),
+        );
+      }
+      return Success(reports);
+    } catch (error) {
+      return Failure(
+        StorageFailure('Failed to list reports: $error', cause: error),
+      );
+    }
+  }
+
+  @override
+  Future<Result<List<IndexedObservation>>> listObservationsForProfile(
+    String profileId,
+  ) async {
+    try {
+      final rows =
+          await (_db.select(_db.observationsIndex)
+                ..where((o) => o.profileId.equals(profileId))
+                ..orderBy([(o) => OrderingTerm.desc(o.effectiveDate)]))
+              .get();
+
+      final items = <IndexedObservation>[];
+      for (final row in rows) {
+        final mapped = await _decodeIndexedObservation(row);
+        if (mapped is Failure<IndexedObservation>) return Failure(mapped.error);
+        items.add((mapped as Success<IndexedObservation>).value);
+      }
+      return Success(items);
+    } catch (error) {
+      return Failure(
+        StorageFailure('Failed to list observations: $error', cause: error),
+      );
+    }
+  }
+
+  @override
+  Future<Result<List<ProfileMetricOverview>>> listMetricSeriesOverviews(
+    String profileId,
+  ) async {
+    try {
+      final rows =
+          await (_db.select(_db.observationsIndex)
+                ..where((o) => o.profileId.equals(profileId))
+                ..orderBy([
+                  (o) => OrderingTerm.desc(o.effectiveDate),
+                  (o) => OrderingTerm.desc(o.createdAt),
+                ]))
+              .get();
+
+      final grouped = <String, _MetricSeriesAccumulator>{};
+      for (final row in rows) {
+        final existing = grouped[row.canonicalCode];
+        if (existing == null) {
+          grouped[row.canonicalCode] = _MetricSeriesAccumulator(
+            latestRow: row,
+            count: 1,
+          );
+        } else {
+          existing.count += 1;
+        }
+      }
+
+      final overviews = grouped.values.map((entry) {
+        final latest = entry.latestRow;
+        return ProfileMetricOverview(
+          canonicalCode: latest.canonicalCode,
+          displayName: latest.displayName,
+          latestValue: latest.valueNumeric,
+          latestValueText: latest.valueText,
+          unit: latest.unit,
+          interpretation: latest.interpretation != null
+              ? ObservationInterpretation.fromCode(latest.interpretation!)
+              : null,
+          observationCount: entry.count,
+          latestDate: DateTime.fromMillisecondsSinceEpoch(
+            latest.effectiveDate,
+            isUtc: true,
+          ),
+        );
+      }).toList()..sort((a, b) => b.latestDate.compareTo(a.latestDate));
+
+      return Success(overviews);
+    } catch (error) {
+      return Failure(
+        StorageFailure(
+          'Failed to summarize metric series: $error',
+          cause: error,
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<Result<ReportWithObservations?>> getReportWithObservations(
+    String reportId, {
+    String? profileId,
+  }) async {
+    try {
+      final query = _db.select(_db.reports)
+        ..where((r) {
+          final matchesReport = r.id.equals(reportId);
+          return profileId == null
+              ? matchesReport
+              : matchesReport & r.profileId.equals(profileId);
+        });
+      final reportRow = await query.getSingleOrNull();
       if (reportRow == null) return const Success(null);
 
       final decodedReport = await _payloadCodec.decodeJson(
@@ -195,7 +325,11 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
 
       final obsRows =
           await (_db.select(_db.observationsIndex)
-                ..where((o) => o.reportId.equals(reportId))
+                ..where(
+                  (o) =>
+                      o.reportId.equals(reportId) &
+                      o.profileId.equals(reportRow.profileId),
+                )
                 ..orderBy([(o) => OrderingTerm.asc(o.effectiveDate)]))
               .get();
 
@@ -333,6 +467,13 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
       ),
     );
   }
+}
+
+class _MetricSeriesAccumulator {
+  _MetricSeriesAccumulator({required this.latestRow, required this.count});
+
+  final ObservationsIndexData latestRow;
+  int count;
 }
 
 class _NormalizedRow {

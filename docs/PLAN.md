@@ -13,12 +13,13 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - [x] **T6.5**: Hardware-Adaptive Model Tiering, Capability Gating & Model Benchmark *(depends on T6)*
 - [x] **T7**: Optional BYOK LLM Extractor *(depends on T5)*
 - [x] **T8**: Learned Lab Layout Templates & Fast-Path Cache *(depends on T5, T6)*
-- [ ] **T9**: Multi-Profile Management & App Shell Navigation *(depends on T3)*
+- [x] **T9**: Multi-Profile Management & App Shell Navigation *(depends on T3)*
 - [ ] **T10**: PDF Import, Human-in-the-Loop Review/Edit UI & Template Learning *(depends on T6.5, T7, T8, T9)*
 - [ ] **T11**: Medical Records Timeline, Search & Report Detail View *(depends on T9, T10)*
 - [ ] **T12**: Lab Metric Trend Charts & Reference Range Visualization *(depends on T3, T11)*
 - [ ] **T13**: Biometric / PIN App Lock & Secure Key Management *(depends on T2, T9)*
 - [ ] **T14**: FHIR R4 Export/Import & Encrypted Local Backup/Restore *(depends on T3, T13)*
+- [ ] **T14.5**: Animated Dynamic QR Transfer (Compressed Multi-Frame Send & Receive) *(depends on T14)*
 - [ ] **T15**: Zero-Knowledge Cloud Auto-Backup (Google Drive & iCloud Drive) *(depends on T14)*
 - [ ] **T16**: Extensible Health Sync Core, Data Type Registry & Dedup Engine *(depends on T3)*
 - [ ] **T17**: Android Health Connect & Apple HealthKit Adapters + Sync UI *(depends on T9, T16)*
@@ -95,6 +96,10 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - **T14: FHIR R4 Export/Import & Encrypted Local Backup/Restore**
   - **Scope**: Standard FHIR R4 `Bundle` export/import and passphrase-encrypted `.ohbackup` archives (Argon2id/PBKDF2 + AES-256-GCM + Zstd FHIR Bundle + optional attachments) with conflict-safe restore.
   - **Behavioral Verification**: Wipe-and-restore round-trip tests verify full fidelity across profiles/attachments, wrong-passphrase rejection, and FHIR R4 Bundle structural validity.
+
+- **T14.5: Animated Dynamic QR Transfer (Compressed Multi-Frame Send & Receive)**
+  - **Scope**: Compressed multi-frame QR transmitter (high-contrast white QR card even in dark mode, scope picker, auto-playing/pause/slow/manual frame controls) and camera QR receiver/reassembler with checksum verification for offline device-to-device health record transfer.
+  - **Behavioral Verification**: Tests verify compression, multi-frame chunking, out-of-order reassembly, checksum rejection on corrupted frames, and full round-trip fidelity of exported profile records.
 
 - **T15: Zero-Knowledge Cloud Auto-Backup (Google Drive & iCloud Drive)**
   - **Scope**: Pluggable `CloudBackupProvider` with Google Drive (`appDataFolder`) and iCloud Drive adapters, debounced/scheduled auto-backup (Wi-Fi-only toggle, rolling retention), and cloud restore UI.

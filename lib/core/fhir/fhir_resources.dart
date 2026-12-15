@@ -41,30 +41,74 @@ final class FhirPatient extends FhirResource {
     required this.provenance,
     this.birthDate,
     this.gender,
+    this.relationship,
+    this.accentColorHex,
   });
+
+  static const String _relationshipExtensionUrl =
+      'urn:openhealth:patient-relationship';
+  static const String _accentColorExtensionUrl =
+      'urn:openhealth:patient-accent-color';
 
   @override
   final String id;
   final String displayName;
   final String? birthDate;
   final String? gender;
+  final String? relationship;
+  final String? accentColorHex;
   @override
   final SourceProvenance provenance;
 
   @override
   String get resourceType => 'Patient';
 
+  FhirPatient copyWith({
+    String? displayName,
+    String? birthDate,
+    bool clearBirthDate = false,
+    String? gender,
+    bool clearGender = false,
+    String? relationship,
+    bool clearRelationship = false,
+    String? accentColorHex,
+    bool clearAccentColorHex = false,
+  }) {
+    return FhirPatient(
+      id: id,
+      displayName: displayName ?? this.displayName,
+      birthDate: clearBirthDate ? null : (birthDate ?? this.birthDate),
+      gender: clearGender ? null : (gender ?? this.gender),
+      relationship: clearRelationship
+          ? null
+          : (relationship ?? this.relationship),
+      accentColorHex: clearAccentColorHex
+          ? null
+          : (accentColorHex ?? this.accentColorHex),
+      provenance: provenance,
+    );
+  }
+
   @override
-  Map<String, Object?> toJson() => {
-    'resourceType': resourceType,
-    'id': id,
-    'meta': provenance.toFhirMeta(),
-    'name': [
-      {'text': displayName},
-    ],
-    if (birthDate != null) 'birthDate': birthDate,
-    if (gender != null) 'gender': gender,
-  };
+  Map<String, Object?> toJson() {
+    final extensions = <Map<String, Object?>>[
+      if (relationship != null)
+        {'url': _relationshipExtensionUrl, 'valueString': relationship},
+      if (accentColorHex != null)
+        {'url': _accentColorExtensionUrl, 'valueString': accentColorHex},
+    ];
+    return {
+      'resourceType': resourceType,
+      'id': id,
+      'meta': provenance.toFhirMeta(),
+      'name': [
+        {'text': displayName},
+      ],
+      if (birthDate != null) 'birthDate': birthDate,
+      if (gender != null) 'gender': gender,
+      if (extensions.isNotEmpty) 'extension': extensions,
+    };
+  }
 
   static FhirPatient fromJson(Map<String, Object?> json) {
     final id = _requireString(json, 'id');
@@ -79,6 +123,24 @@ final class FhirPatient extends FhirResource {
     if (nameText is! String || nameText.isEmpty) {
       throw const FormatException('Patient name.text is required.');
     }
+
+    String? parsedRelationship;
+    String? parsedAccentColorHex;
+    final rawExtensions = json['extension'];
+    if (rawExtensions is List) {
+      for (final ext in rawExtensions) {
+        if (ext is! Map<String, Object?>) continue;
+        final url = ext['url'];
+        final value = ext['valueString'];
+        if (value is! String || value.isEmpty) continue;
+        if (url == _relationshipExtensionUrl) {
+          parsedRelationship = value;
+        } else if (url == _accentColorExtensionUrl) {
+          parsedAccentColorHex = value;
+        }
+      }
+    }
+
     return FhirPatient(
       id: id,
       displayName: nameText,
@@ -86,12 +148,22 @@ final class FhirPatient extends FhirResource {
           ? json['birthDate'] as String
           : null,
       gender: json['gender'] is String ? json['gender'] as String : null,
+      relationship: parsedRelationship,
+      accentColorHex: parsedAccentColorHex,
       provenance: provenance,
     );
   }
 
   @override
-  List<Object?> get props => [id, displayName, birthDate, gender, provenance];
+  List<Object?> get props => [
+    id,
+    displayName,
+    birthDate,
+    gender,
+    relationship,
+    accentColorHex,
+    provenance,
+  ];
 }
 
 final class FhirObservation extends FhirResource {

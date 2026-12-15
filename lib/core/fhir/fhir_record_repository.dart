@@ -50,6 +50,40 @@ class ReportWithObservations extends Equatable {
   List<Object?> get props => [report, observations];
 }
 
+class ProfileMetricOverview extends Equatable {
+  const ProfileMetricOverview({
+    required this.canonicalCode,
+    required this.displayName,
+    required this.observationCount,
+    required this.latestDate,
+    this.latestValue,
+    this.latestValueText,
+    this.unit,
+    this.interpretation,
+  });
+
+  final String canonicalCode;
+  final String displayName;
+  final double? latestValue;
+  final String? latestValueText;
+  final String? unit;
+  final ObservationInterpretation? interpretation;
+  final int observationCount;
+  final DateTime latestDate;
+
+  @override
+  List<Object?> get props => [
+    canonicalCode,
+    displayName,
+    latestValue,
+    latestValueText,
+    unit,
+    interpretation,
+    observationCount,
+    latestDate,
+  ];
+}
+
 abstract class FhirRecordRepository {
   Future<Result<void>> savePatient(FhirPatient patient);
 
@@ -62,9 +96,22 @@ abstract class FhirRecordRepository {
 
   Future<Result<void>> saveStandaloneObservation(FhirObservation observation);
 
-  Future<Result<ReportWithObservations?>> getReportWithObservations(
-    String reportId,
+  Future<Result<List<FhirDiagnosticReport>>> listReportsForProfile(
+    String profileId,
   );
+
+  Future<Result<List<IndexedObservation>>> listObservationsForProfile(
+    String profileId,
+  );
+
+  Future<Result<List<ProfileMetricOverview>>> listMetricSeriesOverviews(
+    String profileId,
+  );
+
+  Future<Result<ReportWithObservations?>> getReportWithObservations(
+    String reportId, {
+    String? profileId,
+  });
 
   Future<Result<List<IndexedObservation>>> getObservationsByCanonicalCode({
     required String profileId,
