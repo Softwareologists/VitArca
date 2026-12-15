@@ -26,7 +26,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - [x] **T17**: Android Health Connect & Apple HealthKit Adapters + Sync UI *(depends on T9, T16)*
 - [x] **T18**: Unified Multi-Source PDF Report Generator (Snapshot & Trend Summary) *(depends on T12, T17)*
 - [x] **Release Automation**: Version-validated tag builds, signed Android APK/AAB, unsigned iOS device ZIP, commit changelist, GitHub release notes and checksums; Apache-2.0 license and release setup README. Android signing/builds verified locally with a temporary test key; workflow lint, formatting, analysis and 188 Flutter tests pass.
-- [ ] **Initial Tagged Release**: Configure Android signing secrets, push a matching version tag, and verify both platform jobs and published assets. iOS compilation requires the macOS CI runner and cannot be verified on the local Linux host.
+- [ ] **Initial Tagged Release**: Use `v1.0.0` for `version: 1.0.0+1`. Android signing secret creation is blocked by the current credential-access permission; configure those secrets before expecting the Android release job to succeed, then verify both platform jobs and published assets. iOS compilation requires the macOS CI runner and cannot be verified on the local Linux host.
 - [ ] **F-Droid Publication**: Deferred; revisit public source, dependency compliance and submission requirements when distribution scope expands.
 
 ---
