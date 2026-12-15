@@ -6,7 +6,7 @@ VitArca is a Flutter app for Android and iOS. It keeps health records in an encr
 
 ## Development
 
-Use Flutter **3.50.3** (Dart **3.14.3**), JDK **17**, and the Android SDK. iOS builds require macOS, Xcode, and CocoaPods; the minimum supported iOS version is **15.5** for ML Kit OCR. Android is the directly tested platform. Tag releases build Android on Linux and unsigned iOS device apps on macOS.
+Use Flutter **3.50.3** (Dart **3.14.3**), JDK **17**, and the Android SDK. Linux tests require host SQLCipher and Zstd shared libraries; CI builds pinned SQLCipher **4.6.1** against OpenSSL and installs Zstd before running tests. iOS builds require macOS, Xcode, and CocoaPods; the minimum supported iOS version is **15.5** for ML Kit OCR. Android is the directly tested platform. Tag releases build Android on Linux and unsigned iOS device apps on macOS.
 
 ```bash
 flutter pub get --enforce-lockfile
@@ -41,7 +41,7 @@ Add these repository Actions secrets under **Settings → Secrets and variables 
 | `ANDROID_KEY_ALIAS` | Key alias (`vitarca` in the example) |
 | `ANDROID_KEY_PASSWORD` | Key password |
 
-Treat the base64 output as a secret. Keep a secure backup of the keystore and passwords: future APK updates must use the same signing key. Signing secrets are required; CI never falls back to a debug key. Local release builds without signing environment variables produce unsigned artifacts; normal debug runs are unchanged. The same four signing values can be supplied locally using `ANDROID_KEYSTORE_PATH` instead of `ANDROID_KEYSTORE_BASE64`.
+Treat the base64 output as a secret. Keep a secure, encrypted off-device backup of the keystore and both passwords: future APK updates must use the same signing key. GitHub cannot return secret values after they are saved. If signing material is generated under `$HOME/.local/share/vitarca/signing`, back up both `vitarca-release.jks` and `recovery.json`; the recovery JSON contains plaintext passwords and must remain private. Signing secrets are required; CI never falls back to a debug key. Local release builds without signing environment variables produce unsigned artifacts; normal debug runs are unchanged. The same four signing values can be supplied locally using `ANDROID_KEYSTORE_PATH` instead of `ANDROID_KEYSTORE_BASE64`.
 
 ### Create a release
 
