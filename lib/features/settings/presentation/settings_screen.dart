@@ -19,6 +19,8 @@ class SettingsScreen extends StatelessWidget {
     required this.onToggleKeepPdfs,
     required this.onOpenExport,
     this.onOpenLocalBackup,
+    this.onOpenHealthSync,
+    this.healthSyncBadge,
     this.appLockEnabled = false,
     this.onOpenAppLock,
   });
@@ -34,6 +36,8 @@ class SettingsScreen extends StatelessWidget {
   final ValueChanged<bool> onToggleKeepPdfs;
   final VoidCallback onOpenExport;
   final VoidCallback? onOpenLocalBackup;
+  final VoidCallback? onOpenHealthSync;
+  final String? healthSyncBadge;
   final bool appLockEnabled;
   final VoidCallback? onOpenAppLock;
 
@@ -213,6 +217,20 @@ class SettingsScreen extends StatelessWidget {
                   onTap: onOpenLocalBackup ?? () {},
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          const _SectionHeader(title: 'Health Sync'),
+          Card(
+            child: _SettingsRow(
+              key: const ValueKey('settings_health_sync_row'),
+              icon: Icons.sync_rounded,
+              title: 'Health Sync',
+              subtitle: 'Sync vitals and activity with Health Connect or Apple Health',
+              badgeText: healthSyncBadge,
+              badgeBg: clinical.tonalCard,
+              badgeFg: colors.onSurfaceVariant,
+              onTap: onOpenHealthSync ?? () {},
             ),
           ),
           const SizedBox(height: 18),

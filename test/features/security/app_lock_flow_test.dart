@@ -208,6 +208,10 @@ void main() {
         find.byKey(const ValueKey('settings_app_lock_row')),
         200,
       );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings_app_lock_row')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('settings_app_lock_row')));
       await tester.pumpAndSettle();
 
@@ -283,6 +287,10 @@ void main() {
         find.byKey(const ValueKey('settings_app_lock_row')),
         200,
       );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings_app_lock_row')),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Off'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('settings_app_lock_row')));
       await tester.pumpAndSettle();

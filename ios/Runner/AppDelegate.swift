@@ -1,4 +1,5 @@
 import Flutter
+import HealthKit
 import LocalAuthentication
 import Security
 import UIKit
@@ -11,7 +12,9 @@ import os
   private let pdfPickerChannelName = "tech.softwareologists.vitarca/pdf_picker"
   private let secureStorageChannelName = "tech.softwareologists.vitarca/secure_storage"
   private let biometricAuthChannelName = "tech.softwareologists.vitarca/biometric_auth"
+  private let healthKitChannelName = "tech.softwareologists.vitarca/health_kit"
   private let keychainServiceName = "tech.softwareologists.vitarca.secure_storage"
+  private lazy var healthStore = HKHealthStore()
   private var pendingPdfPickerResult: FlutterResult?
 
   override func application(
@@ -89,6 +92,18 @@ import os
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+
+    let healthKitChannel = FlutterMethodChannel(
+      name: healthKitChannelName,
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    healthKitChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self.handleHealthKitCall(method: call.method, arguments: call.arguments, result: result)
     }
   }
 
@@ -297,6 +312,342 @@ import os
     return mirror.children.reduce(into: "") { identifier, element in
       guard let value = element.value as? Int8, value != 0 else { return }
       identifier.append(String(UnicodeScalar(UInt8(value))))
+    }
+  }
+
+  private func handleHealthKitCall(
+    method: String,
+    arguments: Any?,
+    result: @escaping FlutterResult
+  ) {
+    switch method {
+    case "checkAvailability":
+      result(HKHealthStore.isHealthDataAvailable() ? "available" : "unsupported")
+    case "grantedPermissions":
+      guard HKHealthStore.isHealthDataAvailable() else {
+        result(["read": [String](), "write": [String]()])
+        return
+      }
+      let args = arguments as? [String: Any]
+      let readKeys = args?["read"] as? [String] ?? []
+      let writeKeys = args?["write"] as? [String] ?? []
+      let grantedWrite = writeKeys.filter { key in
+        sampleTypesForWrite(key: key).allSatisfy {
+          healthStore.authorizationStatus(for: $0) == .sharingAuthorized
+        }
+      }
+      // HealthKit intentionally hides read authorization status for privacy;
+      // treat requested read keys as eligible once HealthKit is available and requestPermissions ran.
+      let grantedRead = readKeys.filter { key in
+        !sampleTypesForRead(key: key).isEmpty
+      }
+      result(["read": grantedRead, "write": grantedWrite])
+    case "requestPermissions":
+      guard HKHealthStore.isHealthDataAvailable() else {
+        result(FlutterError(code: "UNAVAILABLE", message: "Apple Health is unavailable on this device.", details: nil))
+        return
+      }
+      let args = arguments as? [String: Any]
+      let readKeys = args?["read"] as? [String] ?? []
+      let writeKeys = args?["write"] as? [String] ?? []
+      var readTypes = Set<HKObjectType>()
+      for key in readKeys {
+        for type in sampleTypesForRead(key: key) {
+          readTypes.insert(type)
+        }
+      }
+      var writeTypes = Set<HKSampleType>()
+      for key in writeKeys {
+        for type in sampleTypesForWrite(key: key) {
+          writeTypes.insert(type)
+        }
+      }
+      healthStore.requestAuthorization(toShare: writeTypes, read: readTypes) { success, error in
+        DispatchQueue.main.async {
+          if let error = error {
+            result(FlutterError(code: "PERMISSION_DENIED", message: error.localizedDescription, details: nil))
+            return
+          }
+          if !success {
+            result(["read": [String](), "write": [String]()])
+            return
+          }
+          let grantedWrite = writeKeys.filter { key in
+            self.sampleTypesForWrite(key: key).allSatisfy {
+              self.healthStore.authorizationStatus(for: $0) == .sharingAuthorized
+            }
+          }
+          result(["read": readKeys, "write": grantedWrite])
+        }
+      }
+    case "read":
+      readHealthKitSamples(arguments: arguments, result: result)
+    case "write":
+      writeHealthKitSamples(arguments: arguments, result: result)
+    case "readClinical":
+      result(["observations": [[String: Any]](), "nextCheckpoint": NSNull()])
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func sampleTypesForRead(key: String) -> [HKSampleType] {
+    switch key {
+    case "HeartRate":
+      return [HKQuantityType.quantityType(forIdentifier: .heartRate)].compactMap { $0 }
+    case "BloodPressure":
+      return [
+        HKQuantityType.quantityType(forIdentifier: .bloodPressureSystolic),
+        HKQuantityType.quantityType(forIdentifier: .bloodPressureDiastolic),
+      ].compactMap { $0 }
+    case "Weight":
+      return [HKQuantityType.quantityType(forIdentifier: .bodyMass)].compactMap { $0 }
+    case "Steps":
+      return [HKQuantityType.quantityType(forIdentifier: .stepCount)].compactMap { $0 }
+    case "BloodGlucose":
+      return [HKQuantityType.quantityType(forIdentifier: .bloodGlucose)].compactMap { $0 }
+    case "OxygenSaturation":
+      return [HKQuantityType.quantityType(forIdentifier: .oxygenSaturation)].compactMap { $0 }
+    case "RespiratoryRate":
+      return [HKQuantityType.quantityType(forIdentifier: .respiratoryRate)].compactMap { $0 }
+    default:
+      return []
+    }
+  }
+
+  private func sampleTypesForWrite(key: String) -> [HKSampleType] {
+    switch key {
+    case "BloodPressure", "Weight", "BloodGlucose", "OxygenSaturation", "RespiratoryRate":
+      return sampleTypesForRead(key: key)
+    default:
+      return []
+    }
+  }
+
+  private func readHealthKitSamples(arguments: Any?, result: @escaping FlutterResult) {
+    guard HKHealthStore.isHealthDataAvailable() else {
+      result(FlutterError(code: "UNAVAILABLE", message: "Apple Health is unavailable on this device.", details: nil))
+      return
+    }
+    guard let args = arguments as? [String: Any],
+          let platformKey = args["platformKey"] as? String else {
+      result(FlutterError(code: "INVALID_ARGUMENTS", message: "platformKey is required.", details: nil))
+      return
+    }
+    let types = sampleTypesForRead(key: platformKey)
+    guard !types.isEmpty else {
+      result(["records": [[String: Any]](), "deletedPlatformRecordIds": [String](), "hasMore": false])
+      return
+    }
+
+    let formatter = ISO8601DateFormatter()
+    let sinceDate = (args["since"] as? String).flatMap { formatter.date(from: $0) } ?? Date.distantPast
+    let anchorData = (args["checkpoint"] as? String).flatMap { Data(base64Encoded: $0) }
+    let anchor = anchorData.flatMap {
+      try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0)
+    }
+
+    let predicate: NSPredicate? = anchor == nil
+      ? HKQuery.predicateForSamples(withStart: sinceDate, end: nil, options: .strictStartDate)
+      : nil
+
+    let group = DispatchGroup()
+    var collectedRecords = [[String: Any]]()
+    var deletedIds = [String]()
+    var queryError: Error?
+    var latestAnchorData: String?
+
+    for sampleType in types {
+      group.enter()
+      let query = HKAnchoredObjectQuery(
+        type: sampleType,
+        predicate: predicate,
+        anchor: anchor,
+        limit: HKObjectQueryNoLimit
+      ) { _, addedObjects, deletedObjects, newAnchor, error in
+        defer { group.leave() }
+        if let error = error {
+          queryError = error
+          return
+        }
+        if let samples = addedObjects as? [HKQuantitySample] {
+          for sample in samples {
+            if let mapped = self.mapQuantitySample(sample, formatter: formatter) {
+              collectedRecords.append(mapped)
+            }
+          }
+        }
+        if let deleted = deletedObjects {
+          deletedIds.append(contentsOf: deleted.map { $0.uuid.uuidString })
+        }
+        if let newAnchor = newAnchor,
+           let encoded = try? NSKeyedArchiver.archivedData(withRootObject: newAnchor, requiringSecureCoding: true) {
+          latestAnchorData = encoded.base64EncodedString()
+        }
+      }
+      healthStore.execute(query)
+    }
+
+    group.notify(queue: .main) {
+      if let error = queryError {
+        result(FlutterError(code: "HEALTHKIT_READ_ERROR", message: error.localizedDescription, details: nil))
+        return
+      }
+      var payload: [String: Any] = [
+        "records": collectedRecords,
+        "deletedPlatformRecordIds": deletedIds,
+        "hasMore": false,
+      ]
+      if let nextCheckpoint = latestAnchorData {
+        payload["nextCheckpoint"] = nextCheckpoint
+      }
+      result(payload)
+    }
+  }
+
+  private func mapQuantitySample(
+    _ sample: HKQuantitySample,
+    formatter: ISO8601DateFormatter
+  ) -> [String: Any]? {
+    let typeId: String
+    let unit: HKUnit
+    let unitString: String
+    var scale = 1.0
+
+    switch sample.quantityType.identifier {
+    case HKQuantityTypeIdentifier.heartRate.rawValue:
+      typeId = "heart_rate"
+      unit = HKUnit.count().unitDivided(by: .minute())
+      unitString = "/min"
+    case HKQuantityTypeIdentifier.bloodPressureSystolic.rawValue:
+      typeId = "blood_pressure_systolic"
+      unit = HKUnit.millimeterOfMercury()
+      unitString = "mm[Hg]"
+    case HKQuantityTypeIdentifier.bloodPressureDiastolic.rawValue:
+      typeId = "blood_pressure_diastolic"
+      unit = HKUnit.millimeterOfMercury()
+      unitString = "mm[Hg]"
+    case HKQuantityTypeIdentifier.bodyMass.rawValue:
+      typeId = "body_weight"
+      unit = HKUnit.gramUnit(with: .kilo)
+      unitString = "kg"
+    case HKQuantityTypeIdentifier.stepCount.rawValue:
+      typeId = "steps"
+      unit = HKUnit.count()
+      unitString = "steps"
+    case HKQuantityTypeIdentifier.bloodGlucose.rawValue:
+      typeId = "blood_glucose"
+      unit = HKUnit.gramUnit(with: .milli).unitDivided(by: HKUnit.literUnit(with: .deci))
+      unitString = "mg/dL"
+    case HKQuantityTypeIdentifier.oxygenSaturation.rawValue:
+      typeId = "oxygen_saturation"
+      unit = HKUnit.percent()
+      unitString = "%"
+      scale = 100.0
+    case HKQuantityTypeIdentifier.respiratoryRate.rawValue:
+      typeId = "respiratory_rate"
+      unit = HKUnit.count().unitDivided(by: .minute())
+      unitString = "/min"
+    default:
+      return nil
+    }
+
+    var dict: [String: Any] = [
+      "typeId": typeId,
+      "platformRecordId": sample.uuid.uuidString,
+      "time": formatter.string(from: sample.startDate),
+      "endTime": formatter.string(from: sample.endDate),
+      "value": sample.quantity.doubleValue(for: unit) * scale,
+      "unit": unitString,
+      "sourceApp": sample.sourceRevision.source.name,
+    ]
+    if let externalId = sample.metadata?[HKMetadataKeyExternalUUID] as? String {
+      dict["clientRecordId"] = externalId
+    }
+    return dict
+  }
+
+  private func writeHealthKitSamples(arguments: Any?, result: @escaping FlutterResult) {
+    guard HKHealthStore.isHealthDataAvailable() else {
+      result(FlutterError(code: "UNAVAILABLE", message: "Apple Health is unavailable on this device.", details: nil))
+      return
+    }
+    guard let args = arguments as? [String: Any],
+          let records = args["records"] as? [[String: Any]] else {
+      result(FlutterError(code: "INVALID_ARGUMENTS", message: "records list is required.", details: nil))
+      return
+    }
+
+    let formatter = ISO8601DateFormatter()
+    var samples = [HKQuantitySample]()
+    var writtenIds = [String]()
+
+    for record in records {
+      guard let typeId = record["typeId"] as? String,
+            let timeStr = record["time"] as? String,
+            let date = formatter.date(from: timeStr),
+            let value = (record["value"] as? NSNumber)?.doubleValue else {
+        continue
+      }
+      let endDate = (record["endTime"] as? String).flatMap { formatter.date(from: $0) } ?? date
+      guard let (quantityType, quantity) = buildQuantity(typeId: typeId, value: value) else {
+        continue
+      }
+      let clientId = record["clientRecordId"] as? String
+      var metadata = [String: Any]()
+      if let clientId = clientId {
+        metadata[HKMetadataKeyExternalUUID] = clientId
+        writtenIds.append(clientId)
+      }
+      let sample = HKQuantitySample(
+        type: quantityType,
+        quantity: quantity,
+        start: date,
+        end: endDate,
+        metadata: metadata.isEmpty ? nil : metadata
+      )
+      samples.append(sample)
+    }
+
+    guard !samples.isEmpty else {
+      result(["writtenClientRecordIds": [String]()])
+      return
+    }
+
+    healthStore.save(samples) { success, error in
+      DispatchQueue.main.async {
+        if let error = error {
+          result(FlutterError(code: "HEALTHKIT_WRITE_ERROR", message: error.localizedDescription, details: nil))
+          return
+        }
+        result(["writtenClientRecordIds": success ? writtenIds : [String]()])
+      }
+    }
+  }
+
+  private func buildQuantity(typeId: String, value: Double) -> (HKQuantityType, HKQuantity)? {
+    switch typeId {
+    case "blood_pressure_systolic":
+      guard let type = HKQuantityType.quantityType(forIdentifier: .bloodPressureSystolic) else { return nil }
+      return (type, HKQuantity(unit: HKUnit.millimeterOfMercury(), doubleValue: value))
+    case "blood_pressure_diastolic":
+      guard let type = HKQuantityType.quantityType(forIdentifier: .bloodPressureDiastolic) else { return nil }
+      return (type, HKQuantity(unit: HKUnit.millimeterOfMercury(), doubleValue: value))
+    case "body_weight":
+      guard let type = HKQuantityType.quantityType(forIdentifier: .bodyMass) else { return nil }
+      return (type, HKQuantity(unit: HKUnit.gramUnit(with: .kilo), doubleValue: value))
+    case "blood_glucose":
+      guard let type = HKQuantityType.quantityType(forIdentifier: .bloodGlucose) else { return nil }
+      let unit = HKUnit.gramUnit(with: .milli).unitDivided(by: HKUnit.literUnit(with: .deci))
+      return (type, HKQuantity(unit: unit, doubleValue: value))
+    case "oxygen_saturation":
+      guard let type = HKQuantityType.quantityType(forIdentifier: .oxygenSaturation) else { return nil }
+      return (type, HKQuantity(unit: HKUnit.percent(), doubleValue: value / 100.0))
+    case "respiratory_rate":
+      guard let type = HKQuantityType.quantityType(forIdentifier: .respiratoryRate) else { return nil }
+      return (type, HKQuantity(unit: HKUnit.count().unitDivided(by: .minute()), doubleValue: value))
+    default:
+      return nil
     }
   }
 }

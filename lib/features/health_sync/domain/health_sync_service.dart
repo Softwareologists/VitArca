@@ -1,0 +1,302 @@
+import 'package:equatable/equatable.dart';
+import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
+import 'package:vitarca/core/health_sync/health_platform.dart';
+import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
+import 'package:vitarca/core/health_sync/health_sync_models.dart';
+import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
+import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
+import 'package:vitarca/core/utils/result.dart';
+
+class HealthSyncTypeStatus extends Equatable {
+  const HealthSyncTypeStatus({
+    required this.platformKey,
+    required this.label,
+    required this.supportsExport,
+    required this.importEnabled,
+    required this.exportEnabled,
+    required this.readGranted,
+    required this.writeGranted,
+    this.lastImportStatus,
+    this.lastExportStatus,
+  });
+
+  final String platformKey;
+  final String label;
+  final bool supportsExport;
+  final bool importEnabled;
+  final bool exportEnabled;
+  final bool readGranted;
+  final bool writeGranted;
+  final HealthSyncStepStatus? lastImportStatus;
+  final HealthSyncStepStatus? lastExportStatus;
+
+  @override
+  List<Object?> get props => [
+    platformKey,
+    label,
+    supportsExport,
+    importEnabled,
+    exportEnabled,
+    readGranted,
+    writeGranted,
+    lastImportStatus,
+    lastExportStatus,
+  ];
+}
+
+class HealthSyncClinicalHookStatus extends Equatable {
+  const HealthSyncClinicalHookStatus({
+    required this.id,
+    required this.label,
+    required this.importEnabled,
+    this.lastStatus,
+  });
+
+  final String id;
+  final String label;
+  final bool importEnabled;
+  final HealthSyncStepStatus? lastStatus;
+
+  @override
+  List<Object?> get props => [id, label, importEnabled, lastStatus];
+}
+
+class HealthSyncPlatformState extends Equatable {
+  const HealthSyncPlatformState({
+    required this.profileId,
+    required this.platform,
+    required this.availability,
+    required this.types,
+    this.clinicalHooks = const [],
+    this.lastSummary,
+    this.lastReport,
+  });
+
+  final String profileId;
+  final HealthPlatform platform;
+  final HealthPlatformAvailability availability;
+  final List<HealthSyncTypeStatus> types;
+  final List<HealthSyncClinicalHookStatus> clinicalHooks;
+  final HealthSyncSummary? lastSummary;
+  final HealthSyncReport? lastReport;
+
+  bool get hasEnabledTypes =>
+      types.any((t) => t.importEnabled || t.exportEnabled) ||
+      clinicalHooks.any((h) => h.importEnabled);
+
+  HealthPermissionSet get missingPermissions {
+    final read = <String>{};
+    final write = <String>{};
+    for (final type in types) {
+      if (type.importEnabled && !type.readGranted) {
+        read.add(type.platformKey);
+      }
+      if (type.exportEnabled && type.supportsExport && !type.writeGranted) {
+        write.add(type.platformKey);
+      }
+    }
+    return HealthPermissionSet(read: read, write: write);
+  }
+
+  @override
+  List<Object?> get props => [
+    profileId,
+    platform,
+    availability,
+    types,
+    clinicalHooks,
+    lastSummary,
+    lastReport,
+  ];
+}
+
+class HealthSyncService {
+  HealthSyncService({
+    required this.adapter,
+    required this.registry,
+    required this.preferences,
+    required this.orchestrator,
+  });
+
+  final HealthPlatformAdapter adapter;
+  final HealthDataTypeRegistry registry;
+  final HealthSyncPreferencesRepository preferences;
+  final HealthSyncOrchestrator orchestrator;
+
+  Future<Result<HealthSyncPlatformState>> loadState({
+    required String profileId,
+    HealthSyncReport? lastReport,
+  }) async {
+    final platform = adapter.platform;
+
+    final availabilityResult = await adapter.checkAvailability();
+    if (availabilityResult is Failure<HealthPlatformAvailability>) {
+      return Failure(availabilityResult.error);
+    }
+    final availability =
+        (availabilityResult as Success<HealthPlatformAvailability>).value;
+
+    final prefsResult = await preferences.load(
+      profileId: profileId,
+      platform: platform,
+    );
+    if (prefsResult is Failure<Map<String, HealthSyncToggle>>) {
+      return Failure(prefsResult.error);
+    }
+    final toggles =
+        (prefsResult as Success<Map<String, HealthSyncToggle>>).value;
+
+    final summaryResult = await orchestrator.lastSummary(
+      profileId: profileId,
+      platform: platform,
+    );
+    if (summaryResult is Failure<HealthSyncSummary?>) {
+      return Failure(summaryResult.error);
+    }
+    final lastSummary = (summaryResult as Success<HealthSyncSummary?>).value;
+
+    final keys = registry.platformKeysFor(platform);
+    var grants = HealthPermissionSet.none;
+    if (availability.isAvailable && keys.isNotEmpty) {
+      final exportableKeys = {
+        for (final key in keys)
+          if (registry.keySupportsExport(platform, key)) key,
+      };
+      final grantedResult = await adapter.grantedPermissions(
+        HealthPermissionSet(read: keys.toSet(), write: exportableKeys),
+      );
+      if (grantedResult is Failure<HealthPermissionSet>) {
+        return Failure(grantedResult.error);
+      }
+      grants = (grantedResult as Success<HealthPermissionSet>).value;
+    }
+
+    final typeStatuses = <HealthSyncTypeStatus>[];
+    for (final key in keys) {
+      final supportsExport = registry.keySupportsExport(platform, key);
+      final toggle = toggles[key] ?? HealthSyncToggle.off;
+      typeStatuses.add(
+        HealthSyncTypeStatus(
+          platformKey: key,
+          label: registry.labelForKey(platform, key),
+          supportsExport: supportsExport,
+          importEnabled: toggle.importEnabled,
+          exportEnabled: supportsExport && toggle.exportEnabled,
+          readGranted: grants.read.contains(key),
+          writeGranted: supportsExport && grants.write.contains(key),
+          lastImportStatus: lastReport
+              ?.stepFor(key, HealthSyncDirection.import)
+              ?.status,
+          lastExportStatus: lastReport
+              ?.stepFor(key, HealthSyncDirection.export)
+              ?.status,
+        ),
+      );
+    }
+
+    final hookStatuses = <HealthSyncClinicalHookStatus>[
+      for (final hook in adapter.clinicalHooks)
+        HealthSyncClinicalHookStatus(
+          id: hook.id,
+          label: _clinicalHookLabel(hook.id),
+          importEnabled: toggles[hook.id]?.importEnabled ?? false,
+          lastStatus: lastReport
+              ?.stepFor(hook.id, HealthSyncDirection.import)
+              ?.status,
+        ),
+    ];
+
+    return Success(
+      HealthSyncPlatformState(
+        profileId: profileId,
+        platform: platform,
+        availability: availability,
+        types: typeStatuses,
+        clinicalHooks: hookStatuses,
+        lastSummary: lastSummary,
+        lastReport: lastReport,
+      ),
+    );
+  }
+
+  Future<Result<HealthSyncPlatformState>> setDirection({
+    required String profileId,
+    required String platformKey,
+    required HealthSyncDirection direction,
+    required bool enabled,
+  }) async {
+    final saved = await preferences.setDirection(
+      profileId: profileId,
+      platform: adapter.platform,
+      platformKey: platformKey,
+      direction: direction,
+      enabled: enabled,
+    );
+    if (saved is Failure<void>) {
+      return Failure(saved.error);
+    }
+
+    final isRegistryKey = registry
+        .platformKeysFor(adapter.platform)
+        .contains(platformKey);
+    if (enabled && isRegistryKey) {
+      final availabilityResult = await adapter.checkAvailability();
+      if (availabilityResult is Success<HealthPlatformAvailability> &&
+          availabilityResult.value.isAvailable) {
+        final requested = switch (direction) {
+          HealthSyncDirection.import => HealthPermissionSet(
+            read: {platformKey},
+          ),
+          HealthSyncDirection.export => HealthPermissionSet(
+            write: {platformKey},
+          ),
+        };
+        // Non-fatal denial is reflected via grantedPermissions in loadState.
+        await adapter.requestPermissions(requested);
+      }
+    }
+
+    return loadState(profileId: profileId);
+  }
+
+  Future<Result<HealthSyncPlatformState>> requestMissingPermissions({
+    required String profileId,
+  }) async {
+    final currentResult = await loadState(profileId: profileId);
+    if (currentResult is Failure<HealthSyncPlatformState>) {
+      return currentResult;
+    }
+    final current = (currentResult as Success<HealthSyncPlatformState>).value;
+    final missing = current.missingPermissions;
+    if (current.availability.isAvailable &&
+        (missing.read.isNotEmpty || missing.write.isNotEmpty)) {
+      final requestResult = await adapter.requestPermissions(missing);
+      if (requestResult is Failure<HealthPermissionSet>) {
+        return Failure(requestResult.error);
+      }
+    }
+    return loadState(profileId: profileId, lastReport: current.lastReport);
+  }
+
+  Future<Result<HealthSyncPlatformState>> syncNow({
+    required String profileId,
+  }) async {
+    final syncResult = await orchestrator.sync(
+      adapter: adapter,
+      profileId: profileId,
+    );
+    if (syncResult is Failure<HealthSyncReport>) {
+      return Failure(syncResult.error);
+    }
+    final report = (syncResult as Success<HealthSyncReport>).value;
+    return loadState(profileId: profileId, lastReport: report);
+  }
+
+  static String _clinicalHookLabel(String hookId) {
+    return switch (hookId) {
+      'health_connect.medical_records' => 'Clinical Medical Records',
+      'healthkit.clinical_records' => 'Apple Health Clinical Records',
+      _ => hookId,
+    };
+  }
+}

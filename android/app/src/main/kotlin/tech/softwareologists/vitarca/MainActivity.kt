@@ -33,6 +33,8 @@ class MainActivity : FlutterActivity() {
         private const val PDF_PICKER_CHANNEL = "tech.softwareologists.vitarca/pdf_picker"
         private const val SECURE_STORAGE_CHANNEL = "tech.softwareologists.vitarca/secure_storage"
         private const val BIOMETRIC_AUTH_CHANNEL = "tech.softwareologists.vitarca/biometric_auth"
+        private const val HEALTH_CONNECT_CHANNEL = "tech.softwareologists.vitarca/health_connect"
+        private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
         private const val PICK_PDF_REQUEST_CODE = 10410
         private const val BYTES_PER_MIB = 1024L * 1024L
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -88,6 +90,13 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            HEALTH_CONNECT_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            handleHealthConnectCall(call.method, result)
         }
     }
 
@@ -362,5 +371,94 @@ class MainActivity : FlutterActivity() {
             "cpuCores" to Runtime.getRuntime().availableProcessors(),
             "platform" to "android",
         )
+    }
+
+    private fun handleHealthConnectCall(
+        method: String,
+        result: MethodChannel.Result,
+    ) {
+        when (method) {
+            "checkAvailability" -> result.success(checkHealthConnectAvailability())
+            "grantedPermissions", "requestPermissions" -> {
+                if (checkHealthConnectAvailability() != "available") {
+                    result.error(
+                        "UNAVAILABLE",
+                        "Health Connect is not available on this device.",
+                        null,
+                    )
+                } else {
+                    result.success(
+                        mapOf(
+                            "read" to emptyList<String>(),
+                            "write" to emptyList<String>(),
+                        ),
+                    )
+                }
+            }
+            "read" -> {
+                if (checkHealthConnectAvailability() != "available") {
+                    result.error(
+                        "UNAVAILABLE",
+                        "Health Connect is not available on this device.",
+                        null,
+                    )
+                } else {
+                    result.success(
+                        mapOf(
+                            "records" to emptyList<Map<String, Any?>>(),
+                            "deletedPlatformRecordIds" to emptyList<String>(),
+                            "hasMore" to false,
+                            "checkpointExpired" to false,
+                        ),
+                    )
+                }
+            }
+            "write" -> {
+                if (checkHealthConnectAvailability() != "available") {
+                    result.error(
+                        "UNAVAILABLE",
+                        "Health Connect is not available on this device.",
+                        null,
+                    )
+                } else {
+                    result.success(
+                        mapOf(
+                            "writtenClientRecordIds" to emptyList<String>(),
+                        ),
+                    )
+                }
+            }
+            "readClinical" -> {
+                result.error(
+                    "UNSUPPORTED",
+                    "Health Connect medical records are not available in this build.",
+                    null,
+                )
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun checkHealthConnectAvailability(): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return "available"
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return "unsupported"
+        }
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    HEALTH_CONNECT_PACKAGE,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(HEALTH_CONNECT_PACKAGE, 0)
+            }
+            "available"
+        } catch (_: PackageManager.NameNotFoundException) {
+            "not_installed"
+        }
     }
 }

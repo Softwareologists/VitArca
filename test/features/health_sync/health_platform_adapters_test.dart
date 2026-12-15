@@ -1,0 +1,562 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/health_sync/drift_health_sync_state_store.dart';
+import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
+import 'package:vitarca/core/health_sync/health_platform.dart';
+import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
+import 'package:vitarca/core/health_sync/health_record.dart';
+import 'package:vitarca/core/health_sync/health_sync_models.dart';
+import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
+import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/storage/compressed_payload_codec.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/health_sync/data/health_connect_adapter.dart';
+import 'package:vitarca/features/health_sync/data/health_kit_adapter.dart';
+import 'package:vitarca/features/health_sync/data/unsupported_health_platform_adapter.dart';
+
+import '../../support/host_sqlcipher.dart';
+import '../../support/host_zstd_codec.dart';
+
+class _MockPlatformBridgeHost {
+  String availability = 'available';
+  Set<String> grantedRead = {};
+  Set<String> grantedWrite = {};
+  bool throwPermissionDeniedOnRead = false;
+  bool throwPlatformErrorOnAvailability = false;
+  bool throwUnsupportedOnClinical = false;
+  bool returnMalformedRecord = false;
+  final Map<String, List<Map<String, Object?>>> recordsByKey = {};
+  final List<Map<String, Object?>> clinicalObservations = [];
+  final List<Map<String, Object?>> capturedWritePayloads = [];
+
+  Future<Object?> handle(MethodCall call) async {
+    final args = call.arguments as Map<Object?, Object?>?;
+    switch (call.method) {
+      case 'checkAvailability':
+        if (throwPlatformErrorOnAvailability) {
+          throw PlatformException(code: 'INTERNAL', message: 'IPC failure');
+        }
+        return availability;
+      case 'grantedPermissions':
+        final reqRead = _strList(args?['read']).toSet();
+        final reqWrite = _strList(args?['write']).toSet();
+        return {
+          'read': reqRead.intersection(grantedRead).toList(),
+          'write': reqWrite.intersection(grantedWrite).toList(),
+        };
+      case 'requestPermissions':
+        final reqRead = _strList(args?['read']).toSet();
+        final reqWrite = _strList(args?['write']).toSet();
+        grantedRead = {...grantedRead, ...reqRead};
+        grantedWrite = {...grantedWrite, ...reqWrite};
+        return {
+          'read': grantedRead.intersection(reqRead).toList(),
+          'write': grantedWrite.intersection(reqWrite).toList(),
+        };
+      case 'read':
+        if (throwPermissionDeniedOnRead) {
+          throw PlatformException(
+            code: 'PERMISSION_DENIED',
+            message: 'Missing health read permission.',
+          );
+        }
+        if (returnMalformedRecord) {
+          return {
+            'records': [
+              {'typeId': 'body_weight'},
+            ],
+          };
+        }
+        final key = args?['platformKey'] as String;
+        final items = recordsByKey[key] ?? const [];
+        return {
+          'records': items,
+          'deletedPlatformRecordIds': const <String>[],
+          'nextCheckpoint': 'cp-$key-1',
+          'hasMore': false,
+          'checkpointExpired': false,
+        };
+      case 'write':
+        final key = args?['platformKey'] as String;
+        final rawRecords = args?['records'] as List<Object?>? ?? const [];
+        final writtenIds = <String>[];
+        for (final item in rawRecords) {
+          final map = Map<String, Object?>.from(item! as Map);
+          capturedWritePayloads.add({'platformKey': key, ...map});
+          final clientId = map['clientRecordId'] as String?;
+          if (clientId != null) {
+            writtenIds.add(clientId);
+            recordsByKey.putIfAbsent(key, () => []).add({
+              ...map,
+              'platformRecordId': 'native-$clientId',
+            });
+          }
+        }
+        return {'writtenClientRecordIds': writtenIds};
+      case 'readClinical':
+        if (throwUnsupportedOnClinical) {
+          throw PlatformException(
+            code: 'UNSUPPORTED',
+            message: 'Clinical records unsupported.',
+          );
+        }
+        return {
+          'observations': clinicalObservations,
+          'nextCheckpoint': 'clinical-cp-1',
+        };
+      default:
+        throw MissingPluginException('Unknown method ${call.method}');
+    }
+  }
+
+  static List<String> _strList(Object? raw) {
+    if (raw is! List) return const [];
+    return raw.whereType<String>().toList();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory tempDir;
+  late AppDatabase db;
+  late DriftFhirRecordRepository repository;
+  late HealthSyncPreferencesRepository preferences;
+  late HealthSyncOrchestrator orchestrator;
+
+  setUpAll(registerHostSqlCipher);
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('vitarca_adapters_');
+    db = AppDatabase(
+      await openEncryptedExecutor(
+        file: File(p.join(tempDir.path, 'adapters.db')),
+        passphrase: 'adapters-test-passphrase',
+        runInBackground: false,
+      ),
+    );
+    repository = DriftFhirRecordRepository(
+      db: db,
+      payloadCodec: CompressedPayloadCodec(HostZstdCompressionCodec()),
+      normalizer: MetricNormalizer(),
+    );
+    await repository.savePatient(
+      const FhirPatient(
+        id: 'p1',
+        displayName: 'Test Patient',
+        provenance: SourceProvenance(
+          sourceType: RecordSourceType.manual,
+          sourceName: 'VitArca',
+        ),
+      ),
+    );
+    final store = DriftHealthSyncStateStore(db);
+    preferences = HealthSyncPreferencesRepository(store);
+    orchestrator = HealthSyncOrchestrator(
+      registry: HealthDataTypeRegistry.standard(),
+      repository: repository,
+      store: store,
+      preferences: preferences,
+      normalizer: MetricNormalizer(),
+      clock: () => DateTime.utc(2026, 12, 15, 10),
+    );
+  });
+
+  tearDown(() async {
+    await db.close();
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  for (final platform in HealthPlatform.values) {
+    group('${platform.displayName} adapter contract', () {
+      late MethodChannel channel;
+      late _MockPlatformBridgeHost host;
+      late HealthPlatformAdapter adapter;
+
+      setUp(() {
+        channel = MethodChannel(
+          'tech.softwareologists.vitarca/${platform.wireValue}_test',
+        );
+        host = _MockPlatformBridgeHost();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, host.handle);
+        adapter = switch (platform) {
+          HealthPlatform.healthConnect => HealthConnectAdapter(
+            channel: channel,
+          ),
+          HealthPlatform.healthKit => HealthKitAdapter(channel: channel),
+        };
+      });
+
+      tearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      test('maps all core vitals, glucose, and steps to canonical FHIR Observations with provenance', () async {
+        final keys = [
+          'HeartRate',
+          'BloodPressure',
+          'Weight',
+          'Steps',
+          'BloodGlucose',
+          'OxygenSaturation',
+          'RespiratoryRate',
+        ];
+        host.grantedRead = keys.toSet();
+        for (final key in keys) {
+          await preferences.setDirection(
+            profileId: 'p1',
+            platform: platform,
+            platformKey: key,
+            direction: HealthSyncDirection.import,
+            enabled: true,
+          );
+        }
+
+        const ts = '2026-12-14T08:00:00Z';
+        host.recordsByKey['HeartRate'] = [
+          {
+            'typeId': 'heart_rate',
+            'platformRecordId': 'hr-1',
+            'time': ts,
+            'value': 68,
+            'unit': 'bpm',
+            'sourceApp': 'WatchApp',
+          },
+        ];
+        host.recordsByKey['BloodPressure'] = [
+          {
+            'typeId': 'blood_pressure_systolic',
+            'platformRecordId': 'bp-1',
+            'time': ts,
+            'value': 118,
+            'unit': 'mmHg',
+          },
+          {
+            'typeId': 'blood_pressure_diastolic',
+            'platformRecordId': 'bp-1',
+            'time': ts,
+            'value': 76,
+            'unit': 'mmHg',
+          },
+        ];
+        host.recordsByKey['Weight'] = [
+          {
+            'typeId': 'body_weight',
+            'platformRecordId': 'wt-1',
+            'time': ts,
+            'value': 154.32358,
+            'unit': 'lb',
+          },
+        ];
+        host.recordsByKey['Steps'] = [
+          {
+            'typeId': 'steps',
+            'platformRecordId': 'st-1',
+            'time': ts,
+            'value': 8420,
+            'unit': 'steps',
+          },
+        ];
+        host.recordsByKey['BloodGlucose'] = [
+          {
+            'typeId': 'blood_glucose',
+            'platformRecordId': 'bg-1',
+            'time': ts,
+            'value': 5.5,
+            'unit': 'mmol/L',
+          },
+        ];
+        host.recordsByKey['OxygenSaturation'] = [
+          {
+            'typeId': 'oxygen_saturation',
+            'platformRecordId': 'ox-1',
+            'time': ts,
+            'value': 98,
+            'unit': '%',
+          },
+        ];
+        host.recordsByKey['RespiratoryRate'] = [
+          {
+            'typeId': 'respiratory_rate',
+            'platformRecordId': 'rr-1',
+            'time': ts,
+            'value': 15,
+            'unit': '/min',
+          },
+        ];
+
+        final syncResult = await orchestrator.sync(
+          adapter: adapter,
+          profileId: 'p1',
+        );
+        final report = (syncResult as Success<HealthSyncReport>).value;
+        expect(report.imported, 8);
+        expect(report.issues, isEmpty);
+
+        final obsResult = await repository.listObservationsForProfile('p1');
+        final obs = (obsResult as Success<List<IndexedObservation>>).value;
+        expect(obs, hasLength(8));
+
+        final byCode = {for (final item in obs) item.canonicalCode: item};
+        expect(byCode['8867-4']!.normalizedValue, 68);
+        expect(byCode['8867-4']!.observation.provenance.sourceName, 'WatchApp');
+        expect(
+          byCode['8867-4']!.observation.provenance.sourceType,
+          platform.sourceType,
+        );
+        expect(byCode['8480-6']!.normalizedValue, 118);
+        expect(byCode['8462-4']!.normalizedValue, 76);
+        expect(byCode['29463-7']!.normalizedUnit, 'kg');
+        expect(byCode['29463-7']!.normalizedValue, closeTo(70.0, 0.05));
+        expect(byCode['41950-7']!.normalizedValue, 8420);
+        expect(byCode['2345-7']!.normalizedUnit, 'mg/dL');
+        expect(byCode['2345-7']!.normalizedValue, closeTo(99.1, 0.1));
+        expect(byCode['59408-5']!.normalizedValue, 98);
+        expect(byCode['9279-1']!.normalizedValue, 15);
+      });
+
+      test(
+        'gates ungranted permissions and maps PERMISSION_DENIED to AuthFailure',
+        () async {
+          host.grantedRead = {'Weight'};
+          await preferences.setDirection(
+            profileId: 'p1',
+            platform: platform,
+            platformKey: 'Weight',
+            direction: HealthSyncDirection.import,
+            enabled: true,
+          );
+          await preferences.setDirection(
+            profileId: 'p1',
+            platform: platform,
+            platformKey: 'BloodGlucose',
+            direction: HealthSyncDirection.import,
+            enabled: true,
+          );
+
+          final report = (await orchestrator.sync(
+            adapter: adapter,
+            profileId: 'p1',
+          ) as Success<HealthSyncReport>).value;
+          expect(
+            report.stepFor('BloodGlucose', HealthSyncDirection.import)!.status,
+            HealthSyncStepStatus.permissionRequired,
+          );
+
+          host.throwPermissionDeniedOnRead = true;
+          final denied = await adapter.read(
+            HealthReadRequest(
+              platformKey: 'Weight',
+              since: DateTime.utc(2026, 12, 1),
+            ),
+          );
+          expect(denied, isA<Failure<HealthReadBatch>>());
+          expect(
+            (denied as Failure<HealthReadBatch>).error,
+            isA<AuthFailure>(),
+          );
+        },
+      );
+
+      test('writes exported observations with clientRecordId and suppresses echo on re-read', () async {
+        await repository.saveStandaloneObservation(
+          FhirObservation(
+            id: 'manual-wt-1',
+            patientId: 'p1',
+            code: const FhirCodeableConcept(
+              coding: [
+                FhirCoding(
+                  system: 'http://loinc.org',
+                  code: '29463-7',
+                  display: 'Body Weight',
+                ),
+              ],
+              text: 'Body Weight',
+            ),
+            effectiveDateTime: DateTime.utc(2026, 12, 14, 9),
+            valueQuantity: const FhirQuantity(value: 71.5, unit: 'kg'),
+            category: 'vital-signs',
+            provenance: const SourceProvenance(
+              sourceType: RecordSourceType.manual,
+              sourceName: 'Manual Entry',
+            ),
+          ),
+        );
+
+        host.grantedRead = {'Weight'};
+        host.grantedWrite = {'Weight'};
+        await preferences.setDirection(
+          profileId: 'p1',
+          platform: platform,
+          platformKey: 'Weight',
+          direction: HealthSyncDirection.export,
+          enabled: true,
+        );
+        await preferences.setDirection(
+          profileId: 'p1',
+          platform: platform,
+          platformKey: 'Weight',
+          direction: HealthSyncDirection.import,
+          enabled: true,
+        );
+
+        final firstReport = (await orchestrator.sync(
+          adapter: adapter,
+          profileId: 'p1',
+        ) as Success<HealthSyncReport>).value;
+        final secondReport = (await orchestrator.sync(
+          adapter: adapter,
+          profileId: 'p1',
+        ) as Success<HealthSyncReport>).value;
+
+        expect(firstReport.exported, 1);
+        expect(secondReport.exported, 0);
+        expect(firstReport.imported + secondReport.imported, 0);
+        expect(secondReport.duplicatesSkipped, 1);
+        expect(host.capturedWritePayloads, hasLength(1));
+        expect(
+          host.capturedWritePayloads.single['clientRecordId'],
+          'manual-wt-1',
+        );
+      });
+
+      test('clinical hook parses FHIR observations and degrades cleanly when unsupported', () async {
+        final hook = adapter.clinicalHooks.single;
+        host.clinicalObservations.add(
+          FhirObservation(
+            id: 'clin-hba1c-1',
+            patientId: 'p1',
+            code: const FhirCodeableConcept(
+              coding: [
+                FhirCoding(
+                  system: 'http://loinc.org',
+                  code: '4548-4',
+                  display: 'Hemoglobin A1c',
+                ),
+              ],
+              text: 'Hemoglobin A1c',
+            ),
+            effectiveDateTime: DateTime.utc(2026, 12, 10),
+            valueQuantity: const FhirQuantity(value: 5.4, unit: '%'),
+            category: 'laboratory',
+            provenance: SourceProvenance(
+              sourceType: platform.sourceType,
+              sourceName: '${platform.displayName} Clinical',
+            ),
+          ).toJson(),
+        );
+        await preferences.setDirection(
+          profileId: 'p1',
+          platform: platform,
+          platformKey: hook.id,
+          direction: HealthSyncDirection.import,
+          enabled: true,
+        );
+
+        final report = (await orchestrator.sync(
+          adapter: adapter,
+          profileId: 'p1',
+        ) as Success<HealthSyncReport>).value;
+        expect(report.imported, 1);
+
+        host.throwUnsupportedOnClinical = true;
+        final fallback = await hook.fetch(profileId: 'p1');
+        expect(fallback, isA<Success<HealthClinicalBatch>>());
+        expect(
+          (fallback as Success<HealthClinicalBatch>).value.observations,
+          isEmpty,
+        );
+      });
+
+      test('degrades cleanly on not_installed, update_required, malformed payloads, and missing plugin', () async {
+        host.availability = 'not_installed';
+        expect(
+          (await adapter.checkAvailability()
+                  as Success<HealthPlatformAvailability>)
+              .value,
+          HealthPlatformAvailability.notInstalled,
+        );
+
+        host.availability = 'update_required';
+        expect(
+          (await adapter.checkAvailability()
+                  as Success<HealthPlatformAvailability>)
+              .value,
+          HealthPlatformAvailability.updateRequired,
+        );
+
+        host.throwPlatformErrorOnAvailability = true;
+        final failedAvail = await adapter.checkAvailability();
+        expect(failedAvail, isA<Failure<HealthPlatformAvailability>>());
+        expect(
+          (failedAvail as Failure<HealthPlatformAvailability>).error,
+          isA<PlatformFailure>(),
+        );
+
+        host.returnMalformedRecord = true;
+        final malformed = await adapter.read(
+          HealthReadRequest(
+            platformKey: 'Weight',
+            since: DateTime.utc(2026, 12, 1),
+          ),
+        );
+        expect(malformed, isA<Failure<HealthReadBatch>>());
+        expect(
+          (malformed as Failure<HealthReadBatch>).error,
+          isA<ParsingFailure>(),
+        );
+
+        final missingChannel = MethodChannel(
+          'tech.softwareologists.vitarca/${platform.wireValue}_missing',
+        );
+        final missingAdapter = switch (platform) {
+          HealthPlatform.healthConnect => HealthConnectAdapter(
+            channel: missingChannel,
+          ),
+          HealthPlatform.healthKit => HealthKitAdapter(channel: missingChannel),
+        };
+        expect(
+          (await missingAdapter.checkAvailability()
+                  as Success<HealthPlatformAvailability>)
+              .value,
+          HealthPlatformAvailability.unsupported,
+        );
+      });
+    });
+  }
+
+  test(
+    'UnsupportedHealthPlatformAdapter reports unsupported without throwing',
+    () async {
+      const adapter = UnsupportedHealthPlatformAdapter();
+      expect(
+        (await adapter.checkAvailability()
+                as Success<HealthPlatformAvailability>)
+            .value,
+        HealthPlatformAvailability.unsupported,
+      );
+      expect(
+        (await adapter.grantedPermissions(
+          const HealthPermissionSet(read: {'Weight'}),
+        ) as Success<HealthPermissionSet>).value,
+        HealthPermissionSet.none,
+      );
+    },
+  );
+}

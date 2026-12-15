@@ -8,6 +8,7 @@ import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/backup_restore_screen.dart';
+import 'package:vitarca/features/health_sync/presentation/health_sync_screen.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_review_screen.dart';
 import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
@@ -131,6 +132,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/backup',
         builder: (context, state) => const _BackupRestoreRoute(),
+      ),
+      GoRoute(
+        path: '/settings/health-sync',
+        builder: (context, state) => const _HealthSyncRoute(),
       ),
       GoRoute(
         path: '/qr/send',
@@ -540,6 +545,31 @@ class _SettingsTab extends ConsumerWidget {
         _openExportShareSheetForProfile(context, ref, activeProfile);
       },
       onOpenLocalBackup: () => context.push('/settings/backup'),
+      onOpenHealthSync: () => context.push('/settings/health-sync'),
+    );
+  }
+}
+
+class _HealthSyncRoute extends ConsumerWidget {
+  const _HealthSyncRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    if (activeProfile == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Health Sync')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Select a profile before syncing health data.'),
+          ),
+        ),
+      );
+    }
+    return HealthSyncScreen(
+      profileId: activeProfile.id,
+      onDataSynced: () => _refreshAfterHealthDataImport(ref),
     );
   }
 }

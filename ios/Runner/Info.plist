@@ -28,6 +28,10 @@
 	<true/>
 	<key>NSFaceIDUsageDescription</key>
 	<string>VitArca uses Face ID to unlock your health records.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>VitArca reads selected Apple Health metrics into your encrypted local vault.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>VitArca writes health measurements you choose to share with Apple Health.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
