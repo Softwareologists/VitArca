@@ -4,12 +4,19 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build
+        required: true
+        type: string
+        default: v1.0.0
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -20,10 +27,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
           fetch-depth: 0
       - name: Validate tag and version contracts
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           bash tool/release/test-version.sh
           bash tool/release/validate-version.sh "$RELEASE_TAG"
@@ -32,6 +40,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.3'
@@ -67,7 +77,7 @@ jobs:
           flutter build appbundle --release
       - name: Package release artifacts
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           mkdir -p release
           previous_tag=$(git describe --tags --match 'v*' --abbrev=0 "$RELEASE_TAG^" 2>/dev/null || true)
@@ -96,9 +106,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
       - name: Validate tag
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: bash tool/release/validate-version.sh "$RELEASE_TAG"
       - uses: subosito/flutter-action@v2
         with:
@@ -110,7 +121,7 @@ jobs:
         run: flutter build ios --release --no-codesign
       - name: Package unsigned iOS app
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           test -f build/ios/iphoneos/Runner.app/Runner
           mkdir -p release
@@ -142,7 +153,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" release/* --clobber

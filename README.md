@@ -54,7 +54,9 @@ git tag -a v1.0.0 -m "VitArca 1.0.0"
 git push GitHub v1.0.0
 ```
 
-Only tags beginning with `v` trigger builds, and the tag must match the version before `+` exactly. Use a new version tag for new code; re-running a workflow replaces assets for the same tag without duplicating its release. The release body includes a commit changelist since the previous reachable `v*` tag, followed by GitHub-generated pull request/contributor notes. `CHANGELOG.md` is also attached as an asset. The first release lists all non-merge commits.
+Tag pushes beginning with `v` trigger builds, and the tag must match the version before `+` exactly. Use a new version tag for new code; re-running a workflow replaces assets for the same tag without duplicating its release.
+
+If a workflow-only fix is needed after a tag is published, push the fixed workflow to `main`, then use **Actions → Tagged mobile release → Run workflow**, select `main`, and enter the existing tag (for example, `v1.0.0`). This runs the updated workflow against the original tagged source without moving or replacing the tag. Simply re-running the old failed run uses its original workflow definition and will not apply the fix. The release body includes a commit changelist since the previous reachable `v*` tag, followed by GitHub-generated pull request/contributor notes. `CHANGELOG.md` is also attached as an asset. The first release lists all non-merge commits.
 
 ### Install on a phone
 
