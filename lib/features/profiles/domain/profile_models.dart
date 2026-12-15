@@ -43,53 +43,21 @@ enum ProfileGender {
   }
 }
 
-class ProfileAccentSwatch extends Equatable {
-  const ProfileAccentSwatch({
-    required this.id,
-    required this.label,
-    required this.hex,
-  });
-
-  final String id;
-  final String label;
-  final String hex;
-
-  @override
-  List<Object?> get props => [id, label, hex];
-}
-
-const List<ProfileAccentSwatch> kProfileAccentSwatches = [
-  ProfileAccentSwatch(id: 'royal_blue', label: 'Royal Blue', hex: '#1B4D89'),
-  ProfileAccentSwatch(id: 'plum', label: 'Plum', hex: '#5B3A8C'),
-  ProfileAccentSwatch(id: 'forest', label: 'Forest', hex: '#1E5B40'),
-  ProfileAccentSwatch(id: 'terracotta', label: 'Terracotta', hex: '#A84A32'),
-  ProfileAccentSwatch(id: 'slate', label: 'Slate', hex: '#3B536E'),
-  ProfileAccentSwatch(id: 'ochre', label: 'Ochre', hex: '#8C5A1B'),
-];
-
 class ProfileInput extends Equatable {
   const ProfileInput({
     required this.displayName,
     this.birthDate,
     this.gender,
     this.relationship,
-    this.accentColorHex,
   });
 
   final String displayName;
   final String? birthDate;
   final ProfileGender? gender;
   final ProfileRelationship? relationship;
-  final String? accentColorHex;
 
   @override
-  List<Object?> get props => [
-    displayName,
-    birthDate,
-    gender,
-    relationship,
-    accentColorHex,
-  ];
+  List<Object?> get props => [displayName, birthDate, gender, relationship];
 }
 
 class ProfileSummary extends Equatable {
@@ -121,9 +89,6 @@ class ProfileSummary extends Equatable {
   ProfileGender? get gender => ProfileGender.fromWire(patient.gender);
   ProfileRelationship? get relationship =>
       ProfileRelationship.fromWire(patient.relationship);
-  String get accentColorHex =>
-      patient.accentColorHex ?? kProfileAccentSwatches.first.hex;
-
   String get initials {
     final words = displayName
         .trim()

@@ -153,7 +153,6 @@ class _SwitcherProfileTile extends StatelessWidget {
                 children: [
                   ProfileAvatar(
                     initials: profile.initials,
-                    accentColorHex: profile.accentColorHex,
                     size: 44,
                     borderRadius: 14,
                   ),

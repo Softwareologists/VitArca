@@ -1,39 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 
-Color parseProfileAccentColor(
-  String hex, {
-  Color fallback = const Color(0xFF1B4D89),
-}) {
-  final cleaned = hex.trim().replaceFirst('#', '');
-  if (cleaned.length == 6) {
-    final value = int.tryParse('FF$cleaned', radix: 16);
-    if (value != null) return Color(value);
-  }
-  if (cleaned.length == 8) {
-    final value = int.tryParse(cleaned, radix: 16);
-    if (value != null) return Color(value);
-  }
-  return fallback;
-}
-
 class ProfileAvatar extends StatelessWidget {
   const ProfileAvatar({
     super.key,
     required this.initials,
-    required this.accentColorHex,
     this.size = 48,
     this.borderRadius = 16,
   });
 
   final String initials;
-  final String accentColorHex;
   final double size;
   final double borderRadius;
 
   @override
   Widget build(BuildContext context) {
-    final baseColor = parseProfileAccentColor(accentColorHex);
+    final baseColor = Theme.of(context).colorScheme.primary;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = Color.alphaBlend(
       baseColor.withValues(alpha: isDark ? 0.34 : 0.16),

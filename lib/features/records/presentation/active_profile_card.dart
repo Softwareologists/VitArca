@@ -41,10 +41,7 @@ class ActiveProfileCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ProfileAvatar(
-                    initials: profile.initials,
-                    accentColorHex: profile.accentColorHex,
-                  ),
+                  ProfileAvatar(initials: profile.initials),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

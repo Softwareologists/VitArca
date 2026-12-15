@@ -42,13 +42,10 @@ final class FhirPatient extends FhirResource {
     this.birthDate,
     this.gender,
     this.relationship,
-    this.accentColorHex,
   });
 
   static const String _relationshipExtensionUrl =
       'urn:vitarca:patient-relationship';
-  static const String _accentColorExtensionUrl =
-      'urn:vitarca:patient-accent-color';
 
   @override
   final String id;
@@ -56,7 +53,6 @@ final class FhirPatient extends FhirResource {
   final String? birthDate;
   final String? gender;
   final String? relationship;
-  final String? accentColorHex;
   @override
   final SourceProvenance provenance;
 
@@ -71,8 +67,6 @@ final class FhirPatient extends FhirResource {
     bool clearGender = false,
     String? relationship,
     bool clearRelationship = false,
-    String? accentColorHex,
-    bool clearAccentColorHex = false,
   }) {
     return FhirPatient(
       id: id,
@@ -82,9 +76,6 @@ final class FhirPatient extends FhirResource {
       relationship: clearRelationship
           ? null
           : (relationship ?? this.relationship),
-      accentColorHex: clearAccentColorHex
-          ? null
-          : (accentColorHex ?? this.accentColorHex),
       provenance: provenance,
     );
   }
@@ -94,8 +85,6 @@ final class FhirPatient extends FhirResource {
     final extensions = <Map<String, Object?>>[
       if (relationship != null)
         {'url': _relationshipExtensionUrl, 'valueString': relationship},
-      if (accentColorHex != null)
-        {'url': _accentColorExtensionUrl, 'valueString': accentColorHex},
     ];
     return {
       'resourceType': resourceType,
@@ -125,7 +114,6 @@ final class FhirPatient extends FhirResource {
     }
 
     String? parsedRelationship;
-    String? parsedAccentColorHex;
     final rawExtensions = json['extension'];
     if (rawExtensions is List) {
       for (final ext in rawExtensions) {
@@ -135,8 +123,6 @@ final class FhirPatient extends FhirResource {
         if (value is! String || value.isEmpty) continue;
         if (url == _relationshipExtensionUrl) {
           parsedRelationship = value;
-        } else if (url == _accentColorExtensionUrl) {
-          parsedAccentColorHex = value;
         }
       }
     }
@@ -149,7 +135,6 @@ final class FhirPatient extends FhirResource {
           : null,
       gender: json['gender'] is String ? json['gender'] as String : null,
       relationship: parsedRelationship,
-      accentColorHex: parsedAccentColorHex,
       provenance: provenance,
     );
   }
@@ -161,7 +146,6 @@ final class FhirPatient extends FhirResource {
     birthDate,
     gender,
     relationship,
-    accentColorHex,
     provenance,
   ];
 }

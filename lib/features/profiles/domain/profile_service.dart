@@ -76,17 +76,12 @@ class ProfileService {
     }
     final existing = (existingResult as Success<List<ProfileSummary>>).value;
 
-    final defaultColor =
-        kProfileAccentSwatches[existing.length % kProfileAccentSwatches.length]
-            .hex;
-
     final patient = FhirPatient(
       id: _idGenerator(),
       displayName: clean.displayName,
       birthDate: clean.birthDate,
       gender: clean.gender?.wireValue,
       relationship: clean.relationship?.wireValue,
-      accentColorHex: clean.accentColorHex ?? defaultColor,
       provenance: const SourceProvenance(
         sourceType: RecordSourceType.manual,
         sourceName: 'VitArca Profile',
@@ -135,7 +130,6 @@ class ProfileService {
       clearGender: clean.gender == null,
       relationship: clean.relationship?.wireValue,
       clearRelationship: clean.relationship == null,
-      accentColorHex: clean.accentColorHex ?? existing.accentColorHex,
     );
 
     final saveResult = await _repository.updateProfile(updated);
@@ -215,16 +209,12 @@ class ProfileService {
       normalizedBirthDate = rawDob;
     }
 
-    final trimmedHex = input.accentColorHex?.trim();
     return Success(
       _ValidatedProfileInput(
         displayName: trimmedName,
         birthDate: normalizedBirthDate,
         gender: input.gender,
         relationship: input.relationship,
-        accentColorHex: (trimmedHex != null && trimmedHex.isNotEmpty)
-            ? trimmedHex
-            : null,
       ),
     );
   }
@@ -236,12 +226,10 @@ class _ValidatedProfileInput {
     required this.birthDate,
     required this.gender,
     required this.relationship,
-    required this.accentColorHex,
   });
 
   final String displayName;
   final String? birthDate;
   final ProfileGender? gender;
   final ProfileRelationship? relationship;
-  final String? accentColorHex;
 }

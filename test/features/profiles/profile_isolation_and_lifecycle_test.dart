@@ -67,14 +67,13 @@ void main() {
     }
   });
 
-  test('FhirPatient round-trips relationship and accentColorHex extensions while staying backward-compatible', () {
+  test('FhirPatient round-trips relationship extension while staying backward-compatible', () {
     const withExtensions = FhirPatient(
       id: 'p-ext',
       displayName: 'Priya Sharma',
       birthDate: '1974-08-14',
       gender: 'female',
       relationship: 'self',
-      accentColorHex: '#1B4D89',
       provenance: SourceProvenance(
         sourceType: RecordSourceType.manual,
         sourceName: 'VitArca Profile',
@@ -97,7 +96,6 @@ void main() {
     };
     final legacy = FhirPatient.fromJson(legacyJson);
     expect(legacy.relationship, isNull);
-    expect(legacy.accentColorHex, isNull);
   });
 
   test('ProfileService validates input and rejects blank names or invalid/future birth dates', () async {
@@ -133,7 +131,6 @@ void main() {
         birthDate: '1974-08-14',
         gender: ProfileGender.female,
         relationship: ProfileRelationship.self,
-        accentColorHex: '#1B4D89',
       ),
     );
     final p1Id =
@@ -145,7 +142,6 @@ void main() {
         birthDate: '1950-03-02',
         gender: ProfileGender.male,
         relationship: ProfileRelationship.parent,
-        accentColorHex: '#5B3A8C',
       ),
     );
     final p2Snapshot = (p2Created as Success<ProfilesSnapshot>).value;

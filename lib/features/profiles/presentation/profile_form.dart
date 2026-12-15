@@ -12,7 +12,6 @@ class ProfileForm extends StatefulWidget {
     this.initialBirthDate,
     this.initialGender,
     this.initialRelationship = ProfileRelationship.self,
-    this.initialAccentColorHex,
     this.isSubmitting = false,
     this.errorMessage,
   });
@@ -23,7 +22,6 @@ class ProfileForm extends StatefulWidget {
   final String? initialBirthDate;
   final ProfileGender? initialGender;
   final ProfileRelationship? initialRelationship;
-  final String? initialAccentColorHex;
   final bool isSubmitting;
   final String? errorMessage;
 
@@ -37,7 +35,6 @@ class _ProfileFormState extends State<ProfileForm> {
   DateTime? _birthDate;
   ProfileGender? _gender;
   ProfileRelationship? _relationship;
-  late String _accentColorHex;
 
   @override
   void initState() {
@@ -48,8 +45,6 @@ class _ProfileFormState extends State<ProfileForm> {
         : null;
     _gender = widget.initialGender;
     _relationship = widget.initialRelationship;
-    _accentColorHex =
-        widget.initialAccentColorHex ?? kProfileAccentSwatches.first.hex;
   }
 
   @override
@@ -84,7 +79,6 @@ class _ProfileFormState extends State<ProfileForm> {
         birthDate: birthDateStr,
         gender: _gender,
         relationship: _relationship,
-        accentColorHex: _accentColorHex,
       ),
     );
   }
@@ -241,62 +235,6 @@ class _ProfileFormState extends State<ProfileForm> {
                             () => _relationship = selected ? rel : null,
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Text(
-                        'Profile Color',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Wrap(
-                          alignment: WrapAlignment.end,
-                          spacing: 10,
-                          runSpacing: 8,
-                          children: [
-                            for (final swatch in kProfileAccentSwatches)
-                              Semantics(
-                                label: swatch.label,
-                                selected: _accentColorHex == swatch.hex,
-                                button: true,
-                                child: InkResponse(
-                                  onTap: () => setState(
-                                    () => _accentColorHex = swatch.hex,
-                                  ),
-                                  radius: 22,
-                                  child: Container(
-                                    width: 30,
-                                    height: 30,
-                                    decoration: BoxDecoration(
-                                      color: parseProfileAccentColor(
-                                        swatch.hex,
-                                      ),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: _accentColorHex == swatch.hex
-                                            ? colors.onSurface
-                                            : Colors.transparent,
-                                        width: 2.5,
-                                      ),
-                                    ),
-                                    child: _accentColorHex == swatch.hex
-                                        ? const Icon(
-                                            Icons.check_rounded,
-                                            size: 16,
-                                            color: Colors.white,
-                                          )
-                                        : null,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
                     ],
                   ),
                 ],

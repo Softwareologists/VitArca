@@ -94,7 +94,6 @@ class _ProfileEditorSheetState extends ConsumerState<_ProfileEditorSheet> {
             initialBirthDate: existing?.birthDate,
             initialGender: existing?.gender,
             initialRelationship: existing?.relationship,
-            initialAccentColorHex: existing?.accentColorHex,
             isSubmitting: _submitting,
             errorMessage: _errorMessage,
             onSubmit: _submit,
