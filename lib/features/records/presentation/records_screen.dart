@@ -1,24 +1,190 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
 import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
+import 'package:open_health/core/fhir/fhir_provenance.dart';
+import 'package:open_health/core/fhir/fhir_record_repository.dart';
+import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:open_health/core/widgets/clinical_status_badge.dart';
 import 'package:open_health/core/widgets/profile_avatar.dart';
 import 'package:open_health/features/profiles/domain/profile_models.dart';
+import 'package:open_health/features/records/domain/records_models.dart';
 
-class RecordsScreen extends StatelessWidget {
+class RecordsScreen extends StatefulWidget {
   const RecordsScreen({
     super.key,
     required this.activeProfile,
-    required this.reportsAsync,
+    required this.allEntriesAsync,
+    required this.filteredGroupsAsync,
+    required this.filter,
+    required this.onQueryChanged,
+    required this.onToggleFlaggedOnly,
+    required this.onSourceTypeChanged,
+    required this.onDateRangeChanged,
+    required this.onCustomDateRangeChanged,
+    required this.onClearFilters,
+    required this.onOpenReport,
     required this.onImportPdf,
     required this.onRefresh,
   });
 
   final ProfileSummary? activeProfile;
-  final AsyncValue<List<FhirDiagnosticReport>> reportsAsync;
+  final AsyncValue<List<RecordTimelineEntry>> allEntriesAsync;
+  final AsyncValue<List<RecordMonthGroup>> filteredGroupsAsync;
+  final RecordsSearchFilter filter;
+  final ValueChanged<String> onQueryChanged;
+  final VoidCallback onToggleFlaggedOnly;
+  final ValueChanged<RecordSourceType?> onSourceTypeChanged;
+  final ValueChanged<RecordsDateRange> onDateRangeChanged;
+  final void Function(DateTime start, DateTime end) onCustomDateRangeChanged;
+  final VoidCallback onClearFilters;
+  final ValueChanged<String> onOpenReport;
   final VoidCallback onImportPdf;
   final VoidCallback onRefresh;
+
+  @override
+  State<RecordsScreen> createState() => _RecordsScreenState();
+}
+
+class _RecordsScreenState extends State<RecordsScreen> {
+  late final TextEditingController _searchController;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController(text: widget.filter.query);
+  }
+
+  @override
+  void didUpdateWidget(covariant RecordsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.filter.query != _searchController.text) {
+      _searchController.value = TextEditingValue(
+        text: widget.filter.query,
+        selection: TextSelection.collapsed(offset: widget.filter.query.length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openDateRangeSheet() async {
+    final picked = await showModalBottomSheet<_DateRangeChoice>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Filter by date',
+                  style: Theme.of(sheetContext).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                for (final range in [
+                  RecordsDateRange.any,
+                  RecordsDateRange.last30Days,
+                  RecordsDateRange.last6Months,
+                  RecordsDateRange.lastYear,
+                ])
+                  ListTile(
+                    title: Text(range.label),
+                    trailing: widget.filter.dateRange == range
+                        ? Icon(
+                            Icons.check_rounded,
+                            color: Theme.of(sheetContext).colorScheme.primary,
+                          )
+                        : null,
+                    onTap: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_DateRangeChoice.preset(range)),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.date_range_outlined),
+                  title: const Text('Custom date range...'),
+                  trailing: widget.filter.dateRange == RecordsDateRange.custom
+                      ? Icon(
+                          Icons.check_rounded,
+                          color: Theme.of(sheetContext).colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () =>
+                      Navigator.of(sheetContext)
+                          .pop(const _DateRangeChoice.custom()),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (!mounted || picked == null) return;
+    if (picked.isCustom) {
+      final now = DateTime.now();
+      final initialRange =
+          widget.filter.customStartDate != null &&
+              widget.filter.customEndDate != null
+          ? DateTimeRange(
+              start: widget.filter.customStartDate!,
+              end: widget.filter.customEndDate!,
+            )
+          : DateTimeRange(
+              start: now.subtract(const Duration(days: 90)),
+              end: now,
+            );
+      final chosen = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(1990),
+        lastDate: DateTime(now.year + 2),
+        initialDateRange: initialRange,
+      );
+      if (mounted && chosen != null) {
+        widget.onCustomDateRangeChanged(chosen.start, chosen.end);
+      }
+      return;
+    }
+
+    if (picked.preset != null) {
+      widget.onDateRangeChanged(picked.preset!);
+    }
+  }
+
+  List<RecordSourceType> _availableSourceTypes(
+    List<RecordTimelineEntry> allEntries,
+  ) {
+    final defaults = <RecordSourceType>[
+      RecordSourceType.labPdf,
+      RecordSourceType.vendorDevice,
+      RecordSourceType.healthConnect,
+      RecordSourceType.manual,
+    ];
+    final present = {
+      ...defaults,
+      for (final entry in allEntries) entry.report.provenance.sourceType,
+    };
+    return RecordSourceType.values.where(present.contains).toList();
+  }
+
+  String _dateChipLabel() {
+    if (widget.filter.dateRange == RecordsDateRange.custom &&
+        widget.filter.customStartDate != null &&
+        widget.filter.customEndDate != null) {
+      return '${formatShortDate(widget.filter.customStartDate!)} – '
+          '${formatShortDate(widget.filter.customEndDate!)}';
+    }
+    return widget.filter.dateRange.label;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -26,155 +192,527 @@ class RecordsScreen extends StatelessWidget {
     final colors = theme.colorScheme;
     final layout = context.layoutTokens;
 
+    final allEntries =
+        widget.allEntriesAsync.valueOrNull ?? const <RecordTimelineEntry>[];
+    final showControls =
+        widget.activeProfile != null &&
+        (allEntries.isNotEmpty || widget.filter.hasActiveFilters);
+    final sourceOptions = _availableSourceTypes(allEntries);
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Records'),
-            if (activeProfile != null)
+            if (widget.activeProfile != null)
               Text(
-                activeProfile!.displayName,
+                widget.activeProfile!.displayName,
                 style: theme.textTheme.bodySmall,
               ),
           ],
         ),
+        actions: [
+          if (widget.filter.hasActiveFilters)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: ActionChip(
+                key: const ValueKey('records_clear_filters_chip'),
+                onPressed: widget.onClearFilters,
+                label: Text(
+                  '${widget.filter.activeFilterCount} active · Clear',
+                ),
+              ),
+            ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'records_import_pdf_fab',
-        onPressed: onImportPdf,
+        onPressed: widget.onImportPdf,
         icon: const Icon(Icons.add_rounded),
         label: const Text('Import PDF'),
       ),
-      body: reportsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) {
-          final message = error is AppFailure
-              ? error.message
-              : 'Unable to load medical records: $error';
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(message, textAlign: TextAlign.center),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: onRefresh,
-                    child: const Text('Retry'),
-                  ),
-                ],
+      body: Column(
+        children: [
+          if (showControls) ...[
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                layout.pageHorizontalPadding,
+                4,
+                layout.pageHorizontalPadding,
+                8,
+              ),
+              child: TextField(
+                key: const ValueKey('records_search_field'),
+                controller: _searchController,
+                onChanged: widget.onQueryChanged,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: 'Search tests, aliases (FBS, A1c), labs...',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: widget.filter.query.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Clear search',
+                          onPressed: () => widget.onQueryChanged(''),
+                          icon: const Icon(Icons.close_rounded),
+                        )
+                      : null,
+                ),
               ),
             ),
-          );
-        },
-        data: (reports) {
-          if (reports.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+            SizedBox(
+              height: 44,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(
+                  horizontal: layout.pageHorizontalPadding,
+                ),
+                child: Row(
                   children: [
-                    Icon(
-                      Icons.description_outlined,
-                      size: 48,
-                      color: colors.onSurfaceVariant,
+                    FilterChip(
+                      key: const ValueKey('records_filter_flagged'),
+                      label: const Text('Flagged only'),
+                      selected: widget.filter.flaggedOnly,
+                      onSelected: (_) => widget.onToggleFlaggedOnly(),
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      activeProfile == null
-                          ? 'No records yet'
-                          : 'No records yet for ${activeProfile!.displayName}',
-                      style: theme.textTheme.titleMedium,
-                      textAlign: TextAlign.center,
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      key: const ValueKey('records_source_all'),
+                      label: const Text('All sources'),
+                      selected: widget.filter.sourceType == null,
+                      onSelected: (_) => widget.onSourceTypeChanged(null),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Import a lab report PDF to organize test results and track changes over time.',
-                      style: theme.textTheme.bodySmall,
-                      textAlign: TextAlign.center,
+                    for (final sourceType in sourceOptions) ...[
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        key: ValueKey('records_source_${sourceType.wireValue}'),
+                        label: Text(recordSourceTypeLabel(sourceType)),
+                        selected: widget.filter.sourceType == sourceType,
+                        onSelected: (_) => widget.onSourceTypeChanged(
+                          widget.filter.sourceType == sourceType
+                              ? null
+                              : sourceType,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 8),
+                    ActionChip(
+                      key: const ValueKey('records_filter_date'),
+                      avatar: const Icon(
+                        Icons.calendar_today_outlined,
+                        size: 16,
+                      ),
+                      label: Text(_dateChipLabel()),
+                      onPressed: () => unawaited(_openDateRangeSheet()),
                     ),
                   ],
                 ),
               ),
-            );
-          }
-
-          return ListView.separated(
-            padding: EdgeInsets.fromLTRB(
-              layout.pageHorizontalPadding,
-              8,
-              layout.pageHorizontalPadding,
-              96,
             ),
-            itemCount: reports.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final report = reports[index];
-              final obsLabel = report.observationIds.length == 1
-                  ? '1 metric'
-                  : '${report.observationIds.length} metrics';
-
-              return Card(
-                child: Padding(
-                  padding: EdgeInsets.all(layout.cardPadding),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: context.clinicalColors.tonalCard,
-                          borderRadius: BorderRadius.circular(14),
+            const SizedBox(height: 6),
+          ],
+          Expanded(
+            child: widget.filteredGroupsAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) {
+                final message = error is AppFailure
+                    ? error.message
+                    : 'Unable to load medical records: $error';
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(message, textAlign: TextAlign.center),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: widget.onRefresh,
+                          child: const Text('Retry'),
                         ),
-                        child: Icon(
-                          report.attachmentSha256 != null
-                              ? Icons.picture_as_pdf_outlined
-                              : Icons.assignment_outlined,
-                          color: colors.primary,
-                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+              data: (groups) {
+                if (allEntries.isEmpty && !widget.filter.hasActiveFilters) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.description_outlined,
+                            size: 48,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            widget.activeProfile == null
+                                ? 'No records yet'
+                                : 'No records yet for ${widget.activeProfile!.displayName}',
+                            style: theme.textTheme.titleMedium,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Import a lab report PDF to organize test results and track changes over time.',
+                            style: theme.textTheme.bodySmall,
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              report.title,
-                              style: theme.textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              '${report.provenance.sourceName} · ${formatShortDate(report.effectiveDateTime)}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                    ),
+                  );
+                }
+
+                if (groups.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.search_off_rounded,
+                            size: 46,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'No matching records',
+                            style: theme.textTheme.titleMedium,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Try another metric name, alias (like FBS or A1c), vendor, or clear your filters.',
+                            style: theme.textTheme.bodySmall,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: widget.onClearFilters,
+                            child: const Text('Clear filters'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                return ListView.builder(
+                  padding: EdgeInsets.fromLTRB(
+                    layout.pageHorizontalPadding,
+                    4,
+                    layout.pageHorizontalPadding,
+                    96,
+                  ),
+                  itemCount: groups.length,
+                  itemBuilder: (context, groupIndex) {
+                    final group = groups[groupIndex];
+                    return Padding(
+                      padding: EdgeInsets.only(top: groupIndex == 0 ? 4 : 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4, bottom: 8),
+                            child: Text(
+                              group.label.toUpperCase(),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                letterSpacing: 0.7,
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              obsLabel,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colors.primary,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                          ),
+                          for (var i = 0; i < group.entries.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 12),
+                            _TimelineReportCard(
+                              entry: group.entries[i],
+                              hasSearchQuery: widget.filter.query
+                                  .trim()
+                                  .isNotEmpty,
+                              onTap: () => widget.onOpenReport(
+                                group.entries[i].report.id,
                               ),
                             ),
                           ],
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DateRangeChoice {
+  const _DateRangeChoice.preset(this.preset) : isCustom = false;
+  const _DateRangeChoice.custom() : preset = null, isCustom = true;
+
+  final RecordsDateRange? preset;
+  final bool isCustom;
+}
+
+class _TimelineReportCard extends StatelessWidget {
+  const _TimelineReportCard({
+    required this.entry,
+    required this.hasSearchQuery,
+    required this.onTap,
+  });
+
+  final RecordTimelineEntry entry;
+  final bool hasSearchQuery;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final clinical = context.clinicalColors;
+    final layout = context.layoutTokens;
+
+    final report = entry.report;
+    final obsCount = entry.observations.isNotEmpty
+        ? entry.observations.length
+        : report.observationIds.length;
+    final obsLabel = obsCount == 1 ? '1 metric' : '$obsCount metrics';
+    final previewObs = hasSearchQuery && entry.matchedObservations.isNotEmpty
+        ? entry.matchedObservations.first
+        : null;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('report_card_${report.id}'),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.all(layout.cardPadding),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: clinical.tonalCard,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  _sourceIcon(
+                    report.provenance.sourceType,
+                    hasRetainedPdf: entry.hasRetainedPdf,
+                  ),
+                  color: colors.primary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            report.title,
+                            style: theme.textTheme.titleMedium,
+                          ),
                         ),
+                        if (entry.hasRetainedPdf) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.primaryContainer,
+                              borderRadius: BorderRadius.circular(
+                                layout.chipRadius,
+                              ),
+                            ),
+                            child: Text(
+                              'PDF',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colors.onPrimaryContainer,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${report.provenance.sourceName} · ${formatShortDate(report.effectiveDateTime)}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: clinical.tonalCard,
+                            borderRadius: BorderRadius.circular(
+                              layout.chipRadius,
+                            ),
+                          ),
+                          child: Text(
+                            recordSourceTypeLabel(report.provenance.sourceType),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          obsLabel,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colors.primary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (entry.normalCount > 0 || entry.abnormalCount > 0) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          if (entry.normalCount > 0)
+                            ClinicalStatusBadge.normal(
+                              colors: clinical,
+                              label: '${entry.normalCount} Normal',
+                            ),
+                          if (entry.abnormalCount > 0)
+                            ClinicalStatusBadge.alert(
+                              colors: clinical,
+                              label: '${entry.abnormalCount} Out of Range',
+                            ),
+                        ],
                       ),
                     ],
-                  ),
+                    if (previewObs != null) ...[
+                      const SizedBox(height: 10),
+                      _MatchedMetricPreviewStrip(
+                        previewObs: previewObs,
+                        clinical: clinical,
+                      ),
+                    ],
+                  ],
                 ),
-              );
-            },
-          );
-        },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static IconData _sourceIcon(
+    RecordSourceType sourceType, {
+    required bool hasRetainedPdf,
+  }) {
+    return switch (sourceType) {
+      RecordSourceType.labPdf =>
+        hasRetainedPdf
+            ? Icons.picture_as_pdf_outlined
+            : Icons.assignment_outlined,
+      RecordSourceType.vendorDevice => Icons.monitor_heart_outlined,
+      RecordSourceType.healthConnect ||
+      RecordSourceType.healthKit => Icons.favorite_outline_rounded,
+      RecordSourceType.fhirImport => Icons.folder_shared_outlined,
+      RecordSourceType.manual => Icons.edit_note_outlined,
+    };
+  }
+}
+
+class _MatchedMetricPreviewStrip extends StatelessWidget {
+  const _MatchedMetricPreviewStrip({
+    required this.previewObs,
+    required this.clinical,
+  });
+
+  final IndexedObservation previewObs;
+  final AppClinicalColors clinical;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final rawLabel = previewObs.observation.code.text?.trim();
+    final showAlias =
+        rawLabel != null &&
+        rawLabel.isNotEmpty &&
+        rawLabel.toLowerCase() != previewObs.canonicalDisplayName.toLowerCase();
+    final valueText = formatIndexedObservationValue(previewObs);
+    final abnormal = isAbnormalInterpretation(previewObs.interpretation);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: clinical.tonalCard,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'Matched: ',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.primary,
+                    ),
+                  ),
+                  TextSpan(
+                    text: showAlias
+                        ? '${previewObs.canonicalDisplayName} ("$rawLabel")'
+                        : previewObs.canonicalDisplayName,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            valueText,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: abnormal
+                  ? clinical.alertFg
+                  : (previewObs.interpretation ==
+                            ObservationInterpretation.normal
+                        ? clinical.normalFg
+                        : colors.onSurface),
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ),
     );
   }

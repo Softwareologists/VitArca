@@ -15,6 +15,7 @@ import 'package:open_health/features/parsing/data/parsing_providers.dart';
 import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
 import 'package:open_health/features/profiles/data/profile_providers.dart';
 import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:open_health/features/records/presentation/records_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -48,6 +49,10 @@ Future<List<Override>> createAppOverrides() async {
     pdfFilePickerPortProvider.overrideWith(
       (ref) => ref.watch(pdfFilePickerProvider),
     ),
+    attachmentStorePortProvider.overrideWith(
+      (ref) => ref.watch(attachmentBlobStoreProvider),
+    ),
+    pdfEnginePortProvider.overrideWith((ref) => ref.watch(pdfEngineProvider)),
     reportImportWorkflowServicePortProvider.overrideWith(
       (ref) => ReportImportWorkflowService(
         pdfIngestionService: ref.watch(pdfIngestionServiceProvider),

@@ -39,5 +39,7 @@ abstract class AttachmentStore {
 
   Future<Result<Uint8List>> get(String contentSha256);
 
+  Future<Result<StoredAttachmentMeta?>> getMetadata(String contentSha256);
+
   Future<Result<bool>> deleteIfUnreferenced(String contentSha256);
 }

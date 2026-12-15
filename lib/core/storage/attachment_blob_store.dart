@@ -97,6 +97,43 @@ class AttachmentBlobStore implements AttachmentStore {
   }
 
   @override
+  Future<Result<StoredAttachmentMeta?>> getMetadata(
+    String contentSha256,
+  ) async {
+    try {
+      final row =
+          await (_db.selectOnly(_db.attachments)
+                ..addColumns([
+                  _db.attachments.sha256,
+                  _db.attachments.mimeType,
+                  _db.attachments.originalSizeBytes,
+                  _db.attachments.compressedSizeBytes,
+                  _db.attachments.compressionAlgo,
+                ])
+                ..where(_db.attachments.sha256.equals(contentSha256)))
+              .getSingleOrNull();
+      if (row == null) return const Success(null);
+      return Success(
+        StoredAttachmentMeta(
+          sha256: row.read(_db.attachments.sha256)!,
+          mimeType: row.read(_db.attachments.mimeType)!,
+          originalSizeBytes: row.read(_db.attachments.originalSizeBytes)!,
+          compressedSizeBytes: row.read(_db.attachments.compressedSizeBytes)!,
+          compressionAlgo: row.read(_db.attachments.compressionAlgo)!,
+          deduplicated: false,
+        ),
+      );
+    } catch (error) {
+      return Failure(
+        StorageFailure(
+          'Failed to read attachment metadata: $error',
+          cause: error,
+        ),
+      );
+    }
+  }
+
+  @override
   Future<Result<bool>> deleteIfUnreferenced(String contentSha256) async {
     try {
       final referencingReports =

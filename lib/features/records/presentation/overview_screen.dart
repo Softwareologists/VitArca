@@ -15,6 +15,7 @@ class OverviewScreen extends StatelessWidget {
     required this.onSwitchProfile,
     required this.onExport,
     required this.onSeeAllRecords,
+    this.onOpenLatestReport,
     required this.onSeeTrends,
     required this.onImportPdf,
   });
@@ -24,6 +25,7 @@ class OverviewScreen extends StatelessWidget {
   final VoidCallback onSwitchProfile;
   final VoidCallback onExport;
   final VoidCallback onSeeAllRecords;
+  final VoidCallback? onOpenLatestReport;
   final VoidCallback onSeeTrends;
   final VoidCallback onImportPdf;
 
@@ -75,7 +77,11 @@ class OverviewScreen extends StatelessWidget {
               children: [
                 ActiveProfileCard(profile: profile, onTap: onSwitchProfile),
                 SizedBox(height: layout.sectionSpacing),
-                LatestReportCard(profile: profile, onSeeAll: onSeeAllRecords),
+                LatestReportCard(
+                  profile: profile,
+                  onSeeAll: onSeeAllRecords,
+                  onOpenReport: onOpenLatestReport,
+                ),
                 SizedBox(height: layout.sectionSpacing),
                 MetricsToWatchCard(metrics: metrics, onSeeTrends: onSeeTrends),
               ],

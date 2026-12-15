@@ -110,6 +110,39 @@ class MetricNormalizer {
   final Map<String, MetricDefinition> _byLoinc = {};
   final Map<String, MetricDefinition> _byAlias = {};
 
+  MetricDefinition? definitionForCode(String canonicalCode) {
+    return _byLoinc[canonicalCode.toLowerCase()];
+  }
+
+  List<String> aliasesForCode(String canonicalCode) {
+    final def = definitionForCode(canonicalCode);
+    if (def == null) return const [];
+    return [def.canonicalName, ...def.aliases];
+  }
+
+  Set<String> matchingCanonicalCodes(String query) {
+    final trimmedLower = query.trim().toLowerCase();
+    final normalized = _normalizeLabel(query);
+    if (normalized.isEmpty && trimmedLower.isEmpty) return const {};
+
+    final matches = <String>{};
+    for (final def in _definitions) {
+      if (trimmedLower.isNotEmpty &&
+          def.loincCode.toLowerCase().contains(trimmedLower)) {
+        matches.add(def.loincCode.toLowerCase());
+        continue;
+      }
+      if (normalized.isEmpty) continue;
+      if (_normalizeLabel(def.canonicalName).contains(normalized) ||
+          def.aliases.any(
+            (alias) => _normalizeLabel(alias).contains(normalized),
+          )) {
+        matches.add(def.loincCode.toLowerCase());
+      }
+    }
+    return matches;
+  }
+
   MetricDefinition? resolveMetric(String rawLabel) {
     final normalized = _normalizeLabel(rawLabel);
     if (normalized.isEmpty) return null;

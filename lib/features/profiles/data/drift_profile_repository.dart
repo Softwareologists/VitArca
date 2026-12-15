@@ -227,6 +227,7 @@ class DriftProfileRepository implements ProfileRepository {
             .getSingle();
     final observationCount = obsCountRow.read(obsCountExp) ?? 0;
 
+    String? latestReportId;
     DateTime? latestDate;
     String? latestTitle;
     String? latestSource;
@@ -235,6 +236,7 @@ class DriftProfileRepository implements ProfileRepository {
 
     if (reportRows.isNotEmpty) {
       final latest = reportRows.first;
+      latestReportId = latest.id;
       latestDate = DateTime.fromMillisecondsSinceEpoch(
         latest.reportDate,
         isUtc: true,
@@ -264,6 +266,7 @@ class DriftProfileRepository implements ProfileRepository {
         patient: patient,
         reportCount: reportRows.length,
         observationCount: observationCount,
+        latestReportId: latestReportId,
         latestReportDate: latestDate,
         latestReportTitle: latestTitle,
         latestReportSource: latestSource,

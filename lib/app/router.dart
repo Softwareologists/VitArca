@@ -15,8 +15,11 @@ import 'package:open_health/features/profiles/presentation/manage_profiles_scree
 import 'package:open_health/features/profiles/presentation/onboarding_profile_screen.dart';
 import 'package:open_health/features/profiles/presentation/profile_switcher_sheet.dart';
 import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:open_health/features/records/domain/records_models.dart';
 import 'package:open_health/features/records/presentation/overview_screen.dart';
+import 'package:open_health/features/records/presentation/records_controller.dart';
 import 'package:open_health/features/records/presentation/records_screen.dart';
+import 'package:open_health/features/records/presentation/report_detail_screen.dart';
 import 'package:open_health/features/settings/presentation/settings_screen.dart';
 import 'package:open_health/features/trends/presentation/trends_screen.dart';
 
@@ -112,6 +115,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const LearnedTemplatesScreen(),
       ),
       GoRoute(
+        path: '/records/:reportId',
+        builder: (context, state) =>
+            _ReportDetailRoute(reportId: state.pathParameters['reportId']!),
+      ),
+      GoRoute(
         path: '/import',
         builder: (context, state) => _ImportPdfRoute(
           initialProfile: state.extra is ProfileSummary
@@ -146,6 +154,7 @@ Future<void> _launchPdfImport(BuildContext context, WidgetRef ref) async {
 
   await ref.read(profilesControllerProvider.notifier).refresh();
   ref.invalidate(activeProfileReportsProvider);
+  ref.invalidate(recordsTimelineEntriesProvider);
   ref.invalidate(activeProfileMetricOverviewsProvider);
   ref.invalidate(learnedTemplatesControllerProvider);
 
@@ -240,6 +249,9 @@ class _OverviewTab extends ConsumerWidget {
         showExportShareSheet(context, profile: activeProfile);
       },
       onSeeAllRecords: () => context.go('/records'),
+      onOpenLatestReport: activeProfile?.latestReportId != null
+          ? () => context.push('/records/${activeProfile!.latestReportId}')
+          : null,
       onSeeTrends: () => context.go('/trends'),
       onImportPdf: () => unawaited(_launchPdfImport(context, ref)),
     );
@@ -252,13 +264,76 @@ class _RecordsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeProfile = ref.watch(activeProfileProvider);
-    final reportsAsync = ref.watch(activeProfileReportsProvider);
+    if (activeProfile == null) {
+      return RecordsScreen(
+        activeProfile: null,
+        allEntriesAsync: const AsyncValue.data(<RecordTimelineEntry>[]),
+        filteredGroupsAsync: const AsyncValue.data(<RecordMonthGroup>[]),
+        filter: const RecordsSearchFilter(),
+        onQueryChanged: (_) {},
+        onToggleFlaggedOnly: () {},
+        onSourceTypeChanged: (_) {},
+        onDateRangeChanged: (_) {},
+        onCustomDateRangeChanged: (_, _) {},
+        onClearFilters: () {},
+        onOpenReport: (_) {},
+        onImportPdf: () => unawaited(_launchPdfImport(context, ref)),
+        onRefresh: () {},
+      );
+    }
+
+    final profileId = activeProfile.id;
+    final allEntriesAsync = ref.watch(
+      recordsTimelineEntriesProvider(profileId),
+    );
+    final filteredGroupsAsync = ref.watch(
+      filteredRecordGroupsProvider(profileId),
+    );
+    final filter = ref.watch(recordsFilterProvider(profileId));
+    final filterNotifier = ref.read(recordsFilterProvider(profileId).notifier);
 
     return RecordsScreen(
       activeProfile: activeProfile,
-      reportsAsync: reportsAsync,
+      allEntriesAsync: allEntriesAsync,
+      filteredGroupsAsync: filteredGroupsAsync,
+      filter: filter,
+      onQueryChanged: filterNotifier.setQuery,
+      onToggleFlaggedOnly: filterNotifier.toggleFlaggedOnly,
+      onSourceTypeChanged: filterNotifier.setSourceType,
+      onDateRangeChanged: filterNotifier.setDateRange,
+      onCustomDateRangeChanged: filterNotifier.setCustomDateRange,
+      onClearFilters: filterNotifier.clearAll,
+      onOpenReport: (reportId) => context.push('/records/$reportId'),
       onImportPdf: () => unawaited(_launchPdfImport(context, ref)),
-      onRefresh: () => ref.invalidate(activeProfileReportsProvider),
+      onRefresh: () =>
+          ref.invalidate(recordsTimelineEntriesProvider(profileId)),
+    );
+  }
+}
+
+class _ReportDetailRoute extends ConsumerWidget {
+  const _ReportDetailRoute({required this.reportId});
+
+  final String reportId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    if (activeProfile == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Report Detail')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Select a profile to view report details.'),
+          ),
+        ),
+      );
+    }
+    return ReportDetailScreen(
+      profileId: activeProfile.id,
+      reportId: reportId,
+      profileDisplayName: activeProfile.displayName,
     );
   }
 }

@@ -97,6 +97,7 @@ class ProfileSummary extends Equatable {
     required this.patient,
     required this.reportCount,
     required this.observationCount,
+    this.latestReportId,
     this.latestReportDate,
     this.latestReportTitle,
     this.latestReportSource,
@@ -107,6 +108,7 @@ class ProfileSummary extends Equatable {
   final FhirPatient patient;
   final int reportCount;
   final int observationCount;
+  final String? latestReportId;
   final DateTime? latestReportDate;
   final String? latestReportTitle;
   final String? latestReportSource;
@@ -154,6 +156,7 @@ class ProfileSummary extends Equatable {
     patient,
     reportCount,
     observationCount,
+    latestReportId,
     latestReportDate,
     latestReportTitle,
     latestReportSource,
