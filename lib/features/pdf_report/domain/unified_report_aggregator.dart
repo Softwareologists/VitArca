@@ -165,7 +165,10 @@ class UnifiedReportAggregator {
       }
       sections.add(section);
 
-      for (final point in section.points) {
+      final pointsForProvenance = filter.mode == PdfReportMode.latestSnapshot
+          ? [section.latestPoint]
+          : section.points;
+      for (final point in pointsForProvenance) {
         final key = (point.sourceType, point.sourceName);
         final prev = sourceAccum[key];
         final dt = point.date.toUtc();
@@ -218,10 +221,12 @@ class UnifiedReportAggregator {
         });
 
     final flaggedCount = sections.where((s) => s.latestPoint.isAbnormal).length;
-    final totalReadings = sections.fold<int>(
-      0,
-      (sum, s) => sum + s.points.length,
-    );
+    final totalReadings = filter.mode == PdfReportMode.latestSnapshot
+        ? sections.length
+        : sections.fold<int>(0, (sum, s) => sum + s.points.length);
+    final totalFlaggedReadings = filter.mode == PdfReportMode.latestSnapshot
+        ? flaggedCount
+        : sections.fold<int>(0, (sum, s) => sum + s.stats.abnormalCount);
 
     return Success(
       UnifiedReportData(
@@ -242,6 +247,7 @@ class UnifiedReportAggregator {
         totalMetricCount: sections.length,
         flaggedMetricCount: flaggedCount,
         totalReadingCount: totalReadings,
+        totalFlaggedReadingCount: totalFlaggedReadings,
       ),
     );
   }

@@ -273,6 +273,7 @@ class UnifiedReportData extends Equatable {
     required this.totalMetricCount,
     required this.flaggedMetricCount,
     required this.totalReadingCount,
+    this.totalFlaggedReadingCount = 0,
     this.profileBirthDate,
     this.profileGender,
     this.rangeStart,
@@ -294,6 +295,7 @@ class UnifiedReportData extends Equatable {
   final int totalMetricCount;
   final int flaggedMetricCount;
   final int totalReadingCount;
+  final int totalFlaggedReadingCount;
 
   bool get isEmpty => panels.isEmpty;
 
@@ -314,6 +316,7 @@ class UnifiedReportData extends Equatable {
     totalMetricCount,
     flaggedMetricCount,
     totalReadingCount,
+    totalFlaggedReadingCount,
   ];
 }
 
