@@ -13,6 +13,7 @@ import 'package:vitarca/core/storage/storage_providers.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/data/backup_providers.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
+import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
 import 'package:vitarca/features/health_sync/data/health_sync_providers.dart';
 import 'package:vitarca/features/health_sync/presentation/health_sync_controller.dart';
 import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
@@ -91,6 +92,9 @@ Future<List<Override>> createAppOverrides() async {
     ),
     encryptedBackupServicePortProvider.overrideWith(
       (ref) => ref.watch(encryptedBackupServiceProvider),
+    ),
+    cloudBackupServicePortProvider.overrideWith(
+      (ref) => ref.watch(cloudBackupServiceProvider),
     ),
     healthSyncServicePortProvider.overrideWith(
       (ref) => ref.watch(healthSyncServiceProvider),

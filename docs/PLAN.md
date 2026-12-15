@@ -21,7 +21,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - [x] **T14**: FHIR R4 Export/Import & Encrypted Local Backup/Restore *(depends on T3, T13)*
 - [x] **T14.5**: Animated Dynamic QR Transfer (Compressed Multi-Frame Send & Receive) *(depends on T14)*
 - [x] **Branding**: VitArca Rebrand, Vaulted Pulse SVG Logo & Theme-Aware Illustrations
-- [ ] **T15**: Zero-Knowledge Cloud Auto-Backup (Google Drive & iCloud Drive) *(depends on T14)*
+- [x] **T15**: Zero-Knowledge Cloud Auto-Backup (Google Drive & iCloud Drive) *(depends on T14)*
 - [x] **T16**: Extensible Health Sync Core, Data Type Registry & Dedup Engine *(depends on T3)*
 - [x] **T17**: Android Health Connect & Apple HealthKit Adapters + Sync UI *(depends on T9, T16)*
 - [ ] **T18**: Unified Multi-Source PDF Report Generator (Snapshot & Trend Summary) *(depends on T12, T17)*

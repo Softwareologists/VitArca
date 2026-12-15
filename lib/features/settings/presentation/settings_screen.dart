@@ -23,6 +23,7 @@ class SettingsScreen extends StatelessWidget {
     this.healthSyncBadge,
     this.appLockEnabled = false,
     this.onOpenAppLock,
+    this.cloudBackupBadge = 'Not set up',
   });
 
   final int profileCount;
@@ -40,6 +41,7 @@ class SettingsScreen extends StatelessWidget {
   final String? healthSyncBadge;
   final bool appLockEnabled;
   final VoidCallback? onOpenAppLock;
+  final String cloudBackupBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -82,12 +84,17 @@ class SettingsScreen extends StatelessWidget {
           const _SectionHeader(title: 'Cloud Backup'),
           Card(
             child: _SettingsRow(
+              key: const ValueKey('settings_cloud_backup_row'),
               icon: Icons.cloud_outlined,
               title: 'Cloud Backup',
               subtitle: 'Automatic private backup to Google Drive or iCloud',
-              badgeText: 'Not set up',
-              badgeBg: clinical.tonalCard,
-              badgeFg: colors.onSurfaceVariant,
+              badgeText: cloudBackupBadge,
+              badgeBg: cloudBackupBadge == 'Not set up'
+                  ? clinical.tonalCard
+                  : colors.primaryContainer,
+              badgeFg: cloudBackupBadge == 'Not set up'
+                  ? colors.onSurfaceVariant
+                  : colors.onPrimaryContainer,
               onTap: onOpenCloudBackup,
             ),
           ),

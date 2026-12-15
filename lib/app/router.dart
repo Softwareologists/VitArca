@@ -8,6 +8,8 @@ import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/backup_restore_screen.dart';
+import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
+import 'package:vitarca/features/backup/presentation/cloud_backup_screen.dart';
 import 'package:vitarca/features/health_sync/presentation/health_sync_screen.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_review_screen.dart';
@@ -134,6 +136,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const _BackupRestoreRoute(),
       ),
       GoRoute(
+        path: '/settings/cloud-backup',
+        builder: (context, state) => const _CloudBackupRoute(),
+      ),
+      GoRoute(
         path: '/settings/health-sync',
         builder: (context, state) => const _HealthSyncRoute(),
       ),
@@ -174,10 +180,6 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   return router;
 });
-
-void _showComingSoonMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-}
 
 Future<void> _refreshAfterHealthDataImport(WidgetRef ref) async {
   await ref.read(profilesControllerProvider.notifier).refresh();
@@ -497,12 +499,22 @@ class _SettingsTab extends ConsumerWidget {
     final retentionAsync = ref.watch(pdfRetentionModeControllerProvider);
     final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
     final lockState = ref.watch(appLockControllerProvider).valueOrNull;
+    final cloudBackupState = ref
+        .watch(cloudBackupControllerProvider)
+        .valueOrNull;
+    final cloudSettings = cloudBackupState?.settings;
+    final cloudBadge = cloudSettings != null && cloudSettings.isConnected
+        ? (cloudSettings.autoBackupEnabled
+              ? '${cloudSettings.backend.label} · Auto'
+              : cloudSettings.backend.label)
+        : 'Not set up';
 
     return SettingsScreen(
       profileCount: snapshot?.profiles.length ?? 0,
       retentionModeAsync: retentionAsync,
       unitPreferences: unitPreferences,
       appLockEnabled: lockState?.isLockEnabled ?? false,
+      cloudBackupBadge: cloudBadge,
       onOpenAppLock: () => context.push('/settings/security'),
       onUnitSystemChanged: (system) async {
         final result = await ref
@@ -525,10 +537,7 @@ class _SettingsTab extends ConsumerWidget {
         }
       },
       onManageProfiles: () => context.push('/profiles'),
-      onOpenCloudBackup: () => _showComingSoonMessage(
-        context,
-        'Automatic cloud backup setup is coming soon.',
-      ),
+      onOpenCloudBackup: () => context.push('/settings/cloud-backup'),
       onOpenLearnedTemplates: () => context.push('/templates'),
       onToggleKeepPdfs: (keep) async {
         final result = await ref
@@ -582,6 +591,17 @@ class _BackupRestoreRoute extends ConsumerWidget {
     final activeProfile = ref.watch(activeProfileProvider);
     return BackupRestoreScreen(
       activeProfileId: activeProfile?.id,
+      onDataImported: () => _refreshAfterHealthDataImport(ref),
+    );
+  }
+}
+
+class _CloudBackupRoute extends ConsumerWidget {
+  const _CloudBackupRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return CloudBackupScreen(
       onDataImported: () => _refreshAfterHealthDataImport(ref),
     );
   }
