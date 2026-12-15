@@ -241,8 +241,7 @@ class MainActivity : FlutterActivity() {
                 ) {
                     val outcome = when (errorCode) {
                         BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
-                        BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED,
-                        BiometricPrompt.BIOMETRIC_ERROR_NEGATIVE_BUTTON -> "cancelled"
+                        BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> "cancelled"
                         BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT,
                         BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT -> "lockedOut"
                         BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS,

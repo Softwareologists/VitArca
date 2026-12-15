@@ -15,7 +15,7 @@ class PdfrxPdfEngine implements PdfEngine {
 
       final pages = <IngestedPdfPage>[];
       for (final page in document.pages) {
-        final structured = await page.loadText();
+        final structured = await page.loadStructuredText();
         final fullText = structured.fullText;
         final blocks = <PdfTextBlock>[];
         for (final fragment in structured.fragments) {
