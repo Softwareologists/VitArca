@@ -236,10 +236,7 @@ class _UnmatchedPartialExtractor implements PartialPageExtractor {
     IngestedPdfDocument document,
   ) async {
     return const Success(
-      PartialExtractionResult(
-        matchedDraft: null,
-        remainingPageNumbers: [1],
-      ),
+      PartialExtractionResult(matchedDraft: null, remainingPageNumbers: [1]),
     );
   }
 }

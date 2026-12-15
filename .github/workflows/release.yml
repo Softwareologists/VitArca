@@ -1,0 +1,155 @@
+name: Tagged mobile release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate tag and version contracts
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          bash tool/release/test-version.sh
+          bash tool/release/validate-version.sh "$RELEASE_TAG"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Verify source
+        run: |
+          dart format --output=none --set-exit-if-changed .
+          flutter analyze
+          flutter test
+      - name: Restore release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vitarca-release.jks"
+      - name: Build signed APK and app bundle
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/vitarca-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          flutter build apk --release
+          flutter build appbundle --release
+      - name: Package release artifacts
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p release
+          previous_tag=$(git describe --tags --match 'v*' --abbrev=0 "$RELEASE_TAG^" 2>/dev/null || true)
+          revision_range="$RELEASE_TAG"
+          if [[ -n "$previous_tag" ]]; then
+            revision_range="$previous_tag..$RELEASE_TAG"
+          fi
+          printf '## Commit changelist\n\n' > release/CHANGELOG.md
+          git log --no-merges --format='- %s (%h)' "$revision_range" >> release/CHANGELOG.md
+          cp build/app/outputs/flutter-apk/app-release.apk "release/VitArca-$RELEASE_TAG.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "release/VitArca-$RELEASE_TAG.aab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/vitarca-release.jks"
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: bash tool/release/validate-version.sh "$RELEASE_TAG"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Build unsigned iOS device app
+        run: flutter build ios --release --no-codesign
+      - name: Package unsigned iOS app
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          test -f build/ios/iphoneos/Runner.app/Runner
+          mkdir -p release
+          ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app "release/VitArca-$RELEASE_TAG-ios-unsigned.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [build, ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-release'
+          path: release
+          merge-multiple: true
+      - name: Checksum mobile artifacts
+        run: |
+          cd release
+          sha256sum ./*.apk ./*.aab ./*.zip > SHA256SUMS.txt
+      - name: Publish release with generated changelist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release/* --clobber
+          else
+            args=(--verify-tag --generate-notes --notes-file release/CHANGELOG.md --title "VitArca $RELEASE_TAG")
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              args+=(--prerelease --latest=false)
+            fi
+            gh release create "$RELEASE_TAG" release/* "${args[@]}"
+          fi

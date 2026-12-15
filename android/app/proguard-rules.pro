@@ -1,0 +1,5 @@
+# The ML Kit bridge references optional scripts, but VitArca uses only Latin OCR.
+-dontwarn com.google.mlkit.vision.text.chinese.**
+-dontwarn com.google.mlkit.vision.text.devanagari.**
+-dontwarn com.google.mlkit.vision.text.japanese.**
+-dontwarn com.google.mlkit.vision.text.korean.**

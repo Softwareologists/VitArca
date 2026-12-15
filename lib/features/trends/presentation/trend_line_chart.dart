@@ -445,9 +445,7 @@ class MetricTrendChart extends StatelessWidget {
     const count = 4;
     for (var i = 0; i < count; i++) {
       final x = minX + (span * i / (count - 1));
-      final formatted = useDayMonth
-          ? _formatDayMonth(x)
-          : _formatMonthYear(x);
+      final formatted = useDayMonth ? _formatDayMonth(x) : _formatMonthYear(x);
       final label = formatted == lastLabel ? null : formatted;
       if (label != null) {
         lastLabel = label;
@@ -473,8 +471,8 @@ class MetricTrendChart extends StatelessWidget {
       }
       return (value - single.x).abs() < 1e-3 ? single.label : null;
     }
-    final step = interval ??
-        ((ticks.last.x - ticks.first.x) / (ticks.length - 1));
+    final step =
+        interval ?? ((ticks.last.x - ticks.first.x) / (ticks.length - 1));
     if (step <= 0) return null;
     final half = step * 0.5;
     for (final tick in ticks) {

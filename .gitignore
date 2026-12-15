@@ -39,11 +39,17 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
+# Release signing material
+*.jks
+*.keystore
+/android/key.properties
+
 # Android Studio will place build artifacts here
 /android/app/debug
 /android/app/profile
 /android/app/release
 /android/build/
+/android/.kotlin/
 
 # Widget Preview related
 .widget_preview/
