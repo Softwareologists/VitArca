@@ -8,6 +8,8 @@ import 'package:open_health/core/storage/database/app_database.dart';
 import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
 import 'package:open_health/core/storage/storage_providers.dart';
 import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/import/domain/report_import_workflow_service.dart';
+import 'package:open_health/features/import/presentation/pdf_import_controller.dart';
 import 'package:open_health/features/ingestion/data/ingestion_providers.dart';
 import 'package:open_health/features/parsing/data/parsing_providers.dart';
 import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
@@ -42,6 +44,22 @@ Future<List<Override>> createAppOverrides() async {
     ),
     pdfRetentionRepositoryPortProvider.overrideWith(
       (ref) => ref.watch(pdfRetentionSettingsRepositoryProvider),
+    ),
+    pdfFilePickerPortProvider.overrideWith(
+      (ref) => ref.watch(pdfFilePickerProvider),
+    ),
+    reportImportWorkflowServicePortProvider.overrideWith(
+      (ref) => ReportImportWorkflowService(
+        pdfIngestionService: ref.watch(pdfIngestionServiceProvider),
+        parsingPipeline: ref.watch(parsingPipelineProvider),
+        draftToFhirMapper: ref.watch(draftToFhirMapperProvider),
+        layoutTemplateLearner: ref.watch(layoutTemplateLearnerProvider),
+        retentionSettingsRepository: ref.watch(
+          pdfRetentionSettingsRepositoryProvider,
+        ),
+        metricNormalizer: ref.watch(metricNormalizerProvider),
+        ocrDocumentEnricher: ref.watch(ocrDocumentEnricherProvider),
+      ),
     ),
   ];
 }

@@ -53,15 +53,21 @@ class ExtractedObservationDraft extends Equatable {
   ExtractedObservationDraft copyWith({
     String? rawLabel,
     String? canonicalCode,
+    bool clearCanonicalCode = false,
     String? canonicalName,
+    bool clearCanonicalName = false,
     double? numericValue,
     bool clearNumericValue = false,
     String? textValue,
     bool clearTextValue = false,
     String? unit,
+    bool clearUnit = false,
     double? refLow,
+    bool clearRefLow = false,
     double? refHigh,
+    bool clearRefHigh = false,
     String? rawReferenceText,
+    bool clearRawReferenceText = false,
     double? confidence,
     int? sourcePage,
     String? sourceSnippet,
@@ -71,16 +77,22 @@ class ExtractedObservationDraft extends Equatable {
     return ExtractedObservationDraft(
       id: id,
       rawLabel: rawLabel ?? this.rawLabel,
-      canonicalCode: canonicalCode ?? this.canonicalCode,
-      canonicalName: canonicalName ?? this.canonicalName,
+      canonicalCode: clearCanonicalCode
+          ? null
+          : (canonicalCode ?? this.canonicalCode),
+      canonicalName: clearCanonicalName
+          ? null
+          : (canonicalName ?? this.canonicalName),
       numericValue: clearNumericValue
           ? null
           : (numericValue ?? this.numericValue),
       textValue: clearTextValue ? null : (textValue ?? this.textValue),
-      unit: unit ?? this.unit,
-      refLow: refLow ?? this.refLow,
-      refHigh: refHigh ?? this.refHigh,
-      rawReferenceText: rawReferenceText ?? this.rawReferenceText,
+      unit: clearUnit ? null : (unit ?? this.unit),
+      refLow: clearRefLow ? null : (refLow ?? this.refLow),
+      refHigh: clearRefHigh ? null : (refHigh ?? this.refHigh),
+      rawReferenceText: clearRawReferenceText
+          ? null
+          : (rawReferenceText ?? this.rawReferenceText),
       confidence: confidence ?? this.confidence,
       sourcePage: sourcePage ?? this.sourcePage,
       sourceSnippet: sourceSnippet ?? this.sourceSnippet,
@@ -132,6 +144,7 @@ class ParsedReportDraft extends Equatable {
     String? reportTitle,
     String? vendorName,
     DateTime? reportDate,
+    bool clearReportDate = false,
     List<ExtractedObservationDraft>? observations,
     ExtractionStrategy? strategyUsed,
     double? overallConfidence,
@@ -140,7 +153,7 @@ class ParsedReportDraft extends Equatable {
     return ParsedReportDraft(
       reportTitle: reportTitle ?? this.reportTitle,
       vendorName: vendorName ?? this.vendorName,
-      reportDate: reportDate ?? this.reportDate,
+      reportDate: clearReportDate ? null : (reportDate ?? this.reportDate),
       observations: observations ?? this.observations,
       strategyUsed: strategyUsed ?? this.strategyUsed,
       overallConfidence: overallConfidence ?? this.overallConfidence,

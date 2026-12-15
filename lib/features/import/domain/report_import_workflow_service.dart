@@ -1,0 +1,396 @@
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:open_health/core/errors/app_failure.dart';
+import 'package:open_health/core/fhir/fhir_resources.dart';
+import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:open_health/core/normalization/metric_normalizer.dart';
+import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/import/domain/import_review_models.dart';
+import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
+import 'package:open_health/features/ingestion/domain/pdf_file_picker.dart';
+import 'package:open_health/features/ingestion/domain/pdf_ingestion_service.dart';
+import 'package:open_health/features/ingestion/domain/pdf_retention_policy.dart';
+import 'package:open_health/features/parsing/domain/draft_to_fhir_mapper.dart';
+import 'package:open_health/features/parsing/domain/layout_template_learner.dart';
+import 'package:open_health/features/parsing/domain/layout_template_models.dart';
+import 'package:open_health/features/parsing/domain/llm_extraction_json_parser.dart';
+import 'package:open_health/features/parsing/domain/ocr_engine.dart';
+import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
+import 'package:open_health/features/parsing/domain/parsing_pipeline.dart';
+
+class ReportImportWorkflowService {
+  const ReportImportWorkflowService({
+    required this.pdfIngestionService,
+    required this.parsingPipeline,
+    required this.draftToFhirMapper,
+    required this.layoutTemplateLearner,
+    required this.retentionSettingsRepository,
+    required this.metricNormalizer,
+    this.ocrDocumentEnricher,
+  });
+
+  final PdfIngestionService pdfIngestionService;
+  final ParsingPipeline parsingPipeline;
+  final DraftToFhirMapper draftToFhirMapper;
+  final LayoutTemplateLearner layoutTemplateLearner;
+  final PdfRetentionSettingsRepository retentionSettingsRepository;
+  final MetricNormalizer metricNormalizer;
+  final OcrDocumentEnricher? ocrDocumentEnricher;
+
+  Future<Result<({IngestedPdfDocument document, bool defaultRetainPdf})>>
+  inspectDocument(PickedPdfFile file) async {
+    final inspected = await pdfIngestionService.inspectPdf(
+      pdfBytes: file.bytes,
+      fileName: file.fileName,
+    );
+    if (inspected is Failure<IngestedPdfDocument>) {
+      return Failure(inspected.error);
+    }
+    final document = (inspected as Success<IngestedPdfDocument>).value;
+
+    final modeResult = await retentionSettingsRepository.getGlobalMode();
+    if (modeResult is Failure<PdfRetentionMode>) {
+      return Failure(modeResult.error);
+    }
+    final globalMode = (modeResult as Success<PdfRetentionMode>).value;
+    final defaultRetain = PdfRetentionResolver.shouldRetain(
+      globalMode: globalMode,
+    );
+
+    return Success((document: document, defaultRetainPdf: defaultRetain));
+  }
+
+  Future<Result<({IngestedPdfDocument document, ParsedReportDraft draft})>>
+  runExtraction({
+    required IngestedPdfDocument document,
+    required Uint8List pdfBytes,
+  }) async {
+    var effectiveDocument = document;
+    final ocrWarnings = <String>[];
+
+    final enricher = ocrDocumentEnricher;
+    if (effectiveDocument.hasScannedPages && enricher != null) {
+      final enriched = await enricher.enrichScannedPages(
+        document: effectiveDocument,
+        pdfBytes: pdfBytes,
+      );
+      if (enriched is Success<IngestedPdfDocument>) {
+        effectiveDocument = enriched.value;
+      } else if (enriched is Failure<IngestedPdfDocument>) {
+        ocrWarnings.add(
+          'Scanned page text recognition failed: ${enriched.error.message}',
+        );
+      }
+    }
+
+    final extracted = await parsingPipeline.extract(effectiveDocument);
+    if (extracted is Failure<ParsedReportDraft>) {
+      return Failure(extracted.error);
+    }
+    final rawDraft = (extracted as Success<ParsedReportDraft>).value;
+    final draft = ocrWarnings.isEmpty
+        ? rawDraft
+        : rawDraft.copyWith(warnings: [...ocrWarnings, ...rawDraft.warnings]);
+
+    return Success((document: effectiveDocument, draft: draft));
+  }
+
+  Future<Result<PreparedPdfImport>> extractFromPdf({
+    required PickedPdfFile file,
+  }) async {
+    final inspectedResult = await inspectDocument(file);
+    if (inspectedResult
+        is Failure<({IngestedPdfDocument document, bool defaultRetainPdf})>) {
+      return Failure(inspectedResult.error);
+    }
+    final inspected =
+        (inspectedResult
+                as Success<
+                  ({IngestedPdfDocument document, bool defaultRetainPdf})
+                >)
+            .value;
+
+    final extractedResult = await runExtraction(
+      document: inspected.document,
+      pdfBytes: file.bytes,
+    );
+    if (extractedResult
+        is Failure<({IngestedPdfDocument document, ParsedReportDraft draft})>) {
+      return Failure(extractedResult.error);
+    }
+    final extracted =
+        (extractedResult
+                as Success<
+                  ({IngestedPdfDocument document, ParsedReportDraft draft})
+                >)
+            .value;
+
+    return Success(
+      PreparedPdfImport(
+        fileName: file.fileName,
+        pdfBytes: file.bytes,
+        document: extracted.document,
+        initialDraft: extracted.draft,
+        defaultRetainPdf: inspected.defaultRetainPdf,
+      ),
+    );
+  }
+
+  ParsedReportDraft createManualDraft(
+    IngestedPdfDocument document, {
+    List<String> warnings = const [],
+  }) {
+    return ParsedReportDraft(
+      reportTitle: LlmExtractionJsonParser.defaultTitleFromFileName(
+        document.fileName,
+      ),
+      vendorName: '',
+      observations: const [],
+      strategyUsed: ExtractionStrategy.heuristic,
+      overallConfidence: 1.0,
+      warnings: warnings,
+    );
+  }
+
+  ExtractedObservationDraft applyUserEdit({
+    required ObservationEditInput input,
+    ExtractedObservationDraft? existing,
+    required String id,
+  }) {
+    final trimmedLabel = input.rawLabel.trim();
+    final resolved = metricNormalizer.resolveMetric(trimmedLabel);
+
+    final trimmedUnit = input.unit?.trim();
+    final canonicalUnit = trimmedUnit != null && trimmedUnit.isNotEmpty
+        ? UnitNormalizer.canonicalize(trimmedUnit)
+        : null;
+
+    final trimmedRefText = input.rawReferenceText?.trim();
+    final normalizedRefText =
+        trimmedRefText != null && trimmedRefText.isNotEmpty
+        ? trimmedRefText
+        : null;
+
+    var refLow = input.refLow;
+    var refHigh = input.refHigh;
+    if (refLow == null && refHigh == null && normalizedRefText != null) {
+      final parsedRange = LlmExtractionJsonParser.parseReferenceRange(
+        normalizedRefText,
+      );
+      if (parsedRange != null) {
+        refLow = parsedRange.low;
+        refHigh = parsedRange.high;
+      }
+    }
+
+    final trimmedText = input.textValue?.trim();
+    final normalizedText =
+        input.numericValue == null &&
+            trimmedText != null &&
+            trimmedText.isNotEmpty
+        ? trimmedText
+        : null;
+
+    return ExtractedObservationDraft(
+      id: id,
+      rawLabel: trimmedLabel,
+      canonicalCode: resolved?.loincCode,
+      canonicalName: resolved?.canonicalName,
+      numericValue: input.numericValue,
+      textValue: normalizedText,
+      unit: canonicalUnit,
+      refLow: refLow,
+      refHigh: refHigh,
+      rawReferenceText: normalizedRefText,
+      confidence: 1.0,
+      sourcePage: input.sourcePage < 1 ? 1 : input.sourcePage,
+      sourceSnippet: existing?.sourceSnippet,
+      needsReview: false,
+      reviewReasons: const [],
+    );
+  }
+
+  ObservationInterpretation? evaluateObservationInterpretation(
+    ExtractedObservationDraft obs,
+  ) {
+    if (obs.numericValue == null) return null;
+    final interpretation = metricNormalizer.evaluateInterpretation(
+      value: obs.numericValue!,
+      refLow: obs.refLow,
+      refHigh: obs.refHigh,
+    );
+    return interpretation == ObservationInterpretation.unknown
+        ? null
+        : interpretation;
+  }
+
+  Future<Result<RenderedPagePreview>> renderSourcePage({
+    required Uint8List pdfBytes,
+    required int pageNumber,
+    int targetDpi = 150,
+  }) {
+    return pdfIngestionService.renderPreview(
+      pdfBytes: pdfBytes,
+      pageNumber: pageNumber,
+      targetDpi: targetDpi,
+    );
+  }
+
+  Future<Result<CommittedReportImport>> commitReviewedImport({
+    required String patientId,
+    required Uint8List pdfBytes,
+    required IngestedPdfDocument document,
+    required ParsedReportDraft reviewedDraft,
+    required bool retainPdf,
+    bool learnLayoutTemplate = true,
+    String? reportId,
+  }) async {
+    if (patientId.trim().isEmpty) {
+      return const Failure(
+        ValidationFailure('Active profile is required before saving.'),
+      );
+    }
+
+    final title = reviewedDraft.reportTitle.trim();
+    if (title.isEmpty) {
+      return const Failure(
+        ValidationFailure('Please enter a report title before saving.'),
+      );
+    }
+
+    if (reviewedDraft.observations.isEmpty) {
+      return const Failure(
+        ValidationFailure('Add at least one test result before saving.'),
+      );
+    }
+
+    final normalizedObservations = <ExtractedObservationDraft>[];
+    for (final obs in reviewedDraft.observations) {
+      final label = obs.rawLabel.trim();
+      if (label.isEmpty) {
+        return const Failure(
+          ValidationFailure('Every test result must have a name.'),
+        );
+      }
+      if (!obs.hasValue) {
+        return Failure(
+          ValidationFailure(
+            'Test result "$label" must have a numeric or text value.',
+          ),
+        );
+      }
+
+      final resolved = metricNormalizer.resolveMetric(label);
+      final trimmedUnit = obs.unit?.trim();
+      final canonicalUnit = trimmedUnit != null && trimmedUnit.isNotEmpty
+          ? UnitNormalizer.canonicalize(trimmedUnit)
+          : null;
+      final trimmedRefText = obs.rawReferenceText?.trim();
+      final normalizedRefText =
+          trimmedRefText != null && trimmedRefText.isNotEmpty
+          ? trimmedRefText
+          : null;
+
+      var refLow = obs.refLow;
+      var refHigh = obs.refHigh;
+      if (refLow == null && refHigh == null && normalizedRefText != null) {
+        final parsedRange = LlmExtractionJsonParser.parseReferenceRange(
+          normalizedRefText,
+        );
+        if (parsedRange != null) {
+          refLow = parsedRange.low;
+          refHigh = parsedRange.high;
+        }
+      }
+
+      normalizedObservations.add(
+        ExtractedObservationDraft(
+          id: obs.id,
+          rawLabel: label,
+          canonicalCode: resolved?.loincCode,
+          canonicalName: resolved?.canonicalName,
+          numericValue: obs.numericValue,
+          textValue: obs.numericValue == null ? obs.textValue?.trim() : null,
+          unit: canonicalUnit,
+          refLow: refLow,
+          refHigh: refHigh,
+          rawReferenceText: normalizedRefText,
+          confidence: obs.confidence,
+          sourcePage: obs.sourcePage,
+          sourceSnippet: obs.sourceSnippet,
+          needsReview: false,
+          reviewReasons: const [],
+        ),
+      );
+    }
+
+    final vendor = reviewedDraft.vendorName.trim().isEmpty
+        ? 'Lab Report'
+        : reviewedDraft.vendorName.trim();
+
+    final normalizedDraft = reviewedDraft.copyWith(
+      reportTitle: title,
+      vendorName: vendor,
+      observations: normalizedObservations,
+    );
+
+    final resolvedReportId = (reportId != null && reportId.trim().isNotEmpty)
+        ? reportId.trim()
+        : _generateReportId();
+
+    final mapped = draftToFhirMapper.map(
+      draft: normalizedDraft,
+      patientId: patientId,
+      reportId: resolvedReportId,
+    );
+
+    final committed = await pdfIngestionService.commitReportWithRetention(
+      pdfBytes: pdfBytes,
+      report: mapped.report,
+      observations: mapped.observations,
+      retainPdfOverride: retainPdf,
+    );
+    if (committed is Failure<FhirDiagnosticReport>) {
+      return Failure(committed.error);
+    }
+    final savedReport = (committed as Success<FhirDiagnosticReport>).value;
+
+    var templateLearned = false;
+    String? learnedVendorName;
+    String? learningWarning;
+
+    if (learnLayoutTemplate) {
+      final learned = await layoutTemplateLearner.learnFromConfirmedDraft(
+        document: document,
+        confirmedDraft: normalizedDraft,
+      );
+      if (learned is Success<VendorLayoutTemplates>) {
+        templateLearned = true;
+        learnedVendorName = learned.value.vendorName;
+      } else if (learned is Failure<VendorLayoutTemplates>) {
+        learningWarning = learned.error.message;
+      }
+    }
+
+    return Success(
+      CommittedReportImport(
+        report: savedReport,
+        observationCount: mapped.observations.length,
+        retainedPdf: savedReport.attachmentSha256 != null,
+        templateLearned: templateLearned,
+        learnedVendorName: learnedVendorName,
+        templateLearningWarning: learningWarning,
+      ),
+    );
+  }
+
+  static String _generateReportId() {
+    final micros = DateTime.now().toUtc().microsecondsSinceEpoch;
+    final suffix = Random.secure()
+        .nextInt(0x10000)
+        .toRadixString(16)
+        .padLeft(4, '0');
+    return 'rep-$micros-$suffix';
+  }
+}

@@ -1,0 +1,684 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_health/app/app.dart';
+import 'package:open_health/core/fhir/drift_fhir_record_repository.dart';
+import 'package:open_health/core/fhir/fhir_record_repository.dart';
+import 'package:open_health/core/fhir/fhir_resources.dart';
+import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:open_health/core/normalization/metric_normalizer.dart';
+import 'package:open_health/core/storage/attachment_blob_store.dart';
+import 'package:open_health/core/storage/compressed_payload_codec.dart';
+import 'package:open_health/core/storage/database/app_database.dart';
+import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
+import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/import/domain/report_import_workflow_service.dart';
+import 'package:open_health/features/import/presentation/pdf_import_controller.dart';
+import 'package:open_health/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
+import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
+import 'package:open_health/features/ingestion/domain/pdf_file_picker.dart';
+import 'package:open_health/features/ingestion/domain/pdf_ingestion_service.dart';
+import 'package:open_health/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:open_health/features/parsing/domain/draft_to_fhir_mapper.dart';
+import 'package:open_health/features/parsing/domain/heuristic_report_extractor.dart';
+import 'package:open_health/features/parsing/domain/layout_fingerprinter.dart';
+import 'package:open_health/features/parsing/domain/layout_template_learner.dart';
+import 'package:open_health/features/parsing/domain/layout_template_models.dart';
+import 'package:open_health/features/parsing/domain/learned_template_extractor.dart';
+import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
+import 'package:open_health/features/parsing/domain/parsing_pipeline.dart';
+import 'package:open_health/features/parsing/domain/report_extractor.dart';
+import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:open_health/features/profiles/data/drift_profile_repository.dart';
+import 'package:open_health/features/profiles/domain/profile_models.dart';
+import 'package:open_health/features/profiles/domain/profile_service.dart';
+import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:path/path.dart' as p;
+import 'package:pdf/pdf.dart' as pw_pdf;
+import 'package:pdf/widgets.dart' as pw;
+
+import '../../support/host_sqlcipher.dart';
+import '../../support/host_zstd_codec.dart';
+import '../../support/test_pdf_engine.dart';
+
+class _QueuedPdfFilePicker implements PdfFilePicker {
+  _QueuedPdfFilePicker(this._responses);
+
+  final List<Result<PickedPdfFile?>> _responses;
+  var _index = 0;
+
+  @override
+  Future<Result<PickedPdfFile?>> pickPdf() async {
+    if (_index >= _responses.length) {
+      return const Success(null);
+    }
+    return _responses[_index++];
+  }
+}
+
+void main() {
+  late Directory tempDir;
+  late AppDatabase db;
+  late AttachmentBlobStore blobStore;
+  late DriftFhirRecordRepository fhirRepo;
+  late DriftProfileRepository profileRepo;
+  late DriftLayoutTemplateRepository templateRepo;
+  late DriftPdfRetentionSettingsRepository retentionRepo;
+  late ReportImportWorkflowService workflow;
+  late String priyaId;
+
+  setUpAll(registerHostSqlCipher);
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('openhealth_import_ui_');
+    db = AppDatabase(
+      await openEncryptedExecutor(
+        file: File(p.join(tempDir.path, 'import_ui.db')),
+        passphrase: 'import-ui-test-key',
+        runInBackground: false,
+      ),
+    );
+    final codec = HostZstdCompressionCodec();
+    final payloadCodec = CompressedPayloadCodec(codec);
+    blobStore = AttachmentBlobStore(db, codec);
+    final normalizer = MetricNormalizer();
+    fhirRepo = DriftFhirRecordRepository(
+      db: db,
+      payloadCodec: payloadCodec,
+      normalizer: normalizer,
+    );
+    profileRepo = DriftProfileRepository(
+      db: db,
+      payloadCodec: payloadCodec,
+      attachmentStore: blobStore,
+    );
+    templateRepo = DriftLayoutTemplateRepository(
+      db: db,
+      payloadCodec: payloadCodec,
+    );
+    retentionRepo = DriftPdfRetentionSettingsRepository(db);
+
+    final ingestionService = PdfIngestionService(
+      engine: TestPdfEngine(),
+      retentionSettings: retentionRepo,
+      blobStore: blobStore,
+      recordRepository: fhirRepo,
+    );
+    const fingerprinter = LayoutFingerprinter();
+    workflow = ReportImportWorkflowService(
+      pdfIngestionService: ingestionService,
+      parsingPipeline: ParsingPipeline(
+        extractors: [
+          LearnedTemplateExtractor(
+            fingerprinter: fingerprinter,
+            repository: templateRepo,
+            normalizer: normalizer,
+          ),
+          HeuristicReportExtractor(normalizer),
+        ],
+      ),
+      draftToFhirMapper: DraftToFhirMapper(normalizer),
+      layoutTemplateLearner: LayoutTemplateLearner(
+        fingerprinter: fingerprinter,
+        repository: templateRepo,
+      ),
+      retentionSettingsRepository: retentionRepo,
+      metricNormalizer: normalizer,
+    );
+
+    final profileService = ProfileService(repository: profileRepo);
+    final snapshot = (await profileService.createProfile(
+      const ProfileInput(
+        displayName: 'Priya Sharma',
+        relationship: ProfileRelationship.self,
+      ),
+    ) as Success<ProfilesSnapshot>).value;
+    priyaId = snapshot.profiles.single.id;
+  });
+
+  tearDown(() async {
+    await db.close();
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  Widget buildApp(PdfFilePicker picker) {
+    return ProviderScope(
+      overrides: [
+        profileRepositoryPortProvider.overrideWithValue(profileRepo),
+        fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
+        layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
+        pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
+        pdfFilePickerPortProvider.overrideWithValue(picker),
+        reportImportWorkflowServicePortProvider.overrideWithValue(workflow),
+      ],
+      child: const OpenHealthApp(),
+    );
+  }
+
+  testWidgets(
+    'imports PDF, inspects source on demand, applies user edits/adds/deletes, persists FHIR + learned template, and fast-paths next import',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final pdf1 = await _buildPipeLabPdf(
+        vendorHeader: 'Metro Diagnostics Lab',
+        dateLine: 'Date: 2026-08-15',
+        rows: const [
+          'Test | Result | Unit | Reference Range',
+          'Fasting Glucose | 94 | mg/dL | 70 - 99',
+          'Hemoglobin | 14.2 | g/dL | 12.0 - 15.5',
+        ],
+      );
+      final pdf2 = await _buildPipeLabPdf(
+        vendorHeader: 'Metro Diagnostics Lab',
+        dateLine: 'Date: 2026-09-18',
+        rows: const [
+          'Test | Result | Unit | Reference Range',
+          'Fasting Glucose | 91 | mg/dL | 70 - 99',
+          'Hemoglobin | 14.0 | g/dL | 12.0 - 15.5',
+        ],
+      );
+
+      final picker = _QueuedPdfFilePicker([
+        Success(PickedPdfFile(fileName: 'metro_aug.pdf', bytes: pdf1)),
+        Success(PickedPdfFile(fileName: 'metro_sep.pdf', bytes: pdf2)),
+      ]);
+
+      await tester.pumpWidget(buildApp(picker));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Import PDF'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Review Lab Report'), findsOneWidget);
+      expect(find.text('For Priya Sharma'), findsOneWidget);
+      expect(find.text('Extracted automatically'), findsOneWidget);
+      expect(find.text('Fasting Glucose'), findsOneWidget);
+      expect(find.text('Hemoglobin'), findsOneWidget);
+
+      // Open on-demand Source PDF inspector and toggle Extracted Text.
+      await tester.tap(find.text('Source'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      for (var i = 0; i < 20; i++) {
+        if (find.byType(RawImage).evaluate().isNotEmpty) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
+      expect(find.text('Source PDF'), findsOneWidget);
+      expect(find.byType(RawImage), findsOneWidget);
+
+      await tester.tap(find.text('Extracted Text'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Fasting Glucose | 94 | mg/dL | 70 - 99'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // Edit Fasting Glucose value from 94 to 126 (High).
+      final editButtons = find.widgetWithText(OutlinedButton, 'Edit');
+      await tester.tap(editButtons.first);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Test Result'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '126',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Apply Changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('126 mg/dL'), findsOneWidget);
+
+      // Remove Hemoglobin row.
+      await tester.tap(find.byTooltip('Remove result').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Hemoglobin'), findsNothing);
+
+      // Add a new result manually.
+      await tester.tap(find.text('Add Result'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add Test Result'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Test Name *'),
+        'TSH',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '2.4',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Unit'),
+        'mIU/L',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Ref Low'),
+        '0.4',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Ref High'),
+        '4.0',
+      );
+      final addResultBtn = find.widgetWithText(FilledButton, 'Add Result');
+      await tester.ensureVisible(addResultBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(addResultBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('TSH'), findsOneWidget);
+      expect(find.text('2.4 mIU/L'), findsOneWidget);
+
+      // Edit report title and toggle Keep original PDF off.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Report Title *'),
+        'August Follow-up Panel',
+      );
+      final keepPdfLabel = find.text('Keep original PDF');
+      await tester.scrollUntilVisible(
+        keepPdfLabel,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(keepPdfLabel);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm & Save'));
+      await tester.pumpAndSettle();
+
+      // Returns to Overview and refreshes records & metrics.
+      expect(find.text('Overview'), findsWidgets);
+      expect(find.textContaining('Lab format remembered'), findsOneWidget);
+      expect(find.text('August Follow-up Panel'), findsOneWidget);
+      expect(find.textContaining('1 Out of Range'), findsOneWidget);
+      expect(find.textContaining('1 Normal'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      final reports = (await fhirRepo.listReportsForProfile(
+        priyaId,
+      ) as Success<List<FhirDiagnosticReport>>).value;
+      expect(reports, hasLength(1));
+      expect(reports.single.title, equals('August Follow-up Panel'));
+      expect(reports.single.attachmentSha256, isNull);
+      expect(await db.select(db.attachments).get(), isEmpty);
+
+      final loaded = (await fhirRepo.getReportWithObservations(
+        reports.single.id,
+      ) as Success<ReportWithObservations?>).value!;
+      expect(loaded.observations, hasLength(2));
+      final glucose = loaded.observations.firstWhere(
+        (o) => o.canonicalCode == '2345-7',
+      );
+      expect(glucose.normalizedValue, closeTo(126, 0.01));
+      expect(glucose.interpretation, equals(ObservationInterpretation.high));
+
+      final tsh = loaded.observations.firstWhere(
+        (o) => o.canonicalCode == '3016-3',
+      );
+      expect(tsh.normalizedValue, closeTo(2.4, 0.01));
+      expect(tsh.interpretation, equals(ObservationInterpretation.normal));
+
+      // Verify template was learned and appears in Settings -> Learned Lab Formats.
+      final learnedVendors =
+          (await templateRepo.listAllVendors()
+                  as Success<List<VendorLayoutTemplates>>)
+              .value;
+      expect(learnedVendors, hasLength(1));
+      expect(learnedVendors.single.vendorName, equals('Metro Diagnostics Lab'));
+
+      await tester.tap(find.text('Settings').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Learned Lab Formats'));
+      await tester.pumpAndSettle();
+      expect(find.text('Metro Diagnostics Lab'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Second import from same vendor matches learned template fast-path!
+      await tester.tap(find.text('Records').last);
+      await tester.pumpAndSettle();
+      expect(find.text('August Follow-up Panel'), findsOneWidget);
+
+      await tester.tap(find.text('Import PDF'));
+      await tester.pumpAndSettle();
+      expect(find.text('Matched saved lab format'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm & Save'));
+      await tester.pumpAndSettle();
+
+      final reportsAfterSecond = (await fhirRepo.listReportsForProfile(
+        priyaId,
+      ) as Success<List<FhirDiagnosticReport>>).value;
+      expect(reportsAfterSecond, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'discarding review drops all uncommitted edits and leaves DB empty',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final pdfBytes = await _buildPipeLabPdf(
+        vendorHeader: 'Quest Diagnostics',
+        dateLine: 'Date: 2026-08-20',
+        rows: const [
+          'Test | Result | Unit | Reference Range',
+          'Fasting Glucose | 99 | mg/dL | 70 - 99',
+        ],
+      );
+
+      final picker = _QueuedPdfFilePicker([
+        Success(PickedPdfFile(fileName: 'quest_discard.pdf', bytes: pdfBytes)),
+        Success(PickedPdfFile(fileName: 'quest_discard.pdf', bytes: pdfBytes)),
+      ]);
+
+      await tester.pumpWidget(buildApp(picker));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Import PDF'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Report Title *'),
+        'Unsaved Temporary Title',
+      );
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Discard Import?'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Discard'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Overview'), findsWidgets);
+      expect(find.text('Unsaved Temporary Title'), findsNothing);
+      expect(
+        (await fhirRepo.listReportsForProfile(
+          priyaId,
+        ) as Success<List<FhirDiagnosticReport>>).value,
+        isEmpty,
+      );
+      expect(await db.select(db.attachments).get(), isEmpty);
+      expect(
+        (await templateRepo.listAllVendors()
+                as Success<List<VendorLayoutTemplates>>)
+            .value,
+        isEmpty,
+      );
+
+      // Re-opening starts fresh without stale uncommitted title.
+      await tester.tap(find.text('Import PDF'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved Temporary Title'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'handles cancelled picker cleanly and supports manual entry when auto-extraction fails',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final scannedOnlyPdf = await _buildImageOnlyPdf();
+      final picker = _QueuedPdfFilePicker([
+        const Success(null),
+        Success(
+          PickedPdfFile(fileName: 'scan_only.pdf', bytes: scannedOnlyPdf),
+        ),
+      ]);
+
+      await tester.pumpWidget(buildApp(picker));
+      await tester.pumpAndSettle();
+
+      // First tap: user cancels OS picker -> cleanly returns to Overview.
+      await tester.tap(find.text('Import PDF'));
+      await tester.pumpAndSettle();
+      expect(find.text('Overview'), findsWidgets);
+      expect(find.text('Review Lab Report'), findsNothing);
+
+      // Second tap: image-only PDF fails extraction -> user chooses Enter Results Manually.
+      await tester.tap(find.text('Import PDF'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unable to Extract Results'), findsOneWidget);
+      expect(find.text('Enter Results Manually'), findsOneWidget);
+
+      await tester.tap(find.text('Enter Results Manually'));
+      await tester.pumpAndSettle();
+      expect(find.text('No test results yet'), findsOneWidget);
+
+      await tester.tap(find.text('Add Result'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Test Name *'),
+        'Hemoglobin',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '13.5',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Unit'),
+        'g/dL',
+      );
+      final addResultBtn = find.widgetWithText(FilledButton, 'Add Result');
+      await tester.ensureVisible(addResultBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(addResultBtn);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm & Save'));
+      await tester.pumpAndSettle();
+
+      final reports = (await fhirRepo.listReportsForProfile(
+        priyaId,
+      ) as Success<List<FhirDiagnosticReport>>).value;
+      expect(reports, hasLength(1));
+      expect(reports.single.observationIds, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'highlights low-confidence rows, filters to needs-check rows, and clears flag after edit',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final pdfBytes = await _buildPipeLabPdf(
+        vendorHeader: 'Apollo Diagnostics',
+        dateLine: 'Date: 2026-10-01',
+        rows: const [
+          'Test | Result | Unit | Reference Range',
+          'Fasting Glucose | 92 | mg/dL | 70 - 99',
+          'Hemoglobin | 14.1 | g/dL | 12.0 - 15.5',
+        ],
+      );
+
+      final normalizer = MetricNormalizer();
+      final ingestionService = PdfIngestionService(
+        engine: TestPdfEngine(),
+        retentionSettings: retentionRepo,
+        blobStore: blobStore,
+        recordRepository: fhirRepo,
+      );
+      const fingerprinter = LayoutFingerprinter();
+      final lowConfidenceWorkflow = ReportImportWorkflowService(
+        pdfIngestionService: ingestionService,
+        parsingPipeline: ParsingPipeline(
+          extractors: [_StubLowConfidenceExtractor()],
+          minConfidenceThreshold: 0.1,
+        ),
+        draftToFhirMapper: DraftToFhirMapper(normalizer),
+        layoutTemplateLearner: LayoutTemplateLearner(
+          fingerprinter: fingerprinter,
+          repository: templateRepo,
+        ),
+        retentionSettingsRepository: retentionRepo,
+        metricNormalizer: normalizer,
+      );
+
+      final picker = _QueuedPdfFilePicker([
+        Success(
+          PickedPdfFile(fileName: 'apollo_low_conf.pdf', bytes: pdfBytes),
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            profileRepositoryPortProvider.overrideWithValue(profileRepo),
+            fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
+            layoutTemplateRepositoryPortProvider.overrideWithValue(
+              templateRepo,
+            ),
+            pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
+            pdfFilePickerPortProvider.overrideWithValue(picker),
+            reportImportWorkflowServicePortProvider.overrideWithValue(
+              lowConfidenceWorkflow,
+            ),
+          ],
+          child: const OpenHealthApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Import PDF'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 need check'), findsOneWidget);
+      expect(find.text('Check value'), findsOneWidget);
+      expect(find.text('Value needs verification'), findsOneWidget);
+      expect(find.text('Fasting Glucose'), findsOneWidget);
+      expect(find.text('Hemoglobin'), findsOneWidget);
+
+      // Filter to only needs-check rows.
+      await tester.tap(find.text('Needs check (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fasting Glucose'), findsNothing);
+      expect(find.text('Hemoglobin'), findsOneWidget);
+
+      // Edit the flagged row -> clears needsReview and restores All 2 look good.
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Edit').first);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '14.1',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Apply Changes'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Check value'), findsNothing);
+      expect(find.text('All 2 look good'), findsOneWidget);
+    },
+  );
+}
+
+class _StubLowConfidenceExtractor implements ReportExtractor {
+  @override
+  String get extractorId => 'stub_low_confidence';
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  ExtractionStrategy get strategy => ExtractionStrategy.localLlm;
+
+  @override
+  Future<Result<ParsedReportDraft>> extract(
+    IngestedPdfDocument document,
+  ) async {
+    return Success(
+      ParsedReportDraft(
+        reportTitle: 'Apollo Checkup',
+        vendorName: 'Apollo Diagnostics',
+        reportDate: DateTime.utc(2026, 10, 1),
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.68,
+        observations: const [
+          ExtractedObservationDraft(
+            id: 'obs-1',
+            rawLabel: 'Fasting Glucose',
+            canonicalCode: '2345-7',
+            canonicalName: 'Fasting Glucose',
+            numericValue: 92,
+            unit: 'mg/dL',
+            refLow: 70,
+            refHigh: 99,
+            confidence: 0.95,
+            sourcePage: 1,
+          ),
+          ExtractedObservationDraft(
+            id: 'obs-2',
+            rawLabel: 'Hemoglobin',
+            canonicalCode: '718-7',
+            canonicalName: 'Hemoglobin',
+            numericValue: 14.0,
+            unit: 'g/dL',
+            refLow: 12.0,
+            refHigh: 15.5,
+            confidence: 0.45,
+            sourcePage: 1,
+            needsReview: true,
+            reviewReasons: ['Value needs verification'],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<Uint8List> _buildPipeLabPdf({
+  required String vendorHeader,
+  required String dateLine,
+  required List<String> rows,
+}) async {
+  final doc = pw.Document();
+  doc.addPage(
+    pw.Page(
+      pageFormat: pw_pdf.PdfPageFormat.a4,
+      build: (context) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(vendorHeader),
+          pw.Text('Patient: Priya Sharma'),
+          pw.Text(dateLine),
+          for (final row in rows) pw.Text(row),
+        ],
+      ),
+    ),
+  );
+  return doc.save();
+}
+
+Future<Uint8List> _buildImageOnlyPdf() async {
+  final doc = pw.Document();
+  final rawImg = pw_pdf.PdfImage(
+    doc.document,
+    image: Uint8List(4 * 4 * 4),
+    width: 4,
+    height: 4,
+  );
+  doc.addPage(
+    pw.Page(
+      pageFormat: pw_pdf.PdfPageFormat.a4,
+      build: (context) => pw.Center(child: pw.Image(pw.ImageProxy(rawImg))),
+    ),
+  );
+  return doc.save();
+}

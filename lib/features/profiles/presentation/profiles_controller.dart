@@ -42,7 +42,9 @@ class ProfilesController extends AsyncNotifier<ProfilesSnapshot> {
   }
 
   Future<Result<void>> refresh() async {
-    state = const AsyncLoading();
+    if (!state.hasValue) {
+      state = const AsyncLoading();
+    }
     final service = ref.read(profileServicePortProvider);
     final result = await service.loadSnapshot();
     return result.when(

@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/app_shell.dart';
 import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/import/domain/import_review_models.dart';
+import 'package:open_health/features/import/presentation/pdf_import_review_screen.dart';
+import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
 import 'package:open_health/features/parsing/presentation/learned_templates_screen.dart';
 import 'package:open_health/features/profiles/domain/profile_models.dart';
 import 'package:open_health/features/profiles/presentation/export_share_sheet.dart';
@@ -21,10 +26,16 @@ class _RouterRefreshNotifier extends ChangeNotifier {
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
-  ref.listen<AsyncValue<ProfilesSnapshot>>(
-    profilesControllerProvider,
-    (_, _) => refreshNotifier.trigger(),
-  );
+  ref.listen<AsyncValue<ProfilesSnapshot>>(profilesControllerProvider, (
+    previous,
+    next,
+  ) {
+    final prevHas = previous?.valueOrNull?.profiles.isNotEmpty;
+    final nextHas = next.valueOrNull?.profiles.isNotEmpty;
+    if (prevHas != nextHas) {
+      refreshNotifier.trigger();
+    }
+  });
 
   final router = GoRouter(
     initialLocation: '/overview',
@@ -100,6 +111,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/templates',
         builder: (context, state) => const LearnedTemplatesScreen(),
       ),
+      GoRoute(
+        path: '/import',
+        builder: (context, state) => _ImportPdfRoute(
+          initialProfile: state.extra is ProfileSummary
+              ? state.extra as ProfileSummary
+              : null,
+        ),
+      ),
     ],
   );
 
@@ -113,6 +132,63 @@ final routerProvider = Provider<GoRouter>((ref) {
 
 void _showComingSoonMessage(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
+Future<void> _launchPdfImport(BuildContext context, WidgetRef ref) async {
+  final activeProfile = ref.read(activeProfileProvider);
+  if (activeProfile == null) return;
+
+  final committed = await context.push<CommittedReportImport?>(
+    '/import',
+    extra: activeProfile,
+  );
+  if (!context.mounted || committed == null) return;
+
+  await ref.read(profilesControllerProvider.notifier).refresh();
+  ref.invalidate(activeProfileReportsProvider);
+  ref.invalidate(activeProfileMetricOverviewsProvider);
+  ref.invalidate(learnedTemplatesControllerProvider);
+
+  if (!context.mounted) return;
+  final message = committed.templateLearned
+      ? 'Saved ${committed.report.title} · Lab format remembered'
+      : 'Saved ${committed.report.title} (${committed.observationCount} results)';
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
+class _ImportPdfRoute extends ConsumerStatefulWidget {
+  const _ImportPdfRoute({this.initialProfile});
+
+  final ProfileSummary? initialProfile;
+
+  @override
+  ConsumerState<_ImportPdfRoute> createState() => _ImportPdfRouteState();
+}
+
+class _ImportPdfRouteState extends ConsumerState<_ImportPdfRoute> {
+  ProfileSummary? _latchedProfile;
+
+  @override
+  Widget build(BuildContext context) {
+    _latchedProfile ??=
+        widget.initialProfile ?? ref.read(activeProfileProvider);
+    final target = _latchedProfile;
+    if (target == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Import PDF')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Select a profile before importing a lab report.'),
+          ),
+        ),
+      );
+    }
+    return PdfImportReviewScreen(
+      targetProfile: target,
+      onClose: (result) => context.pop(result),
+    );
+  }
 }
 
 class _OverviewTab extends ConsumerWidget {
@@ -165,10 +241,7 @@ class _OverviewTab extends ConsumerWidget {
       },
       onSeeAllRecords: () => context.go('/records'),
       onSeeTrends: () => context.go('/trends'),
-      onImportPdf: () => _showComingSoonMessage(
-        context,
-        'PDF import and review is coming next.',
-      ),
+      onImportPdf: () => unawaited(_launchPdfImport(context, ref)),
     );
   }
 }
@@ -184,10 +257,7 @@ class _RecordsTab extends ConsumerWidget {
     return RecordsScreen(
       activeProfile: activeProfile,
       reportsAsync: reportsAsync,
-      onImportPdf: () => _showComingSoonMessage(
-        context,
-        'PDF import and review is coming next.',
-      ),
+      onImportPdf: () => unawaited(_launchPdfImport(context, ref)),
       onRefresh: () => ref.invalidate(activeProfileReportsProvider),
     );
   }
