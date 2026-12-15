@@ -30,6 +30,9 @@ class VitArcaLogo extends StatelessWidget {
     final clinical = context.clinicalColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final beacon = isDark ? clinical.normalFg : const Color(0xFF5DD39E);
+    final iceAccent = isDark
+        ? const Color(0xFFD7E2F0)
+        : const Color(0xFFD8E7FA);
 
     return SvgPicture.asset(
       'assets/branding/vitarca_logo.svg',
@@ -39,6 +42,7 @@ class VitArcaLogo extends StatelessWidget {
       colorMapper: _LogoSvgColorMapper(
         primaryActionBg: clinical.primaryActionBg,
         beacon: beacon,
+        iceAccent: iceAccent,
       ),
     );
   }
@@ -137,10 +141,12 @@ class _LogoSvgColorMapper extends ColorMapper {
   const _LogoSvgColorMapper({
     required this.primaryActionBg,
     required this.beacon,
+    required this.iceAccent,
   });
 
   final Color primaryActionBg;
   final Color beacon;
+  final Color iceAccent;
 
   @override
   Color substitute(
@@ -153,6 +159,7 @@ class _LogoSvgColorMapper extends ColorMapper {
     final mapped = switch (rgb) {
       0x17457C => primaryActionBg,
       0x5DD39E => beacon,
+      0xD8E7FA => iceAccent,
       _ => null,
     };
     if (mapped == null) return color;
@@ -163,17 +170,19 @@ class _LogoSvgColorMapper extends ColorMapper {
   bool operator ==(Object other) {
     return other is _LogoSvgColorMapper &&
         other.primaryActionBg == primaryActionBg &&
-        other.beacon == beacon;
+        other.beacon == beacon &&
+        other.iceAccent == iceAccent;
   }
 
   @override
-  int get hashCode => Object.hash(primaryActionBg, beacon);
+  int get hashCode => Object.hash(primaryActionBg, beacon, iceAccent);
 }
 
 @immutable
 class _ThemeSvgColorMapper extends ColorMapper {
   const _ThemeSvgColorMapper({
     required this.primary,
+    required this.secondary,
     required this.primaryActionBg,
     required this.primaryContainer,
     required this.secondaryContainer,
@@ -195,6 +204,7 @@ class _ThemeSvgColorMapper extends ColorMapper {
 
     return _ThemeSvgColorMapper(
       primary: colors.primary,
+      secondary: colors.secondary,
       primaryActionBg: clinical.primaryActionBg,
       primaryContainer: colors.primaryContainer,
       secondaryContainer: colors.secondaryContainer,
@@ -210,6 +220,7 @@ class _ThemeSvgColorMapper extends ColorMapper {
   }
 
   final Color primary;
+  final Color secondary;
   final Color primaryActionBg;
   final Color primaryContainer;
   final Color secondaryContainer;
@@ -234,6 +245,7 @@ class _ThemeSvgColorMapper extends ColorMapper {
     final rgb = color.toARGB32() & 0x00FFFFFF;
     final mapped = switch (rgb) {
       0x1B4D89 => primary,
+      0x2E629E => secondary,
       0x17457C => primaryActionBg,
       0xD8E7FA => primaryContainer,
       0xE7F0FA => secondaryContainer,
@@ -255,6 +267,7 @@ class _ThemeSvgColorMapper extends ColorMapper {
   bool operator ==(Object other) {
     return other is _ThemeSvgColorMapper &&
         other.primary == primary &&
+        other.secondary == secondary &&
         other.primaryActionBg == primaryActionBg &&
         other.primaryContainer == primaryContainer &&
         other.secondaryContainer == secondaryContainer &&
@@ -271,6 +284,7 @@ class _ThemeSvgColorMapper extends ColorMapper {
   @override
   int get hashCode => Object.hash(
     primary,
+    secondary,
     primaryActionBg,
     primaryContainer,
     secondaryContainer,

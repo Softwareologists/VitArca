@@ -118,9 +118,7 @@ class _ProfileFormState extends State<ProfileForm> {
                     controller: _nameController,
                     textCapitalization: TextCapitalization.words,
                     textInputAction: TextInputAction.done,
-                    decoration: const InputDecoration(
-                      hintText: 'e.g. Priya Sharma',
-                    ),
+                    decoration: const InputDecoration(),
                     validator: (value) {
                       if (value == null || value.trim().isEmpty) {
                         return 'Please enter a profile name.';

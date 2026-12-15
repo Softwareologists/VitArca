@@ -178,10 +178,7 @@ class _ObservationEditorSheetState extends State<_ObservationEditorSheet> {
             TextFormField(
               controller: _labelController,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Test Name *',
-                hintText: 'e.g. Fasting Glucose',
-              ),
+              decoration: const InputDecoration(labelText: 'Test Name *'),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return 'Please enter a test name.';
@@ -202,10 +199,7 @@ class _ObservationEditorSheetState extends State<_ObservationEditorSheet> {
                         decimal: true,
                         signed: true,
                       ),
-                      decoration: const InputDecoration(
-                        labelText: 'Value *',
-                        hintText: 'e.g. 95',
-                      ),
+                      decoration: const InputDecoration(labelText: 'Value *'),
                       validator: (value) {
                         final raw = value?.trim() ?? '';
                         if (raw.isEmpty) return 'Required';
@@ -221,10 +215,7 @@ class _ObservationEditorSheetState extends State<_ObservationEditorSheet> {
                     flex: 2,
                     child: TextFormField(
                       controller: _unitController,
-                      decoration: const InputDecoration(
-                        labelText: 'Unit',
-                        hintText: 'e.g. mg/dL',
-                      ),
+                      decoration: const InputDecoration(labelText: 'Unit'),
                     ),
                   ),
                 ],
@@ -240,10 +231,7 @@ class _ObservationEditorSheetState extends State<_ObservationEditorSheet> {
                         decimal: true,
                         signed: true,
                       ),
-                      decoration: const InputDecoration(
-                        labelText: 'Ref Low',
-                        hintText: 'e.g. 70',
-                      ),
+                      decoration: const InputDecoration(labelText: 'Ref Low'),
                       validator: (value) {
                         final raw = value?.trim() ?? '';
                         if (raw.isEmpty) return null;
@@ -262,10 +250,7 @@ class _ObservationEditorSheetState extends State<_ObservationEditorSheet> {
                         decimal: true,
                         signed: true,
                       ),
-                      decoration: const InputDecoration(
-                        labelText: 'Ref High',
-                        hintText: 'e.g. 99',
-                      ),
+                      decoration: const InputDecoration(labelText: 'Ref High'),
                       validator: (value) {
                         final raw = value?.trim() ?? '';
                         if (raw.isEmpty) return null;
@@ -290,16 +275,12 @@ class _ObservationEditorSheetState extends State<_ObservationEditorSheet> {
                 controller: _rawRefController,
                 decoration: const InputDecoration(
                   labelText: 'Reference Text (Optional)',
-                  hintText: 'e.g. 70 - 99 or < 100',
                 ),
               ),
             ] else ...[
               TextFormField(
                 controller: _textController,
-                decoration: const InputDecoration(
-                  labelText: 'Result *',
-                  hintText: 'e.g. Negative, Reactive, Normal',
-                ),
+                decoration: const InputDecoration(labelText: 'Result *'),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
                     return 'Please enter a result.';
@@ -312,7 +293,6 @@ class _ObservationEditorSheetState extends State<_ObservationEditorSheet> {
                 controller: _rawRefController,
                 decoration: const InputDecoration(
                   labelText: 'Expected / Reference (Optional)',
-                  hintText: 'e.g. Negative',
                 ),
               ),
             ],

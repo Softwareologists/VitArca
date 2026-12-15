@@ -96,6 +96,7 @@ void main() {
         find.bySemanticsLabel('VitArca private health vault'),
         findsOneWidget,
       );
+      expect(find.textContaining('Priya'), findsNothing);
     },
   );
 

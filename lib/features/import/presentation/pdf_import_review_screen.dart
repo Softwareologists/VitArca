@@ -610,20 +610,14 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
             TextFormField(
               controller: _titleController,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Report Title *',
-                hintText: 'e.g. Complete Blood Count',
-              ),
+              decoration: const InputDecoration(labelText: 'Report Title *'),
               onChanged: controller.updateReportTitle,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _vendorController,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Lab / Source Name',
-                hintText: 'e.g. Quest Diagnostics',
-              ),
+              decoration: const InputDecoration(labelText: 'Lab / Source Name'),
               onChanged: controller.updateVendorName,
             ),
             const SizedBox(height: 12),
