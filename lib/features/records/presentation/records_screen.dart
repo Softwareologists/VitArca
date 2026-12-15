@@ -7,6 +7,7 @@ import 'package:open_health/core/errors/app_failure.dart';
 import 'package:open_health/core/fhir/fhir_provenance.dart';
 import 'package:open_health/core/fhir/fhir_record_repository.dart';
 import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:open_health/core/widgets/brand_graphics.dart';
 import 'package:open_health/core/widgets/clinical_status_badge.dart';
 import 'package:open_health/core/widgets/profile_avatar.dart';
 import 'package:open_health/features/profiles/domain/profile_models.dart';
@@ -343,10 +344,10 @@ class _RecordsScreenState extends State<RecordsScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.description_outlined,
-                            size: 48,
-                            color: colors.onSurfaceVariant,
+                          const VitArcaIllustration(
+                            kind: VitArcaIllustrationKind.emptyReports,
+                            height: 132,
+                            semanticsLabel: 'No medical records yet',
                           ),
                           const SizedBox(height: 12),
                           Text(

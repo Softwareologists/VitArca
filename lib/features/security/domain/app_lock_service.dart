@@ -283,7 +283,7 @@ class AppLockService {
   }
 
   Future<Result<void>> unlockWithBiometrics({
-    String reason = 'Unlock OpenHealth',
+    String reason = 'Unlock VitArca',
   }) async {
     final configResult = await _repository.loadConfig();
     if (configResult is Failure<AppLockConfig>) {

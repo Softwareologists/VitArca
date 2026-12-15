@@ -7,6 +7,7 @@ import 'package:open_health/app/design_tokens.dart';
 import 'package:open_health/core/errors/app_failure.dart';
 import 'package:open_health/core/fhir/fhir_resources.dart';
 import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/core/widgets/brand_graphics.dart';
 import 'package:open_health/features/backup/domain/backup_file_port.dart';
 import 'package:open_health/features/backup/domain/backup_models.dart';
 import 'package:open_health/features/backup/presentation/backup_controller.dart';
@@ -377,6 +378,14 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
           32,
         ),
         children: [
+          const Center(
+            child: VitArcaIllustration(
+              kind: VitArcaIllustrationKind.offlineQrBackup,
+              height: 112,
+              semanticsLabel: 'Encrypted backup and offline transfer',
+            ),
+          ),
+          const SizedBox(height: 12),
           if (_statusMessage != null) ...[
             Container(
               key: const ValueKey('backup_status_banner'),

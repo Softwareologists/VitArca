@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
 import 'package:open_health/core/errors/app_failure.dart';
+import 'package:open_health/core/widgets/brand_graphics.dart';
 import 'package:open_health/core/widgets/clinical_status_badge.dart';
 import 'package:open_health/features/profiles/domain/profile_models.dart';
 import 'package:open_health/features/trends/domain/trend_models.dart';
@@ -83,10 +84,10 @@ class TrendsScreen extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.show_chart_rounded,
-                      size: 48,
-                      color: colors.onSurfaceVariant,
+                    const VitArcaIllustration(
+                      kind: VitArcaIllustrationKind.emptyTrends,
+                      height: 132,
+                      semanticsLabel: 'No health trends yet',
                     ),
                     const SizedBox(height: 12),
                     Text(

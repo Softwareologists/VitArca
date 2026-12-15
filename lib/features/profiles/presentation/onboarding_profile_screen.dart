@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
+import 'package:open_health/core/widgets/brand_graphics.dart';
 import 'package:open_health/features/profiles/domain/profile_models.dart';
 import 'package:open_health/features/profiles/presentation/profile_form.dart';
 import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
@@ -57,9 +58,17 @@ class _OnboardingProfileScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  const Center(
+                    child: VitArcaIllustration(
+                      kind: VitArcaIllustrationKind.onboardingVault,
+                      height: 132,
+                      semanticsLabel: 'VitArca private health vault',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   Text(
-                    'WELCOME TO OPENHEALTH',
+                    'WELCOME TO VITARCA',
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: theme.colorScheme.primary,
                       letterSpacing: 0.8,

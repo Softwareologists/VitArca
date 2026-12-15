@@ -172,7 +172,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Locked state completely removes records from widget tree.
-      expect(find.text('OpenHealth Locked'), findsOneWidget);
+      expect(find.text('VitArca Locked'), findsOneWidget);
       expect(find.text('Priya Sharma'), findsNothing);
       expect(find.text('Priya Thyroid Panel'), findsNothing);
 
@@ -196,7 +196,7 @@ void main() {
       // 3. Correct PIN unlocks and displays records.
       await enterPin(tester, '135790');
       await tester.pumpAndSettle();
-      expect(find.text('OpenHealth Locked'), findsNothing);
+      expect(find.text('VitArca Locked'), findsNothing);
       expect(find.text('Priya Sharma'), findsOneWidget);
       expect(find.text('Priya Thyroid Panel'), findsOneWidget);
 
@@ -221,7 +221,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
 
-      expect(find.text('OpenHealth Locked'), findsOneWidget);
+      expect(find.text('VitArca Locked'), findsOneWidget);
       expect(find.text('Priya Sharma'), findsNothing);
 
       // Authenticate via biometric button.
@@ -229,7 +229,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('pin_key_biometric')));
       await tester.pumpAndSettle();
 
-      expect(find.text('OpenHealth Locked'), findsNothing);
+      expect(find.text('VitArca Locked'), findsNothing);
       expect(find.text('App Lock'), findsOneWidget);
 
       // 5. Rotate PIN via Settings -> App Lock -> Change PIN.
@@ -247,7 +247,7 @@ void main() {
       biometricClient.nextOutcome = BiometricAuthOutcome.cancelled;
       await tester.tap(find.byKey(const ValueKey('lock_now_tile')));
       await tester.pumpAndSettle();
-      expect(find.text('OpenHealth Locked'), findsOneWidget);
+      expect(find.text('VitArca Locked'), findsOneWidget);
 
       await enterPin(tester, '135790');
       expect(find.text('Incorrect PIN.'), findsOneWidget);
@@ -255,7 +255,7 @@ void main() {
       await enterPin(tester, '246810');
       await tester.pumpAndSettle();
 
-      expect(find.text('OpenHealth Locked'), findsNothing);
+      expect(find.text('VitArca Locked'), findsNothing);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Overview').last);

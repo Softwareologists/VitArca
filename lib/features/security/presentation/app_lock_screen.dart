@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:open_health/core/widgets/brand_graphics.dart';
 import 'package:open_health/features/security/domain/app_lock_models.dart';
 import 'package:open_health/features/security/presentation/app_lock_controller.dart';
 import 'package:open_health/features/security/presentation/pin_entry_view.dart';
@@ -120,7 +121,12 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
     return Scaffold(
       body: SafeArea(
         child: PinEntryView(
-          title: 'OpenHealth Locked',
+          header: const VitArcaIllustration(
+            kind: VitArcaIllustrationKind.vaultLock,
+            height: 108,
+            semanticsLabel: 'VitArca vault locked',
+          ),
+          title: 'VitArca Locked',
           subtitle: isLockedOut
               ? 'Unlock temporarily paused'
               : 'Enter your 6-digit PIN to view your health records',

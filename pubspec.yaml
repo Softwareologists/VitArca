@@ -14,6 +14,7 @@ dependencies:
   drift: ^2.26.0
   equatable: ^2.0.7
   flutter_riverpod: ^2.6.1
+  flutter_svg: ^2.0.17
   go_router: ^14.8.1
   google_mlkit_text_recognition: ^0.15.0
   http: ^1.2.2
@@ -46,6 +47,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/branding/
+    - assets/illustrations/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

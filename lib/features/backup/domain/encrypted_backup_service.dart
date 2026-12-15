@@ -58,7 +58,7 @@ class EncryptedBackupService {
     for (var i = 0; i < _magicBytes.length; i++) {
       if (archiveBytes[i] != _magicBytes[i]) {
         return const Failure(
-          ValidationFailure('Selected file is not a valid OpenHealth backup.'),
+          ValidationFailure('Selected file is not a valid VitArca backup.'),
         );
       }
     }

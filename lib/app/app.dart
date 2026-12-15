@@ -47,7 +47,7 @@ class _OpenHealthAppState extends ConsumerState<OpenHealthApp>
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
-      title: 'OpenHealth',
+      title: 'VitArca',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       scrollBehavior: const _OpenHealthScrollBehavior(),

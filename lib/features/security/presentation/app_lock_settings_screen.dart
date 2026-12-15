@@ -49,7 +49,7 @@ class AppLockSettingsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Require a 6-digit PIN or device biometrics when opening OpenHealth or returning from the background.',
+                          'Require a 6-digit PIN or device biometrics when opening VitArca or returning from the background.',
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         const SizedBox(height: 16),

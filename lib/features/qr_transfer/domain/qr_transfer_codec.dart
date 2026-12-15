@@ -134,7 +134,7 @@ class QrTransferReassembler {
     if (parts.length != 6 || parts[0] != QrTransferCodec.protocolPrefix) {
       return _progress(
         QrFrameIngestStatus.rejectedInvalidFormat,
-        errorMessage: 'Scanned QR code is not an OpenHealth transfer frame.',
+        errorMessage: 'Scanned QR code is not a VitArca transfer frame.',
       );
     }
 

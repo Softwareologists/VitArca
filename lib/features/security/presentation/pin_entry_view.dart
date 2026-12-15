@@ -8,6 +8,7 @@ class PinEntryView extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.enteredLength,
+    this.header,
     this.errorMessage,
     this.isBusy = false,
     this.isDisabled = false,
@@ -20,6 +21,7 @@ class PinEntryView extends StatelessWidget {
   final String title;
   final String subtitle;
   final int enteredLength;
+  final Widget? header;
   final String? errorMessage;
   final bool isBusy;
   final bool isDisabled;
@@ -49,19 +51,20 @@ class PinEntryView extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: colors.primaryContainer,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Icon(
-                        Icons.lock_outline_rounded,
-                        color: colors.onPrimaryContainer,
-                        size: 28,
-                      ),
-                    ),
+                    header ??
+                        Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: colors.primaryContainer,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Icon(
+                            Icons.lock_outline_rounded,
+                            color: colors.onPrimaryContainer,
+                            size: 28,
+                          ),
+                        ),
                     const SizedBox(height: 16),
                     Text(
                       title,

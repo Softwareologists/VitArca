@@ -1,0 +1,19 @@
+<svg width="240" height="150" viewBox="0 0 240 150" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="120" cy="76" r="56" fill="#D8E7FA" fill-opacity="0.65"/>
+  <rect x="30" y="46" width="66" height="72" rx="14" fill="#FFFFFF" stroke="#D3DCE8" stroke-width="1.5"/>
+  <circle cx="63" cy="68" r="10" fill="#E7F0FA" stroke="#1B4D89" stroke-width="1.5"/>
+  <rect x="46" y="86" width="34" height="5" rx="2.5" fill="#1B4D89" fill-opacity="0.35"/>
+  <rect x="52" y="96" width="22" height="4" rx="2" fill="#D3DCE8"/>
+  <rect x="144" y="42" width="66" height="76" rx="14" fill="#FFFFFF" stroke="#D3DCE8" stroke-width="1.5"/>
+  <rect x="156" y="54" width="28" height="5" rx="2.5" fill="#1B4D89" fill-opacity="0.45"/>
+  <rect x="156" y="66" width="42" height="12" rx="6" fill="#E3F4EC"/>
+  <circle cx="164" cy="72" r="3" fill="#145A38"/>
+  <rect x="171" y="70" width="20" height="4" rx="2" fill="#145A38" fill-opacity="0.7"/>
+  <rect x="156" y="85" width="42" height="12" rx="6" fill="#E9EFF7"/>
+  <rect x="164" y="89" width="24" height="4" rx="2" fill="#4A5568" fill-opacity="0.45"/>
+  <path d="M120 33L153 45V71.5C153 91.5 139.2 106.5 120 113C100.8 106.5 87 91.5 87 71.5V45L120 33Z" fill="#17457C"/>
+  <path id="keep_shield_outline" d="M120 38L147.5 48V70.5C147.5 87.5 136 99.8 120 105.4C104 99.8 92.5 87.5 92.5 70.5V48L120 38Z" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1.75" stroke-linejoin="round"/>
+  <rect x="97" y="64" width="46" height="16" rx="8" fill="#5DD39E" fill-opacity="0.22"/>
+  <path id="keep_pulse" d="M100 79C107 79 109.5 69 116.5 69C122.5 69 126 75 132 70L139 64" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="139" cy="64" r="4.2" fill="#5DD39E"/>
+</svg>

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
 import 'package:open_health/core/normalization/unit_preferences.dart';
+import 'package:open_health/core/widgets/brand_graphics.dart';
 import 'package:open_health/features/ingestion/domain/pdf_retention_policy.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -230,6 +231,19 @@ class SettingsScreen extends StatelessWidget {
                   ? colors.onPrimaryContainer
                   : colors.onSurfaceVariant,
               onTap: onOpenAppLock ?? () {},
+            ),
+          ),
+          const SizedBox(height: 28),
+          Center(
+            child: Column(
+              children: [
+                const VitArcaWordmark(markSize: 24, fontSize: 16),
+                const SizedBox(height: 4),
+                Text(
+                  'Private, local-first health vault',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ),
           ),
         ],

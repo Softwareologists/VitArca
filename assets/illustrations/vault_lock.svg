@@ -1,0 +1,11 @@
+<svg width="240" height="150" viewBox="0 0 240 150" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="120" cy="75" r="54" fill="#D8E7FA" fill-opacity="0.5"/>
+  <circle cx="120" cy="75" r="40" stroke="#1B4D89" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <path d="M120 34L150 45V71C150 90 137.5 104 120 110C102.5 104 90 90 90 71V45L120 34Z" fill="#FFFFFF" stroke="#1B4D89" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M111 67V60C111 55.029 115.029 51 120 51C124.971 51 129 55.029 129 60V67" stroke="#1B4D89" stroke-width="3" stroke-linecap="round"/>
+  <rect x="106" y="67" width="28" height="22" rx="6" fill="#17457C"/>
+  <circle id="keep_keyhole_dot" cx="120" cy="76.5" r="2.8" fill="#FFFFFF"/>
+  <rect id="keep_keyhole_slot" x="118.8" y="78" width="2.4" height="5" rx="1.2" fill="#FFFFFF"/>
+  <circle cx="151" cy="96" r="11" fill="#E3F4EC" stroke="#145A38" stroke-width="1.5"/>
+  <path d="M146.5 96L149.5 99L155.5 93" stroke="#145A38" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
