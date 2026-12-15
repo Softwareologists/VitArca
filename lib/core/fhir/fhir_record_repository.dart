@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
@@ -103,6 +104,43 @@ class ProfileMetricOverview extends Equatable {
   ];
 }
 
+class ObservationSummary extends Equatable {
+  const ObservationSummary({
+    required this.id,
+    required this.profileId,
+    required this.canonicalCode,
+    required this.effectiveDate,
+    required this.sourceType,
+    required this.sourceName,
+    this.reportId,
+    this.normalizedValue,
+    this.normalizedUnit,
+  });
+
+  final String id;
+  final String profileId;
+  final String? reportId;
+  final String canonicalCode;
+  final DateTime effectiveDate;
+  final double? normalizedValue;
+  final String? normalizedUnit;
+  final RecordSourceType sourceType;
+  final String sourceName;
+
+  @override
+  List<Object?> get props => [
+    id,
+    profileId,
+    reportId,
+    canonicalCode,
+    effectiveDate,
+    normalizedValue,
+    normalizedUnit,
+    sourceType,
+    sourceName,
+  ];
+}
+
 abstract class FhirRecordRepository {
   Future<Result<void>> savePatient(FhirPatient patient);
 
@@ -114,6 +152,23 @@ abstract class FhirRecordRepository {
   });
 
   Future<Result<void>> saveStandaloneObservation(FhirObservation observation);
+
+  Future<Result<void>> saveStandaloneObservations(
+    List<FhirObservation> observations,
+  );
+
+  Future<Result<List<ObservationSummary>>> listObservationSummaries({
+    required String profileId,
+    String? canonicalCode,
+    RecordSourceType? sourceType,
+    DateTime? from,
+    DateTime? to,
+  });
+
+  Future<Result<int>> deleteStandaloneObservations({
+    required String profileId,
+    required Iterable<String> observationIds,
+  });
 
   Future<Result<List<FhirDiagnosticReport>>> listReportsForProfile(
     String profileId,

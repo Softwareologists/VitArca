@@ -1,0 +1,626 @@
+import 'dart:convert';
+
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/health_sync/health_data_type.dart';
+import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
+import 'package:vitarca/core/health_sync/health_platform.dart';
+import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
+import 'package:vitarca/core/health_sync/health_record.dart';
+import 'package:vitarca/core/health_sync/health_record_deduplicator.dart';
+import 'package:vitarca/core/health_sync/health_record_mapper.dart';
+import 'package:vitarca/core/health_sync/health_sync_models.dart';
+import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
+import 'package:vitarca/core/health_sync/health_sync_state_store.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/utils/result.dart';
+
+class HealthSyncOrchestrator {
+  HealthSyncOrchestrator({
+    required this._registry,
+    required this._repository,
+    required this._store,
+    required this._preferences,
+    required this._normalizer,
+    this._mapper = const HealthRecordMapper(),
+    this._deduplicator = const HealthRecordDeduplicator(),
+    DateTime Function()? clock,
+    this.initialBackfill = const Duration(days: 90),
+    this.maxPagesPerStep = 200,
+  }) : _clock = clock ?? DateTime.now;
+
+  final HealthDataTypeRegistry _registry;
+  final FhirRecordRepository _repository;
+  final HealthSyncStateStore _store;
+  final HealthSyncPreferencesRepository _preferences;
+  final MetricNormalizer _normalizer;
+  final HealthRecordMapper _mapper;
+  final HealthRecordDeduplicator _deduplicator;
+  final DateTime Function() _clock;
+  final Duration initialBackfill;
+  final int maxPagesPerStep;
+
+  Future<Result<HealthSyncSummary?>> lastSummary({
+    required String profileId,
+    required HealthPlatform platform,
+  }) async {
+    final raw = await _store.read(
+      HealthSyncKeys.lastReport(profileId, platform),
+    );
+    switch (raw) {
+      case Failure<String?>(:final error):
+        return Failure(error);
+      case Success<String?>(:final value):
+        if (value == null) return const Success(null);
+        try {
+          return Success(
+            HealthSyncSummary.fromJson(
+              jsonDecode(value) as Map<String, Object?>,
+            ),
+          );
+        } catch (_) {
+          return const Success(null);
+        }
+    }
+  }
+
+  Future<Result<HealthSyncReport>> sync({
+    required HealthPlatformAdapter adapter,
+    required String profileId,
+  }) async {
+    final startedAt = _clock();
+    final platform = adapter.platform;
+
+    final availability = await adapter.checkAvailability();
+    if (availability is Failure<HealthPlatformAvailability>) {
+      return Failure(availability.error);
+    }
+    final availabilityValue =
+        (availability as Success<HealthPlatformAvailability>).value;
+    if (!availabilityValue.isAvailable) {
+      return Success(
+        HealthSyncReport(
+          profileId: profileId,
+          platform: platform,
+          availability: availabilityValue,
+          startedAt: startedAt,
+          finishedAt: _clock(),
+        ),
+      );
+    }
+
+    final prefsResult = await _preferences.load(
+      profileId: profileId,
+      platform: platform,
+    );
+    if (prefsResult is Failure<Map<String, HealthSyncToggle>>) {
+      return Failure(prefsResult.error);
+    }
+    final toggles =
+        (prefsResult as Success<Map<String, HealthSyncToggle>>).value;
+
+    final importKeys = <String>[];
+    final exportKeys = <String>[];
+    for (final key in _registry.platformKeysFor(platform)) {
+      final toggle = toggles[key];
+      if (toggle == null) continue;
+      if (toggle.importEnabled) importKeys.add(key);
+      if (toggle.exportEnabled && _registry.keySupportsExport(platform, key)) {
+        exportKeys.add(key);
+      }
+    }
+    final hooks = [
+      for (final hook in adapter.clinicalHooks)
+        if (toggles[hook.id]?.importEnabled ?? false) hook,
+    ];
+
+    final steps = <HealthSyncStepReport>[];
+    if (importKeys.isNotEmpty || exportKeys.isNotEmpty) {
+      final granted = await adapter.grantedPermissions(
+        HealthPermissionSet(
+          read: importKeys.toSet(),
+          write: exportKeys.toSet(),
+        ),
+      );
+      if (granted is Failure<HealthPermissionSet>) {
+        return Failure(granted.error);
+      }
+      final grants = (granted as Success<HealthPermissionSet>).value;
+
+      for (final key in importKeys) {
+        steps.add(
+          grants.read.contains(key)
+              ? await _importKey(adapter, profileId, key)
+              : _permissionRequired(key, HealthSyncDirection.import),
+        );
+      }
+      for (final key in exportKeys) {
+        steps.add(
+          grants.write.contains(key)
+              ? await _exportKey(adapter, profileId, key)
+              : _permissionRequired(key, HealthSyncDirection.export),
+        );
+      }
+    }
+    for (final hook in hooks) {
+      steps.add(await _importClinical(adapter, hook, profileId));
+    }
+
+    final report = HealthSyncReport(
+      profileId: profileId,
+      platform: platform,
+      availability: availabilityValue,
+      startedAt: startedAt,
+      finishedAt: _clock(),
+      steps: steps,
+    );
+    final persisted = await _store.write(
+      HealthSyncKeys.lastReport(profileId, platform),
+      jsonEncode(HealthSyncSummary.fromReport(report).toJson()),
+    );
+    if (persisted is Failure<void>) return Failure(persisted.error);
+    return Success(report);
+  }
+
+  HealthSyncStepReport _permissionRequired(
+    String key,
+    HealthSyncDirection direction,
+  ) {
+    return HealthSyncStepReport(
+      platformKey: key,
+      direction: direction,
+      status: HealthSyncStepStatus.permissionRequired,
+      failure: const AuthFailure('Permission has not been granted.'),
+    );
+  }
+
+  HealthSyncStepReport _failed(
+    String key,
+    HealthSyncDirection direction,
+    AppFailure failure, {
+    _IngestCounts counts = const _IngestCounts(),
+  }) {
+    return HealthSyncStepReport(
+      platformKey: key,
+      direction: direction,
+      status: failure is AuthFailure
+          ? HealthSyncStepStatus.permissionRequired
+          : HealthSyncStepStatus.failed,
+      imported: counts.imported,
+      updated: counts.updated,
+      duplicatesSkipped: counts.duplicates,
+      echoesSkipped: counts.echoes,
+      deleted: counts.deleted,
+      failure: failure,
+    );
+  }
+
+  Future<HealthSyncStepReport> _importKey(
+    HealthPlatformAdapter adapter,
+    String profileId,
+    String key,
+  ) async {
+    final platform = adapter.platform;
+    final types = _registry.typesForKey(platform, key);
+    final typesById = {for (final type in types) type.id: type};
+    final checkpointKey = HealthSyncKeys.checkpoint(profileId, platform, key);
+
+    final stored = await _store.read(checkpointKey);
+    if (stored is Failure<String?>) {
+      return _failed(key, HealthSyncDirection.import, stored.error);
+    }
+    var checkpoint = (stored as Success<String?>).value;
+    var restarted = false;
+    var counts = const _IngestCounts();
+
+    for (var page = 0; page < maxPagesPerStep; page++) {
+      final read = await adapter.read(
+        HealthReadRequest(
+          platformKey: key,
+          checkpoint: checkpoint,
+          since: _clock().subtract(initialBackfill),
+        ),
+      );
+      if (read is Failure<HealthReadBatch>) {
+        return _failed(
+          key,
+          HealthSyncDirection.import,
+          read.error,
+          counts: counts,
+        );
+      }
+      final batch = (read as Success<HealthReadBatch>).value;
+
+      if (batch.checkpointExpired) {
+        if (restarted) {
+          return _failed(
+            key,
+            HealthSyncDirection.import,
+            const PlatformFailure('Sync checkpoint kept expiring.'),
+            counts: counts,
+          );
+        }
+        restarted = true;
+        checkpoint = null;
+        final cleared = await _store.delete(checkpointKey);
+        if (cleared is Failure<void>) {
+          return _failed(key, HealthSyncDirection.import, cleared.error);
+        }
+        continue;
+      }
+
+      final incoming = <_Incoming>[];
+      for (final record in batch.records) {
+        final type = typesById[record.typeId];
+        if (type == null) continue;
+        incoming.add(
+          _Incoming(
+            observation: _mapper.toObservation(
+              profileId: profileId,
+              platform: platform,
+              type: type,
+              record: record,
+            ),
+            policy: type.dedup,
+            clientRecordId: record.clientRecordId,
+          ),
+        );
+      }
+
+      final ingested = await _ingest(profileId, incoming);
+      if (ingested is Failure<_IngestCounts>) {
+        return _failed(
+          key,
+          HealthSyncDirection.import,
+          ingested.error,
+          counts: counts,
+        );
+      }
+      counts = counts.plus((ingested as Success<_IngestCounts>).value);
+
+      if (batch.deletedPlatformRecordIds.isNotEmpty) {
+        final ids = [
+          for (final rawId in batch.deletedPlatformRecordIds)
+            for (final type in types)
+              HealthRecordMapper.observationId(
+                profileId: profileId,
+                platform: platform,
+                typeId: type.id,
+                platformRecordId: rawId,
+              ),
+        ];
+        final removed = await _repository.deleteStandaloneObservations(
+          profileId: profileId,
+          observationIds: ids,
+        );
+        if (removed is Failure<int>) {
+          return _failed(
+            key,
+            HealthSyncDirection.import,
+            removed.error,
+            counts: counts,
+          );
+        }
+        counts = counts.plus(
+          _IngestCounts(deleted: (removed as Success<int>).value),
+        );
+      }
+
+      final next = batch.nextCheckpoint;
+      if (next != null) {
+        final saved = await _store.write(checkpointKey, next);
+        if (saved is Failure<void>) {
+          return _failed(
+            key,
+            HealthSyncDirection.import,
+            saved.error,
+            counts: counts,
+          );
+        }
+        checkpoint = next;
+      }
+      if (!batch.hasMore) break;
+    }
+
+    return HealthSyncStepReport(
+      platformKey: key,
+      direction: HealthSyncDirection.import,
+      status: HealthSyncStepStatus.synced,
+      imported: counts.imported,
+      updated: counts.updated,
+      duplicatesSkipped: counts.duplicates,
+      echoesSkipped: counts.echoes,
+      deleted: counts.deleted,
+    );
+  }
+
+  Future<HealthSyncStepReport> _importClinical(
+    HealthPlatformAdapter adapter,
+    HealthClinicalHook hook,
+    String profileId,
+  ) async {
+    final checkpointKey = HealthSyncKeys.clinicalCheckpoint(
+      profileId,
+      adapter.platform,
+      hook.id,
+    );
+    final stored = await _store.read(checkpointKey);
+    if (stored is Failure<String?>) {
+      return _failed(hook.id, HealthSyncDirection.import, stored.error);
+    }
+    final fetched = await hook.fetch(
+      profileId: profileId,
+      checkpoint: (stored as Success<String?>).value,
+    );
+    if (fetched is Failure<HealthClinicalBatch>) {
+      return _failed(hook.id, HealthSyncDirection.import, fetched.error);
+    }
+    final batch = (fetched as Success<HealthClinicalBatch>).value;
+    final ingested = await _ingest(profileId, [
+      for (final observation in batch.observations)
+        _Incoming(observation: observation, policy: const HealthDedupPolicy()),
+    ]);
+    if (ingested is Failure<_IngestCounts>) {
+      return _failed(hook.id, HealthSyncDirection.import, ingested.error);
+    }
+    final counts = (ingested as Success<_IngestCounts>).value;
+    final next = batch.nextCheckpoint;
+    if (next != null) {
+      final saved = await _store.write(checkpointKey, next);
+      if (saved is Failure<void>) {
+        return _failed(hook.id, HealthSyncDirection.import, saved.error);
+      }
+    }
+    return HealthSyncStepReport(
+      platformKey: hook.id,
+      direction: HealthSyncDirection.import,
+      status: HealthSyncStepStatus.synced,
+      imported: counts.imported,
+      updated: counts.updated,
+      duplicatesSkipped: counts.duplicates,
+      echoesSkipped: counts.echoes,
+    );
+  }
+
+  Future<Result<_IngestCounts>> _ingest(
+    String profileId,
+    List<_Incoming> incoming,
+  ) async {
+    if (incoming.isEmpty) return const Success(_IngestCounts());
+
+    final normalized = <_Incoming, NormalizedObservation>{
+      for (final item in incoming)
+        item: _normalizer.normalizeObservation(item.observation),
+    };
+
+    final windows = <String, ({DateTime from, DateTime to})>{};
+    for (final item in incoming) {
+      final code = normalized[item]!.canonicalCode;
+      final time = item.observation.effectiveDateTime;
+      final tolerance = item.policy.timeTolerance;
+      final current = windows[code];
+      final from = time.subtract(tolerance);
+      final to = time.add(tolerance);
+      windows[code] = current == null
+          ? (from: from, to: to)
+          : (
+              from: from.isBefore(current.from) ? from : current.from,
+              to: to.isAfter(current.to) ? to : current.to,
+            );
+    }
+
+    final candidates = <String, List<ObservationSummary>>{};
+    for (final entry in windows.entries) {
+      final listed = await _repository.listObservationSummaries(
+        profileId: profileId,
+        canonicalCode: entry.key,
+        from: entry.value.from,
+        to: entry.value.to,
+      );
+      if (listed is Failure<List<ObservationSummary>>) {
+        return Failure(listed.error);
+      }
+      candidates[entry.key] = [
+        ...(listed as Success<List<ObservationSummary>>).value,
+      ];
+    }
+
+    final ordered = [...incoming]
+      ..sort(
+        (a, b) => a.observation.effectiveDateTime.compareTo(
+          b.observation.effectiveDateTime,
+        ),
+      );
+
+    final toSave = <String, FhirObservation>{};
+    var counts = const _IngestCounts();
+
+    for (final item in ordered) {
+      final observation = item.observation;
+      final norm = normalized[item]!;
+      final pool = candidates[norm.canonicalCode]!;
+      final time = observation.effectiveDateTime;
+
+      final sameId = pool.where((c) => c.id == observation.id).firstOrNull;
+      if (sameId != null) {
+        if (_isUnchanged(sameId, observation, norm)) continue;
+        pool.remove(sameId);
+        pool.add(_summaryFor(observation, norm));
+        toSave[observation.id] = observation;
+        counts = counts.plus(const _IngestCounts(updated: 1));
+        continue;
+      }
+
+      if (item.clientRecordId != null &&
+          pool.any((c) => c.id == item.clientRecordId)) {
+        counts = counts.plus(const _IngestCounts(echoes: 1));
+        continue;
+      }
+
+      final duplicate = pool.any(
+        (existing) => _deduplicator.isDuplicate(
+          policy: item.policy,
+          time: time,
+          normalizedValue: norm.normalizedValue,
+          existing: existing,
+        ),
+      );
+      if (duplicate) {
+        counts = counts.plus(const _IngestCounts(duplicates: 1));
+        continue;
+      }
+
+      pool.add(_summaryFor(observation, norm));
+      toSave[observation.id] = observation;
+      counts = counts.plus(const _IngestCounts(imported: 1));
+    }
+
+    if (toSave.isNotEmpty) {
+      final saved = await _repository.saveStandaloneObservations(
+        toSave.values.toList(),
+      );
+      if (saved is Failure<void>) return Failure(saved.error);
+    }
+    return Success(counts);
+  }
+
+  bool _isUnchanged(
+    ObservationSummary existing,
+    FhirObservation observation,
+    NormalizedObservation normalized,
+  ) {
+    final existingValue = existing.normalizedValue;
+    final value = normalized.normalizedValue;
+    final sameValue = existingValue == null || value == null
+        ? existingValue == value
+        : (existingValue - value).abs() < 1e-9;
+    return sameValue &&
+        existing.effectiveDate.millisecondsSinceEpoch ==
+            observation.effectiveDateTime.millisecondsSinceEpoch &&
+        existing.sourceName == observation.provenance.sourceName;
+  }
+
+  ObservationSummary _summaryFor(
+    FhirObservation observation,
+    NormalizedObservation normalized,
+  ) {
+    return ObservationSummary(
+      id: observation.id,
+      profileId: observation.patientId,
+      reportId: observation.reportId,
+      canonicalCode: normalized.canonicalCode,
+      effectiveDate: observation.effectiveDateTime,
+      normalizedValue: normalized.normalizedValue,
+      normalizedUnit: normalized.normalizedUnit,
+      sourceType: observation.provenance.sourceType,
+      sourceName: observation.provenance.sourceName,
+    );
+  }
+
+  Future<HealthSyncStepReport> _exportKey(
+    HealthPlatformAdapter adapter,
+    String profileId,
+    String key,
+  ) async {
+    final platform = adapter.platform;
+    final ledgerKey = HealthSyncKeys.exportLedger(profileId, platform, key);
+    final stored = await _store.read(ledgerKey);
+    if (stored is Failure<String?>) {
+      return _failed(key, HealthSyncDirection.export, stored.error);
+    }
+    final rawLedger = (stored as Success<String?>).value;
+    final ledger = <String>{
+      if (rawLedger != null) ...(jsonDecode(rawLedger) as List).cast<String>(),
+    };
+
+    final now = _clock();
+    final pending = <HealthRecord>[];
+    for (final type in _registry.typesForKey(platform, key)) {
+      if (!type.supportsExport) continue;
+      final listed = await _repository.listObservationSummaries(
+        profileId: profileId,
+        canonicalCode: type.loincCode,
+        to: now,
+      );
+      if (listed is Failure<List<ObservationSummary>>) {
+        return _failed(key, HealthSyncDirection.export, listed.error);
+      }
+      for (final summary
+          in (listed as Success<List<ObservationSummary>>).value) {
+        if (_isPlatformSourced(summary.sourceType)) continue;
+        if (ledger.contains(summary.id)) continue;
+        final record = _mapper.toExportRecord(type: type, summary: summary);
+        if (record != null) pending.add(record);
+      }
+    }
+    if (pending.isEmpty) {
+      return HealthSyncStepReport(
+        platformKey: key,
+        direction: HealthSyncDirection.export,
+        status: HealthSyncStepStatus.synced,
+      );
+    }
+
+    final written = await adapter.write(
+      HealthWriteRequest(platformKey: key, records: pending),
+    );
+    if (written is Failure<HealthWriteResult>) {
+      return _failed(key, HealthSyncDirection.export, written.error);
+    }
+    final newlyWritten =
+        (written as Success<HealthWriteResult>).value.writtenClientRecordIds;
+    ledger.addAll(newlyWritten);
+    final saved = await _store.write(ledgerKey, jsonEncode(ledger.toList()));
+    if (saved is Failure<void>) {
+      return _failed(key, HealthSyncDirection.export, saved.error);
+    }
+    return HealthSyncStepReport(
+      platformKey: key,
+      direction: HealthSyncDirection.export,
+      status: HealthSyncStepStatus.synced,
+      exported: newlyWritten.length,
+    );
+  }
+
+  bool _isPlatformSourced(RecordSourceType type) =>
+      type == RecordSourceType.healthConnect ||
+      type == RecordSourceType.healthKit;
+}
+
+class _Incoming {
+  const _Incoming({
+    required this.observation,
+    required this.policy,
+    this.clientRecordId,
+  });
+
+  final FhirObservation observation;
+  final HealthDedupPolicy policy;
+  final String? clientRecordId;
+}
+
+class _IngestCounts {
+  const _IngestCounts({
+    this.imported = 0,
+    this.updated = 0,
+    this.duplicates = 0,
+    this.echoes = 0,
+    this.deleted = 0,
+  });
+
+  final int imported;
+  final int updated;
+  final int duplicates;
+  final int echoes;
+  final int deleted;
+
+  _IngestCounts plus(_IngestCounts other) => _IngestCounts(
+    imported: imported + other.imported,
+    updated: updated + other.updated,
+    duplicates: duplicates + other.duplicates,
+    echoes: echoes + other.echoes,
+    deleted: deleted + other.deleted,
+  );
+}

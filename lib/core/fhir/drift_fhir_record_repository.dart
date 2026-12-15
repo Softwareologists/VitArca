@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
@@ -263,6 +264,128 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
     } catch (error) {
       return Failure(
         StorageFailure('Failed to save observation: $error', cause: error),
+      );
+    }
+  }
+
+  @override
+  Future<Result<void>> saveStandaloneObservations(
+    List<FhirObservation> observations,
+  ) async {
+    final prepared = <(_NormalizedRow, Uint8List)>[];
+    for (final observation in observations) {
+      final normalized = _normalizer.normalizeObservation(observation);
+      final encoded = await _payloadCodec.encodeJson(
+        normalized.observation.toJson(),
+      );
+      if (encoded is Failure<Uint8List>) return Failure(encoded.error);
+      prepared.add((
+        _NormalizedRow(normalized),
+        (encoded as Success<Uint8List>).value,
+      ));
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await _db.transaction(() async {
+        for (final (row, blob) in prepared) {
+          await _db
+              .into(_db.observationsIndex)
+              .insertOnConflictUpdate(row.toCompanion(blob, now));
+        }
+      });
+      return const Success(null);
+    } catch (error) {
+      return Failure(
+        StorageFailure('Failed to save observations: $error', cause: error),
+      );
+    }
+  }
+
+  @override
+  Future<Result<List<ObservationSummary>>> listObservationSummaries({
+    required String profileId,
+    String? canonicalCode,
+    RecordSourceType? sourceType,
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    try {
+      final rows =
+          await (_db.select(_db.observationsIndex)
+                ..where((o) {
+                  var predicate = o.profileId.equals(profileId);
+                  if (canonicalCode != null) {
+                    predicate &= o.canonicalCode.equals(canonicalCode);
+                  }
+                  if (sourceType != null) {
+                    predicate &= o.sourceType.equals(sourceType.wireValue);
+                  }
+                  if (from != null) {
+                    predicate &= o.effectiveDate.isBiggerOrEqualValue(
+                      from.millisecondsSinceEpoch,
+                    );
+                  }
+                  if (to != null) {
+                    predicate &= o.effectiveDate.isSmallerOrEqualValue(
+                      to.millisecondsSinceEpoch,
+                    );
+                  }
+                  return predicate;
+                })
+                ..orderBy([(o) => OrderingTerm.asc(o.effectiveDate)]))
+              .get();
+      return Success([
+        for (final row in rows)
+          ObservationSummary(
+            id: row.id,
+            profileId: row.profileId,
+            reportId: row.reportId,
+            canonicalCode: row.canonicalCode,
+            effectiveDate: DateTime.fromMillisecondsSinceEpoch(
+              row.effectiveDate,
+              isUtc: true,
+            ),
+            normalizedValue: row.valueNumeric,
+            normalizedUnit: row.unit,
+            sourceType: RecordSourceType.fromWire(row.sourceType),
+            sourceName: row.sourceName,
+          ),
+      ]);
+    } catch (error) {
+      return Failure(
+        StorageFailure(
+          'Failed to list observation summaries: $error',
+          cause: error,
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<Result<int>> deleteStandaloneObservations({
+    required String profileId,
+    required Iterable<String> observationIds,
+  }) async {
+    final ids = observationIds.toSet();
+    if (ids.isEmpty) return const Success(0);
+    try {
+      var deleted = 0;
+      final all = ids.toList();
+      for (var start = 0; start < all.length; start += 500) {
+        final chunk = all.skip(start).take(500).toList();
+        deleted +=
+            await (_db.delete(_db.observationsIndex)..where(
+                  (o) =>
+                      o.profileId.equals(profileId) &
+                      o.id.isIn(chunk) &
+                      o.reportId.isNull(),
+                ))
+                .go();
+      }
+      return Success(deleted);
+    } catch (error) {
+      return Failure(
+        StorageFailure('Failed to delete observations: $error', cause: error),
       );
     }
   }
