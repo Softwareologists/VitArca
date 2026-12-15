@@ -21,6 +21,11 @@ import 'package:vitarca/features/import/presentation/pdf_import_controller.dart'
 import 'package:vitarca/features/ingestion/data/ingestion_providers.dart';
 import 'package:vitarca/features/parsing/data/parsing_providers.dart';
 import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:vitarca/features/pdf_report/data/method_channel_pdf_share_port.dart';
+import 'package:vitarca/features/pdf_report/data/pdf_report_providers.dart';
+import 'package:vitarca/features/pdf_report/domain/pdf_report_service.dart';
+import 'package:vitarca/features/pdf_report/domain/unified_report_aggregator.dart';
+import 'package:vitarca/features/pdf_report/presentation/pdf_report_controller.dart';
 import 'package:vitarca/features/profiles/data/profile_providers.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 import 'package:vitarca/features/qr_transfer/data/qr_transfer_providers.dart';
@@ -98,6 +103,22 @@ Future<List<Override>> createAppOverrides() async {
     ),
     healthSyncServicePortProvider.overrideWith(
       (ref) => ref.watch(healthSyncServiceProvider),
+    ),
+    pdfReportServicePortProvider.overrideWith(
+      (ref) => PdfReportService(
+        aggregator: UnifiedReportAggregator(
+          recordRepository: ref.watch(fhirRecordRepositoryProvider),
+          profileRepository: ref.watch(profileRepositoryProvider),
+          metricNormalizer: ref.watch(metricNormalizerProvider),
+          formatter: ref.watch(metricDisplayFormatterProvider),
+        ),
+        renderer: ref.watch(pdfReportRendererProvider),
+      ),
+    ),
+    pdfSharePortProvider.overrideWith(
+      (ref) => MethodChannelPdfSharePort(
+        filePort: ref.watch(backupFilePortConcreteProvider),
+      ),
     ),
     qrFhirBundleServicePortProvider.overrideWith(
       (ref) => ref.watch(fhirBundleServiceProvider),

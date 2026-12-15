@@ -24,7 +24,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - [x] **T15**: Zero-Knowledge Cloud Auto-Backup (Google Drive & iCloud Drive) *(depends on T14)*
 - [x] **T16**: Extensible Health Sync Core, Data Type Registry & Dedup Engine *(depends on T3)*
 - [x] **T17**: Android Health Connect & Apple HealthKit Adapters + Sync UI *(depends on T9, T16)*
-- [ ] **T18**: Unified Multi-Source PDF Report Generator (Snapshot & Trend Summary) *(depends on T12, T17)*
+- [x] **T18**: Unified Multi-Source PDF Report Generator (Snapshot & Trend Summary) *(depends on T12, T17)*
 
 ---
 

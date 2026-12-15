@@ -18,6 +18,7 @@ Future<void> showExportShareSheet(
   BuildContext context, {
   required ProfileSummary profile,
   ValueChanged<ExportScope>? onShareViaDynamicQr,
+  ValueChanged<ExportScope>? onOpenPdfReport,
   VoidCallback? onScanQrToReceive,
   VoidCallback? onOpenLocalBackup,
   BackupFilePort? filePort,
@@ -31,6 +32,7 @@ Future<void> showExportShareSheet(
     builder: (sheetContext) => _ExportShareSheet(
       profile: profile,
       onShareViaDynamicQr: onShareViaDynamicQr,
+      onOpenPdfReport: onOpenPdfReport,
       onScanQrToReceive: onScanQrToReceive,
       onOpenLocalBackup: onOpenLocalBackup,
       filePort: filePort,
@@ -43,6 +45,7 @@ class _ExportShareSheet extends ConsumerStatefulWidget {
   const _ExportShareSheet({
     required this.profile,
     this.onShareViaDynamicQr,
+    this.onOpenPdfReport,
     this.onScanQrToReceive,
     this.onOpenLocalBackup,
     this.filePort,
@@ -51,6 +54,7 @@ class _ExportShareSheet extends ConsumerStatefulWidget {
 
   final ProfileSummary profile;
   final ValueChanged<ExportScope>? onShareViaDynamicQr;
+  final ValueChanged<ExportScope>? onOpenPdfReport;
   final VoidCallback? onScanQrToReceive;
   final VoidCallback? onOpenLocalBackup;
   final BackupFilePort? filePort;
@@ -238,10 +242,18 @@ class _ExportShareSheetState extends ConsumerState<_ExportShareSheet> {
               icon: Icons.picture_as_pdf_outlined,
               title: 'Doctor Summary PDF',
               subtitle: 'Printable summary & trends for WhatsApp, email, or clinic visits.',
-              onTap: () => _showComingSoon(
-                'Doctor Summary PDF',
-                'the upcoming PDF report update',
-              ),
+              onTap: () {
+                final callback = widget.onOpenPdfReport;
+                if (callback == null) {
+                  _showComingSoon(
+                    'Doctor Summary PDF',
+                    'the upcoming PDF report update',
+                  );
+                  return;
+                }
+                Navigator.of(context).pop();
+                callback(_scope);
+              },
             ),
             const SizedBox(height: 10),
             _ExportOptionCard(

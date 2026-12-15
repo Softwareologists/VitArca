@@ -1,0 +1,385 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:vitarca/features/pdf_report/presentation/pdf_report_controller.dart';
+
+class PdfReportScreen extends ConsumerStatefulWidget {
+  const PdfReportScreen({
+    super.key,
+    required this.profileId,
+    required this.profileDisplayName,
+    this.initialMode = PdfReportMode.latestSnapshot,
+    this.initialDateRange = PdfReportDateRange.last12Months,
+  });
+
+  final String profileId;
+  final String profileDisplayName;
+  final PdfReportMode initialMode;
+  final PdfReportDateRange initialDateRange;
+
+  @override
+  ConsumerState<PdfReportScreen> createState() => _PdfReportScreenState();
+}
+
+class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
+  PdfReportInitArgs get _args => PdfReportInitArgs(
+    profileId: widget.profileId,
+    initialMode: widget.initialMode,
+    initialDateRange: widget.initialDateRange,
+  );
+
+  Future<void> _pickCustomRange(PdfReportController controller) async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: now,
+      initialDateRange: DateTimeRange(
+        start: now.subtract(const Duration(days: 90)),
+        end: now,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    controller.setDateRange(
+      PdfReportDateRange.custom,
+      customStart: picked.start,
+      customEnd: picked.end,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final clinical = context.clinicalColors;
+    final layout = context.layoutTokens;
+
+    final stateAsync = ref.watch(pdfReportControllerProvider(_args));
+    final controller = ref.read(pdfReportControllerProvider(_args).notifier);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Doctor Summary PDF')),
+      body: stateAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('Unable to load report options: $error'),
+          ),
+        ),
+        data: (ui) {
+          final filter = ui.filter;
+          final available = ui.availableFilters;
+          final report = ui.generatedReport;
+          final shareAvailable = ref.watch(pdfSharePortProvider) != null;
+
+          return ListView(
+            padding: EdgeInsets.fromLTRB(
+              layout.pageHorizontalPadding,
+              12,
+              layout.pageHorizontalPadding,
+              32,
+            ),
+            children: [
+              Text(
+                'Exporting for ${widget.profileDisplayName}',
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Combines lab PDFs, medical devices, and health platform vitals with normalized units and full provenance.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 16),
+              const _SectionLabel('Report Format'),
+              SegmentedButton<PdfReportMode>(
+                key: const ValueKey('pdf_report_mode_segmented'),
+                showSelectedIcon: false,
+                segments: [
+                  for (final mode in PdfReportMode.values)
+                    ButtonSegment<PdfReportMode>(
+                      value: mode,
+                      label: Text(mode.label),
+                    ),
+                ],
+                selected: {filter.mode},
+                onSelectionChanged: ui.isGenerating
+                    ? null
+                    : (selection) {
+                        if (selection.isNotEmpty) {
+                          controller.setMode(selection.first);
+                        }
+                      },
+              ),
+              const SizedBox(height: 18),
+              const _SectionLabel('Date Range'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final range in PdfReportDateRange.values)
+                    ChoiceChip(
+                      label: Text(_rangeChipLabel(range, filter)),
+                      selected: filter.dateRange == range,
+                      onSelected: ui.isGenerating
+                          ? null
+                          : (_) {
+                              if (range == PdfReportDateRange.custom) {
+                                _pickCustomRange(controller);
+                              } else {
+                                controller.setDateRange(range);
+                              }
+                            },
+                    ),
+                ],
+              ),
+              if (available.sourceTypes.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                const _SectionLabel('Included Sources'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final sourceType
+                        in available.sourceTypes.toList()
+                          ..sort((a, b) => a.index.compareTo(b.index)))
+                      FilterChip(
+                        key: ValueKey(
+                          'pdf_source_chip_${sourceType.wireValue}',
+                        ),
+                        label: Text(_sourceLabel(sourceType)),
+                        selected:
+                            filter.includedSourceTypes.isEmpty ||
+                            filter.includedSourceTypes.contains(sourceType),
+                        onSelected: ui.isGenerating
+                            ? null
+                            : (_) => controller.toggleSourceType(sourceType),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              Card(
+                child: SwitchListTile.adaptive(
+                  key: const ValueKey('pdf_out_of_range_switch'),
+                  title: const Text('Out-of-range metrics only'),
+                  subtitle: const Text(
+                    'Focus the report on flagged or abnormal findings',
+                  ),
+                  value: filter.includeOutOfRangeOnly,
+                  onChanged: ui.isGenerating
+                      ? null
+                      : controller.setOutOfRangeOnly,
+                ),
+              ),
+              if (available.metrics.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _SectionLabel(
+                      filter.includedCanonicalCodes.isEmpty
+                          ? 'Metrics (All ${available.metrics.length})'
+                          : 'Metrics (${filter.includedCanonicalCodes.length} selected)',
+                    ),
+                    if (filter.includedCanonicalCodes.isNotEmpty)
+                      TextButton(
+                        onPressed: ui.isGenerating
+                            ? null
+                            : controller.clearMetricSelection,
+                        child: const Text('Select all'),
+                      ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final metric in available.metrics)
+                      FilterChip(
+                        key: ValueKey(
+                          'pdf_metric_chip_${metric.canonicalCode}',
+                        ),
+                        label: Text(metric.displayName),
+                        selected:
+                            filter.includedCanonicalCodes.isEmpty ||
+                            filter.includedCanonicalCodes.contains(
+                              metric.canonicalCode,
+                            ),
+                        onSelected: ui.isGenerating
+                            ? null
+                            : (_) => controller.toggleCanonicalCode(
+                                metric.canonicalCode,
+                              ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                key: const ValueKey('pdf_generate_button'),
+                onPressed: ui.isGenerating ? null : controller.generate,
+                icon: ui.isGenerating
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.picture_as_pdf_outlined),
+                label: Text(ui.isGenerating ? 'Generating...' : 'Generate PDF'),
+              ),
+              if (ui.statusMessage != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const ValueKey('pdf_status_banner'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: ui.statusIsError
+                        ? clinical.alertBg
+                        : clinical.normalBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: ui.statusIsError
+                          ? clinical.alertFg
+                          : clinical.normalFg,
+                    ),
+                  ),
+                  child: Text(
+                    ui.statusMessage!,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: ui.statusIsError
+                          ? clinical.alertFg
+                          : clinical.normalFg,
+                    ),
+                  ),
+                ),
+              ],
+              if (report != null) ...[
+                const SizedBox(height: 16),
+                Card(
+                  key: const ValueKey('pdf_generated_summary_card'),
+                  child: Padding(
+                    padding: EdgeInsets.all(layout.cardPadding),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.description_outlined,
+                              color: colors.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    report.fileName,
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                  Text(
+                                    '${_plural(report.pageCount, 'page')} · '
+                                    '${(report.bytes.length / 1024).toStringAsFixed(1)} KB · '
+                                    '${_plural(report.data.totalMetricCount, 'metric')} · '
+                                    '${_plural(report.data.sources.length, 'source')}',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                key: const ValueKey('pdf_save_button'),
+                                onPressed: !shareAvailable || ui.isSharing
+                                    ? null
+                                    : controller.savePdf,
+                                icon: const Icon(Icons.save_alt_rounded),
+                                label: const Text('Save PDF'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: FilledButton.icon(
+                                key: const ValueKey('pdf_share_button'),
+                                onPressed: !shareAvailable || ui.isSharing
+                                    ? null
+                                    : controller.sharePdf,
+                                icon: const Icon(Icons.ios_share_rounded),
+                                label: const Text('Share PDF'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  static String _rangeChipLabel(
+    PdfReportDateRange range,
+    PdfReportFilter filter,
+  ) {
+    if (range != PdfReportDateRange.custom ||
+        filter.dateRange != PdfReportDateRange.custom ||
+        filter.customStart == null ||
+        filter.customEnd == null) {
+      return range.label;
+    }
+    return 'Custom (${_shortDate(filter.customStart!)} - ${_shortDate(filter.customEnd!)})';
+  }
+
+  static String _shortDate(DateTime dt) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${dt.year}-${two(dt.month)}-${two(dt.day)}';
+  }
+
+  static String _plural(int count, String singular) =>
+      count == 1 ? '1 $singular' : '$count ${singular}s';
+
+  static String _sourceLabel(RecordSourceType type) {
+    return switch (type) {
+      RecordSourceType.labPdf => 'Lab PDFs',
+      RecordSourceType.vendorDevice => 'Medical Devices',
+      RecordSourceType.healthConnect => 'Health Connect',
+      RecordSourceType.healthKit => 'Apple Health',
+      RecordSourceType.fhirImport => 'FHIR Imports',
+      RecordSourceType.manual => 'Manual Entries',
+    };
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        title.toUpperCase(),
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: Theme.of(context).colorScheme.primary,
+          letterSpacing: 0.7,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}

@@ -15,6 +15,8 @@ import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_review_screen.dart';
 import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
 import 'package:vitarca/features/parsing/presentation/learned_templates_screen.dart';
+import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:vitarca/features/pdf_report/presentation/pdf_report_screen.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/presentation/export_share_sheet.dart';
 import 'package:vitarca/features/profiles/presentation/manage_profiles_screen.dart';
@@ -152,6 +154,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const _QrReceiveRoute(),
       ),
       GoRoute(
+        path: '/export/pdf',
+        builder: (context, state) => _PdfReportRoute(args: state.extra),
+      ),
+      GoRoute(
         path: '/records/:reportId',
         builder: (context, state) =>
             _ReportDetailRoute(reportId: state.pathParameters['reportId']!),
@@ -214,6 +220,10 @@ void _openExportShareSheetForProfile(
     onShareViaDynamicQr: (scope) => context.push(
       '/qr/send',
       extra: _QrSendRouteArgs(profile: activeProfile, scope: scope),
+    ),
+    onOpenPdfReport: (scope) => context.push(
+      '/export/pdf',
+      extra: _PdfReportRouteArgs(profile: activeProfile, scope: scope),
     ),
     onScanQrToReceive: () => context.push('/qr/receive'),
     onOpenLocalBackup: () => context.push('/settings/backup'),
@@ -650,6 +660,53 @@ class _QrSendRoute extends ConsumerWidget {
     return QrSendScreen(
       profile: profile,
       initialScope: parsed?.scope ?? ExportScope.latestSummary,
+    );
+  }
+}
+
+class _PdfReportRouteArgs {
+  const _PdfReportRouteArgs({required this.profile, required this.scope});
+
+  final ProfileSummary profile;
+  final ExportScope scope;
+}
+
+class _PdfReportRoute extends ConsumerWidget {
+  const _PdfReportRoute({this.args});
+
+  final Object? args;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final parsed = args is _PdfReportRouteArgs
+        ? args as _PdfReportRouteArgs
+        : null;
+    final profile = parsed?.profile ?? ref.watch(activeProfileProvider);
+    if (profile == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Doctor Summary PDF')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Select a profile before generating a PDF report.'),
+          ),
+        ),
+      );
+    }
+
+    final scope = parsed?.scope ?? ExportScope.latestSummary;
+    final initialMode = scope == ExportScope.latestSummary
+        ? PdfReportMode.latestSnapshot
+        : PdfReportMode.trendSummary;
+    final initialRange = scope == ExportScope.last12Months
+        ? PdfReportDateRange.last12Months
+        : PdfReportDateRange.allTime;
+
+    return PdfReportScreen(
+      profileId: profile.id,
+      profileDisplayName: profile.displayName,
+      initialMode: initialMode,
+      initialDateRange: initialRange,
     );
   }
 }

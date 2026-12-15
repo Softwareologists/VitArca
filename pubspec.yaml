@@ -21,6 +21,7 @@ dependencies:
   material_ui: ^1.1.0
   path: ^1.9.1
   path_provider: ^2.1.5
+  pdf: ^3.11.3
   pdfrx: '>=2.6.0 <2.7.0'
   qr: ^3.0.3
   sqlcipher_flutter_libs: ^0.6.6
@@ -35,7 +36,6 @@ dev_dependencies:
   drift_dev: ^2.26.0
   ffi: ^2.1.4
   flutter_lints: ^6.0.0
-  pdf: ^3.11.3
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
