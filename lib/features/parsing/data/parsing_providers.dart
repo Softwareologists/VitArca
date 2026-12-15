@@ -2,13 +2,19 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_health/core/fhir/fhir_providers.dart';
+import 'package:open_health/core/security/security_providers.dart';
 import 'package:open_health/core/storage/storage_providers.dart';
 import 'package:open_health/core/utils/result.dart';
 import 'package:open_health/features/ingestion/data/ingestion_providers.dart';
 import 'package:open_health/features/parsing/data/file_local_model_manager.dart';
+import 'package:open_health/features/parsing/data/http_byok_llm_client.dart';
 import 'package:open_health/features/parsing/data/method_channel_device_capability_service.dart';
 import 'package:open_health/features/parsing/data/method_channel_local_llm_runtime.dart';
 import 'package:open_health/features/parsing/data/mlkit_ocr_engine.dart';
+import 'package:open_health/features/parsing/data/secure_byok_settings_repository.dart';
+import 'package:open_health/features/parsing/domain/byok_config_service.dart';
+import 'package:open_health/features/parsing/domain/byok_llm_extractor.dart';
+import 'package:open_health/features/parsing/domain/byok_models.dart';
 import 'package:open_health/features/parsing/domain/device_capability.dart';
 import 'package:open_health/features/parsing/domain/draft_to_fhir_mapper.dart';
 import 'package:open_health/features/parsing/domain/extraction_hybrid_auditor.dart';
@@ -122,10 +128,40 @@ final localLlmExtractorProvider = Provider<LocalLlmExtractor>(
   ),
 );
 
+final byokLlmClientProvider = Provider<HttpByokLlmClient>((ref) {
+  final client = HttpByokLlmClient();
+  ref.onDispose(client.dispose);
+  return client;
+});
+
+final byokSettingsRepositoryProvider = Provider<ByokSettingsRepository>(
+  (ref) => SecureByokSettingsRepository(
+    db: ref.watch(appDatabaseProvider),
+    secureKeyStore: ref.watch(secureKeyStoreProvider),
+  ),
+);
+
+final byokConfigServiceProvider = Provider<ByokConfigService>(
+  (ref) => ByokConfigService(
+    settingsRepository: ref.watch(byokSettingsRepositoryProvider),
+    client: ref.watch(byokLlmClientProvider),
+  ),
+);
+
+final byokLlmExtractorProvider = Provider<ByokLlmExtractor>(
+  (ref) => ByokLlmExtractor(
+    client: ref.watch(byokLlmClientProvider),
+    settingsRepository: ref.watch(byokSettingsRepositoryProvider),
+    jsonParser: ref.watch(llmExtractionJsonParserProvider),
+    hybridAuditor: ref.watch(extractionHybridAuditorProvider),
+  ),
+);
+
 final parsingPipelineProvider = Provider<ParsingPipeline>(
   (ref) => ParsingPipeline(
     extractors: [
       ref.watch(localLlmExtractorProvider),
+      ref.watch(byokLlmExtractorProvider),
       ref.watch(heuristicReportExtractorProvider),
     ],
   ),
