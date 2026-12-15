@@ -146,6 +146,25 @@ void main() {
       );
     },
   );
+
+  test(
+    'omits unmatched partial extractor diagnostics when fallback succeeds',
+    () async {
+      final pipeline = ParsingPipeline(
+        extractors: [
+          _UnmatchedPartialExtractor(),
+          HeuristicReportExtractor(MetricNormalizer()),
+        ],
+      );
+
+      final result = await pipeline.extract(sampleDoc);
+      expect(result, isA<Success<ParsedReportDraft>>());
+      final draft = (result as Success<ParsedReportDraft>).value;
+      expect(draft.strategyUsed, equals(ExtractionStrategy.heuristic));
+      expect(draft.observations, isNotEmpty);
+      expect(draft.warnings, isEmpty);
+    },
+  );
 }
 
 class _FakeExtractor implements ReportExtractor {
@@ -192,5 +211,35 @@ class _ThrowingExtractor implements ReportExtractor {
     IngestedPdfDocument document,
   ) async {
     throw StateError('Simulated extractor crash');
+  }
+}
+
+class _UnmatchedPartialExtractor implements PartialPageExtractor {
+  @override
+  String get extractorId => 'learned_template';
+
+  @override
+  ExtractionStrategy get strategy => ExtractionStrategy.learnedTemplate;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<Result<ParsedReportDraft>> extract(
+    IngestedPdfDocument document,
+  ) async {
+    return const Failure(ParsingFailure('No matching pages'));
+  }
+
+  @override
+  Future<Result<PartialExtractionResult>> extractPartial(
+    IngestedPdfDocument document,
+  ) async {
+    return const Success(
+      PartialExtractionResult(
+        matchedDraft: null,
+        remainingPageNumbers: [1],
+      ),
+    );
   }
 }

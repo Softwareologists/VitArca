@@ -418,6 +418,7 @@ void main() {
       await tester.tap(vitDCard);
       await tester.pumpAndSettle();
       expect(find.textContaining('Only one reading so far'), findsOneWidget);
+      expect(find.text('Sep 26'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
 

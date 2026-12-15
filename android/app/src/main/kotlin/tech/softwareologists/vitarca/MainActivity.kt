@@ -16,9 +16,12 @@ import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.util.concurrent.atomic.AtomicBoolean
@@ -31,11 +34,15 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val DEVICE_CAPABILITY_CHANNEL = "tech.softwareologists.vitarca/device_capability"
         private const val PDF_PICKER_CHANNEL = "tech.softwareologists.vitarca/pdf_picker"
+        private const val BACKUP_FILES_CHANNEL = "tech.softwareologists.vitarca/backup_files"
+        private const val SHARE_CHANNEL = "tech.softwareologists.vitarca/share"
         private const val SECURE_STORAGE_CHANNEL = "tech.softwareologists.vitarca/secure_storage"
         private const val BIOMETRIC_AUTH_CHANNEL = "tech.softwareologists.vitarca/biometric_auth"
         private const val HEALTH_CONNECT_CHANNEL = "tech.softwareologists.vitarca/health_connect"
         private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
         private const val PICK_PDF_REQUEST_CODE = 10410
+        private const val PICK_BACKUP_FILE_REQUEST_CODE = 10411
+        private const val SAVE_BACKUP_FILE_REQUEST_CODE = 10412
         private const val BYTES_PER_MIB = 1024L * 1024L
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val MASTER_KEY_ALIAS = "tech.softwareologists.vitarca.secure_storage.master_key"
@@ -45,6 +52,9 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pendingPdfPickerResult: MethodChannel.Result? = null
+    private var pendingFilePickerResult: MethodChannel.Result? = null
+    private var pendingFileSaveResult: MethodChannel.Result? = null
+    private var pendingSaveBytes: ByteArray? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -97,6 +107,20 @@ class MainActivity : FlutterActivity() {
             HEALTH_CONNECT_CHANNEL,
         ).setMethodCallHandler { call, result ->
             handleHealthConnectCall(call.method, result)
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            BACKUP_FILES_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            handleBackupFilesCall(call, result)
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SHARE_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            handleShareCall(call, result)
         }
     }
 
@@ -264,6 +288,95 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    private fun handleBackupFilesCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "pickFile" -> {
+                if (pendingFilePickerResult != null) {
+                    result.error("PICKER_BUSY", "A file picker request is already active.", null)
+                    return
+                }
+                pendingFilePickerResult = result
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, PICK_BACKUP_FILE_REQUEST_CODE)
+            }
+            "saveFile" -> {
+                val bytes = call.argument<ByteArray>("bytes")
+                if (bytes == null) {
+                    result.error("INVALID_ARGS", "Missing file bytes.", null)
+                    return
+                }
+                if (pendingFileSaveResult != null) {
+                    result.error("SAVE_BUSY", "A file save request is already active.", null)
+                    return
+                }
+                val suggestedName = call.argument<String>("suggestedFileName")
+                    ?.takeIf { it.isNotBlank() } ?: "vitarca-export"
+                val mimeType = call.argument<String>("mimeType")
+                    ?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+                pendingFileSaveResult = result
+                pendingSaveBytes = bytes
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mimeType
+                    putExtra(Intent.EXTRA_TITLE, suggestedName)
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, SAVE_BACKUP_FILE_REQUEST_CODE)
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun handleShareCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method != "shareFile") {
+            result.notImplemented()
+            return
+        }
+        val bytes = call.argument<ByteArray>("bytes")
+        val rawFileName = call.argument<String>("fileName")
+        val mimeType = call.argument<String>("mimeType")
+            ?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+        val subject = call.argument<String>("subject")
+        if (bytes == null || rawFileName.isNullOrBlank()) {
+            result.error("INVALID_ARGS", "Missing fileName or bytes.", null)
+            return
+        }
+        try {
+            val safeName = File(rawFileName).name.replace("..", "_").ifBlank { "shared-file" }
+            val sharedDir = File(cacheDir, "shared").apply { mkdirs() }
+            val outFile = File(sharedDir, safeName)
+            outFile.writeBytes(bytes)
+            val contentUri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                outFile,
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                if (!subject.isNullOrBlank()) {
+                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, subject ?: safeName).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(chooser)
+            result.success(true)
+        } catch (error: Exception) {
+            result.error(
+                "SHARE_ERROR",
+                error.message ?: "Unable to share file.",
+                null,
+            )
+        }
+    }
+
     private fun launchPdfPicker(result: MethodChannel.Result) {
         if (pendingPdfPickerResult != null) {
             result.error("PICKER_BUSY", "A PDF picker request is already active.", null)
@@ -280,25 +393,45 @@ class MainActivity : FlutterActivity() {
 
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != PICK_PDF_REQUEST_CODE) {
-            super.onActivityResult(requestCode, resultCode, data)
-            return
+        when (requestCode) {
+            PICK_PDF_REQUEST_CODE -> {
+                val callback = pendingPdfPickerResult ?: return
+                pendingPdfPickerResult = null
+                deliverPickedFile(resultCode, data, callback, "PDF_PICK_ERROR", "PDF")
+            }
+            PICK_BACKUP_FILE_REQUEST_CODE -> {
+                val callback = pendingFilePickerResult ?: return
+                pendingFilePickerResult = null
+                deliverPickedFile(resultCode, data, callback, "FILE_PICK_ERROR", "file")
+            }
+            SAVE_BACKUP_FILE_REQUEST_CODE -> {
+                val callback = pendingFileSaveResult ?: return
+                val bytes = pendingSaveBytes
+                pendingFileSaveResult = null
+                pendingSaveBytes = null
+                deliverSavedFile(resultCode, data, bytes, callback)
+            }
+            else -> super.onActivityResult(requestCode, resultCode, data)
         }
-        val callback = pendingPdfPickerResult
-        pendingPdfPickerResult = null
-        if (callback == null) return
+    }
 
+    private fun deliverPickedFile(
+        resultCode: Int,
+        data: Intent?,
+        callback: MethodChannel.Result,
+        errorCode: String,
+        label: String,
+    ) {
         val uri: Uri? = if (resultCode == Activity.RESULT_OK) data?.data else null
         if (uri == null) {
             callback.success(null)
             return
         }
-
         try {
             val fileName = resolveDisplayName(uri)
             val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
             if (bytes == null) {
-                callback.error("PDF_PICK_ERROR", "Unable to open selected PDF.", null)
+                callback.error(errorCode, "Unable to open selected $label.", null)
                 return
             }
             callback.success(
@@ -309,8 +442,37 @@ class MainActivity : FlutterActivity() {
             )
         } catch (error: Exception) {
             callback.error(
-                "PDF_PICK_ERROR",
-                error.message ?: "Failed to read selected PDF.",
+                errorCode,
+                error.message ?: "Failed to read selected $label.",
+                null,
+            )
+        }
+    }
+
+    private fun deliverSavedFile(
+        resultCode: Int,
+        data: Intent?,
+        bytes: ByteArray?,
+        callback: MethodChannel.Result,
+    ) {
+        val uri: Uri? = if (resultCode == Activity.RESULT_OK) data?.data else null
+        if (uri == null || bytes == null) {
+            callback.success(null)
+            return
+        }
+        try {
+            val stream = contentResolver.openOutputStream(uri, "wt")
+                ?: contentResolver.openOutputStream(uri)
+            if (stream == null) {
+                callback.error("FILE_SAVE_ERROR", "Unable to open destination file.", null)
+                return
+            }
+            stream.use { it.write(bytes) }
+            callback.success(resolveDisplayName(uri))
+        } catch (error: Exception) {
+            callback.error(
+                "FILE_SAVE_ERROR",
+                error.message ?: "Failed to write destination file.",
                 null,
             )
         }

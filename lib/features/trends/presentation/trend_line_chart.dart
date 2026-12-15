@@ -227,11 +227,15 @@ class MetricTrendChart extends StatelessWidget {
       ),
     ];
 
+    final span = detail.maxX - detail.minX;
     final xTicks = _computeXTicks(
       minX: detail.minX,
       maxX: detail.maxX,
       singlePoint: points.length == 1 ? points.first.x : null,
     );
+    final xInterval = span > 0
+        ? (points.length == 1 ? span / 2 : span / 3)
+        : null;
 
     final validSelected =
         selectedIndex != null &&
@@ -289,8 +293,13 @@ class MetricTrendChart extends StatelessWidget {
                   sideTitles: SideTitles(
                     showTitles: true,
                     reservedSize: 26,
+                    interval: xInterval,
                     getTitlesWidget: (value, meta) {
-                      final label = _matchXTickLabel(value, xTicks);
+                      final label = _matchXTickLabel(
+                        value,
+                        xTicks,
+                        interval: xInterval,
+                      );
                       if (label == null) {
                         return const SizedBox.shrink();
                       }
@@ -420,7 +429,7 @@ class MetricTrendChart extends StatelessWidget {
     return (low: low, high: high);
   }
 
-  static List<({double x, String label})> _computeXTicks({
+  static List<({double x, String? label})> _computeXTicks({
     required double minX,
     required double maxX,
     double? singlePoint,
@@ -430,33 +439,57 @@ class MetricTrendChart extends StatelessWidget {
     }
     final span = maxX - minX;
     if (span <= 0) return const [];
-    final ticks = <({double x, String label})>[];
+    final useDayMonth = span < 60 * 86400000.0;
+    final ticks = <({double x, String? label})>[];
+    String? lastLabel;
     const count = 4;
     for (var i = 0; i < count; i++) {
       final x = minX + (span * i / (count - 1));
-      ticks.add((x: x, label: _formatMonthYear(x)));
+      final formatted = useDayMonth
+          ? _formatDayMonth(x)
+          : _formatMonthYear(x);
+      final label = formatted == lastLabel ? null : formatted;
+      if (label != null) {
+        lastLabel = label;
+      }
+      ticks.add((x: x, label: label));
     }
     return ticks;
   }
 
   static String? _matchXTickLabel(
     double value,
-    List<({double x, String label})> ticks,
-  ) {
+    List<({double x, String? label})> ticks, {
+    double? interval,
+  }) {
     if (ticks.isEmpty) return null;
     if (ticks.length == 1) {
       final single = ticks.first;
-      return (value - single.x).abs() <= 45 * 86400000.0 ? single.label : null;
+      if (interval != null && interval > 0) {
+        final half = interval * 0.5;
+        return (value >= single.x - half && value < single.x + half)
+            ? single.label
+            : null;
+      }
+      return (value - single.x).abs() < 1e-3 ? single.label : null;
     }
-    final firstX = ticks.first.x;
-    final lastX = ticks.last.x;
-    final tolerance = (lastX - firstX) * 0.08;
+    final step = interval ??
+        ((ticks.last.x - ticks.first.x) / (ticks.length - 1));
+    if (step <= 0) return null;
+    final half = step * 0.5;
     for (final tick in ticks) {
-      if ((value - tick.x).abs() <= tolerance) {
+      if (value >= tick.x - half && value < tick.x + half) {
         return tick.label;
       }
     }
     return null;
+  }
+
+  static String _formatDayMonth(double epochMs) {
+    return formatShortDayMonth(
+      DateTime.fromMillisecondsSinceEpoch(epochMs.round(), isUtc: true),
+      utc: true,
+    );
   }
 
   static String _formatMonthYear(double epochMs) {

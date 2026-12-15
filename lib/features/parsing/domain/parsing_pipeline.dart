@@ -25,6 +25,7 @@ class ParsingPipeline {
 
     ParsedReportDraft? bestDraft;
     final warnings = <String>[];
+    final diagnostics = <String>[];
 
     for (var i = 0; i < extractors.length; i++) {
       final extractor = extractors[i];
@@ -53,7 +54,7 @@ class ParsingPipeline {
             (partialResult as Success<PartialExtractionResult>).value;
         final matchedDraft = partial.matchedDraft;
         if (matchedDraft == null || matchedDraft.observations.isEmpty) {
-          warnings.add('${extractor.extractorId} did not match any page.');
+          diagnostics.add('${extractor.extractorId} did not match any page.');
           continue;
         }
 
@@ -190,9 +191,10 @@ class ParsingPipeline {
       );
     }
 
-    final detail = warnings.isEmpty
+    final combinedFailures = [...warnings, ...diagnostics];
+    final detail = combinedFailures.isEmpty
         ? 'No available extractors could parse ${document.fileName}.'
-        : warnings.join(' | ');
+        : combinedFailures.join(' | ');
     return Failure(ParsingFailure(detail));
   }
 

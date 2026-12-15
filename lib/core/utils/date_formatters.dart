@@ -39,6 +39,11 @@ String formatShortMonthYear(DateTime date) {
   return '${_shortMonths[local.month - 1]} $yr';
 }
 
+String formatShortDayMonth(DateTime date, {bool utc = false}) {
+  final resolved = utc ? date.toUtc() : date.toLocal();
+  return '${resolved.day} ${_shortMonths[resolved.month - 1]}';
+}
+
 String formatIsoDate(DateTime date, {bool utc = false}) {
   final resolved = utc ? date.toUtc() : date.toLocal();
   return '${resolved.year}-${_twoDigits(resolved.month)}-'
