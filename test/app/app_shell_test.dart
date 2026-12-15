@@ -117,6 +117,7 @@ void main() {
       expect(find.text('SQLCipher'), findsNothing);
       expect(find.text('AES-256'), findsNothing);
       expect(find.text('Encrypted on this device'), findsNothing);
+      expect(find.byType(StretchingOverscrollIndicator), findsNothing);
 
       // Seed a second family profile + distinct reports/observations per profile.
       final service = ProfileService(repository: profileRepo);

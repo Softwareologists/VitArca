@@ -50,6 +50,7 @@ class _OpenHealthAppState extends ConsumerState<OpenHealthApp>
       title: 'OpenHealth',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
+      scrollBehavior: const _OpenHealthScrollBehavior(),
       routerConfig: router,
       builder: (context, child) {
         final lockService = ref.watch(appLockServicePortProvider);
@@ -68,5 +69,18 @@ class _OpenHealthAppState extends ConsumerState<OpenHealthApp>
         return child ?? const SizedBox.shrink();
       },
     );
+  }
+}
+
+class _OpenHealthScrollBehavior extends MaterialScrollBehavior {
+  const _OpenHealthScrollBehavior();
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
   }
 }
