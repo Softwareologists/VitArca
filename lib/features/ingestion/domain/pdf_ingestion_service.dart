@@ -108,6 +108,7 @@ class PdfIngestionService {
     );
 
     FhirDiagnosticReport finalReport;
+    String? storedSha;
     if (retain) {
       final stored = await _blobStore.put(
         bytes: pdfBytes,
@@ -116,8 +117,8 @@ class PdfIngestionService {
       if (stored is Failure<StoredAttachmentMeta>) {
         return Failure(stored.error);
       }
-      final sha = (stored as Success<StoredAttachmentMeta>).value.sha256;
-      finalReport = report.copyWith(attachmentSha256: sha);
+      storedSha = (stored as Success<StoredAttachmentMeta>).value.sha256;
+      finalReport = report.copyWith(attachmentSha256: storedSha);
     } else {
       finalReport = report.copyWith(clearAttachment: true);
     }
@@ -126,10 +127,13 @@ class PdfIngestionService {
       report: finalReport,
       observations: observations,
     );
-    return saved.when(
-      success: (_) => Success(finalReport),
-      failure: Failure.new,
-    );
+    if (saved is Failure<void>) {
+      if (storedSha != null) {
+        await _blobStore.deleteIfUnreferenced(storedSha);
+      }
+      return Failure(saved.error);
+    }
+    return Success(finalReport);
   }
 
   Future<Result<bool>> discardRetainedPdf(String reportId) async {

@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/core/widgets/pdf_page_preview.dart';
 import 'package:vitarca/features/import/domain/source_highlight_locator.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 
@@ -100,15 +100,11 @@ class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
       return;
     }
 
-    final completer = Completer<ui.Image>();
-    ui.decodeImageFromPixels(
-      Uint8List.fromList(preview.rgbaBytes),
-      preview.width,
-      preview.height,
-      ui.PixelFormat.rgba8888,
-      completer.complete,
+    final image = await decodeRgbaPreview(
+      rgbaBytes: preview.rgbaBytes,
+      width: preview.width,
+      height: preview.height,
     );
-    final image = await completer.future;
 
     if (!mounted || pageNumber != _currentPage) {
       image.dispose();
@@ -211,38 +207,10 @@ class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
                   )
                 else
                   const SizedBox.shrink(),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (pageCount > 1) ...[
-                      IconButton(
-                        tooltip: 'Previous page',
-                        onPressed: _currentPage > 1
-                            ? () => _goToPage(_currentPage - 1)
-                            : null,
-                        icon: const Icon(Icons.chevron_left_rounded),
-                      ),
-                      Text(
-                        'Page $_currentPage of $pageCount',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Next page',
-                        onPressed: _currentPage < pageCount
-                            ? () => _goToPage(_currentPage + 1)
-                            : null,
-                        icon: const Icon(Icons.chevron_right_rounded),
-                      ),
-                    ] else
-                      Text(
-                        'Page 1 of 1',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                  ],
+                PdfPagePaginationControls(
+                  currentPage: _currentPage,
+                  pageCount: pageCount,
+                  onGoToPage: _goToPage,
                 ),
               ],
             ),
@@ -255,84 +223,41 @@ class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
                   border: Border.all(color: colors.outlineVariant),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: _buildPreviewBody(
-                  theme,
-                  clinical: clinical,
-                  highlightBox: highlightBox,
+                child: PdfPageImageViewport(
+                  isLoading: _loadingImage,
+                  errorMessage: _imageError,
+                  image: _decodedImage,
+                  overlayBuilder: highlightBox == null
+                      ? null
+                      : (context, constraints) => Positioned(
+                          key: const ValueKey('source_highlight_overlay'),
+                          left: highlightBox.left * constraints.maxWidth,
+                          top: highlightBox.top * constraints.maxHeight,
+                          width:
+                              (highlightBox.right - highlightBox.left) *
+                              constraints.maxWidth,
+                          height:
+                              (highlightBox.bottom - highlightBox.top) *
+                              constraints.maxHeight,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: clinical.reviewFg.withValues(
+                                  alpha: 0.22,
+                                ),
+                                border: Border.all(
+                                  color: clinical.reviewFg,
+                                  width: 2,
+                                ),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ),
+                        ),
                 ),
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPreviewBody(
-    ThemeData theme, {
-    required AppClinicalColors clinical,
-    required NormalizedHighlightBox? highlightBox,
-  }) {
-    if (_loadingImage) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_imageError != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(_imageError!, textAlign: TextAlign.center),
-        ),
-      );
-    }
-    final image = _decodedImage;
-    if (image == null) {
-      return Center(
-        child: Text(
-          'Page preview unavailable.',
-          style: theme.textTheme.bodyMedium,
-        ),
-      );
-    }
-    return InteractiveViewer(
-      minScale: 1,
-      maxScale: 4,
-      child: Center(
-        child: AspectRatio(
-          aspectRatio: image.width / image.height,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  RawImage(image: image, fit: BoxFit.fill),
-                  if (highlightBox != null)
-                    Positioned(
-                      key: const ValueKey('source_highlight_overlay'),
-                      left: highlightBox.left * constraints.maxWidth,
-                      top: highlightBox.top * constraints.maxHeight,
-                      width:
-                          (highlightBox.right - highlightBox.left) *
-                          constraints.maxWidth,
-                      height:
-                          (highlightBox.bottom - highlightBox.top) *
-                          constraints.maxHeight,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: clinical.reviewFg.withValues(alpha: 0.22),
-                            border: Border.all(
-                              color: clinical.reviewFg,
-                              width: 2,
-                            ),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
         ),
       ),
     );

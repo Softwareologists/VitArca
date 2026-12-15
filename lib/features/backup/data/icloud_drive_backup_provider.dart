@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/data/cloud_account_parser.dart';
 import 'package:vitarca/features/backup/domain/cloud_backup_models.dart';
 import 'package:vitarca/features/backup/domain/cloud_backup_provider.dart';
 
@@ -240,18 +241,8 @@ class ICloudDriveBackupProvider implements CloudBackupProvider {
     }
   }
 
-  static CloudAccountInfo? _parseAccount(Map<Object?, Object?> raw) {
-    final label = raw['accountLabel'];
-    if (label is! String || label.trim().isEmpty) return null;
-    final connectedRaw = raw['connectedAt'];
-    return CloudAccountInfo(
-      backend: CloudBackupBackend.icloudDrive,
-      accountLabel: label.trim(),
-      connectedAt: connectedRaw is String
-          ? DateTime.tryParse(connectedRaw)?.toUtc()
-          : null,
-    );
-  }
+  static CloudAccountInfo? _parseAccount(Map<Object?, Object?> raw) =>
+      parseCloudAccount(raw, backend: CloudBackupBackend.icloudDrive);
 
   static CloudBackupSnapshot? _parseSnapshot(
     Map<Object?, Object?> raw, {

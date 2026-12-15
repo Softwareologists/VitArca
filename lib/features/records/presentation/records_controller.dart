@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vitarca/core/fhir/fhir_port_providers.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/fhir/fhir_providers.dart';
 import 'package:vitarca/core/storage/attachment_store.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
 import 'package:vitarca/features/records/domain/records_models.dart';
@@ -11,16 +11,12 @@ final attachmentStorePortProvider = Provider<AttachmentStore?>((ref) => null);
 
 final pdfEnginePortProvider = Provider<PdfEngine?>((ref) => null);
 
-final recordsMetricNormalizerProvider = Provider<MetricNormalizer>(
-  (ref) => MetricNormalizer(),
-);
-
 final recordsNowProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
 final recordsServiceProvider = Provider<RecordsService>(
   (ref) => RecordsService(
     recordRepository: ref.watch(fhirRecordRepositoryPortProvider),
-    metricNormalizer: ref.watch(recordsMetricNormalizerProvider),
+    metricNormalizer: ref.watch(metricNormalizerProvider),
     attachmentStore: ref.watch(attachmentStorePortProvider),
     pdfEngine: ref.watch(pdfEnginePortProvider),
     nowProvider: ref.watch(recordsNowProvider),

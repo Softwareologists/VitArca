@@ -56,11 +56,20 @@ class VaultKeyManager {
       case Failure<String?>(error: final error):
         if (_allowLegacyFileFallback && _legacyFallbackFile != null) {
           final file = _legacyFallbackFile;
-          if (await file.exists()) {
-            final existing = (await file.readAsString()).trim();
-            if (existing.isNotEmpty) {
-              return Success(existing);
+          try {
+            if (await file.exists()) {
+              final existing = (await file.readAsString()).trim();
+              if (existing.isNotEmpty) {
+                return Success(existing);
+              }
             }
+          } catch (readError) {
+            return Failure(
+              StorageFailure(
+                'Failed to read fallback vault key storage.',
+                cause: readError,
+              ),
+            );
           }
           return const Failure(
             StorageFailure('Database encryption key is unavailable.'),
@@ -72,18 +81,29 @@ class VaultKeyManager {
 
   Future<Result<String>> _createOrMigrateIntoKeyStore() async {
     final fallbackFile = _legacyFallbackFile;
-    if (fallbackFile != null && await fallbackFile.exists()) {
-      final legacyKey = (await fallbackFile.readAsString()).trim();
-      if (legacyKey.isNotEmpty) {
-        final writeResult = await _keyStore.write(
-          vaultDatabaseKeyStorageName,
-          legacyKey,
-        );
-        if (writeResult is Failure<void>) {
-          return Failure(writeResult.error);
+    if (fallbackFile != null) {
+      try {
+        if (await fallbackFile.exists()) {
+          final legacyKey = (await fallbackFile.readAsString()).trim();
+          if (legacyKey.isNotEmpty) {
+            final writeResult = await _keyStore.write(
+              vaultDatabaseKeyStorageName,
+              legacyKey,
+            );
+            if (writeResult is Failure<void>) {
+              return Failure(writeResult.error);
+            }
+            await _deleteLegacyFallbackQuietly();
+            return Success(legacyKey);
+          }
         }
-        await _deleteLegacyFallbackQuietly();
-        return Success(legacyKey);
+      } catch (error) {
+        return Failure(
+          StorageFailure(
+            'Failed to migrate fallback vault key storage.',
+            cause: error,
+          ),
+        );
       }
     }
 

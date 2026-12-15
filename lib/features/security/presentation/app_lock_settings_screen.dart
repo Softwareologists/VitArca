@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/security/domain/app_lock_models.dart';
 import 'package:vitarca/features/security/presentation/app_lock_controller.dart';

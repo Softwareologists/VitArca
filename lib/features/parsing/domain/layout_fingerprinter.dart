@@ -4,46 +4,12 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
 import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class LayoutFingerprinter {
   const LayoutFingerprinter();
 
-  static final RegExp _separatorOnlyRegex = RegExp(r'^[\s\-_=*~.|]+$');
-  static final RegExp _pageFooterRegex = RegExp(
-    r'^page\s+\d+(\s+of\s+\d+)?$',
-    caseSensitive: false,
-  );
-  static final RegExp _metadataKeyRegex = RegExp(
-    r'^(patient(\s+name)?|name|dob|date\s+of\s+birth|age|sex|gender|mrn|'
-    r'order(\s+id)?|report(\s+id)?|accession|specimen|sample(\s+id)?|'
-    r'collected|collection\s+date|reported|report\s+date|date|doctor|'
-    r'physician|referred\s+by|clinic|hospital|address|phone|tel|fax|'
-    r'email|comment|comments|note|notes|interpretation|status|id)\s*:',
-    caseSensitive: false,
-  );
-  static const Set<String> _headerTokens = {
-    'test',
-    'tests',
-    'analyte',
-    'parameter',
-    'investigation',
-    'component',
-    'result',
-    'results',
-    'value',
-    'unit',
-    'units',
-    'reference',
-    'ref',
-    'range',
-    'interval',
-    'normal',
-    'flag',
-    'status',
-    'method',
-    'biological',
-  };
   static final RegExp _vendorHintRegex = RegExp(
     r'\b(lab|labs|laboratory|laboratories|diagnostics|diagnostic|pathology|'
     r'clinic|hospital|medical|health|healthcare|center|centre|institute|'
@@ -63,36 +29,18 @@ class LayoutFingerprinter {
   );
   static final RegExp _pureDateOrNumberRegex = RegExp(r'^[\d\s/\-.:,]+$');
   static final RegExp _numericValueRegex = RegExp(r'^[+-]?\d+(?:\.\d+)?$');
-  static final RegExp _rangePatternRegex = RegExp(
-    r'(?:-?\d+(?:\.\d+)?\s*(?:-|–|—|\bto\b)\s*-?\d+(?:\.\d+)?)|'
-    r'(?:^(?:<=|<|>=|>|≤|≥)\s*-?\d+(?:\.\d+)?)',
-    caseSensitive: false,
-  );
 
   static String computeVendorKey(String vendorSignature) =>
       sha256.convert(utf8.encode('v2|vendor=$vendorSignature')).toString();
 
   static String normalizeLabel(String raw) =>
-      raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+      ReportTextUtils.normalizeLookupLabel(raw);
 
-  static bool isTableHeaderLine(String line) {
-    final words = line
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z\s]'), ' ')
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toSet();
-    return words.intersection(_headerTokens).length >= 2;
-  }
+  static bool isTableHeaderLine(String line) =>
+      ReportTextUtils.isTableHeaderLine(line);
 
-  static bool isIgnoredNonDataLine(String line) {
-    final trimmed = line.trim();
-    if (trimmed.isEmpty) return true;
-    if (_separatorOnlyRegex.hasMatch(trimmed)) return true;
-    if (_pageFooterRegex.hasMatch(trimmed)) return true;
-    if (_metadataKeyRegex.hasMatch(trimmed)) return true;
-    return false;
-  }
+  static bool isIgnoredNonDataLine(String line) =>
+      ReportTextUtils.isIgnoredNonDataLine(line);
 
   static TemplateDelimiter? detectTabularDelimiter(String line) {
     if (line.contains('|')) return TemplateDelimiter.pipe;
@@ -409,7 +357,7 @@ class LayoutFingerprinter {
     return cells
         .map((cell) {
           final cleaned = cell.trim();
-          if (_rangePatternRegex.hasMatch(cleaned)) return 'R';
+          if (ReportTextUtils.rangePatternRegex.hasMatch(cleaned)) return 'R';
           if (_numericValueRegex.hasMatch(cleaned)) return 'N';
           if (cleaned.length <= 14 &&
               RegExp(r'^[A-Za-z%/\^\*\d.\[\]]+$').hasMatch(cleaned) &&
@@ -429,49 +377,11 @@ class LayoutFingerprinter {
       return const [];
     }
 
-    var bottomUpCount = 0;
-    var topDownCount = 0;
-    for (final block in page.blocks) {
-      if ((block.top - block.bottom).abs() < 0.01) continue;
-      if (block.top > block.bottom) {
-        bottomUpCount++;
-      } else {
-        topDownCount++;
-      }
-    }
-    final useBottomUp = bottomUpCount > topDownCount;
-
-    final positioned = <({String text, double y, double left, double right})>[];
-    for (final block in page.blocks) {
-      final cleaned = block.text
-          .replaceAll(RegExp(r'[\x00-\x08\x0b-\x1f]'), '')
-          .trim();
-      if (cleaned.isEmpty) continue;
-      final y = useBottomUp
-          ? (page.height > 0 ? page.height - block.top : -block.top)
-          : block.top;
-      positioned.add((
-        text: cleaned,
-        y: y,
-        left: block.left,
-        right: block.right,
-      ));
-    }
-    if (positioned.isEmpty) return const [];
-
-    positioned.sort((a, b) => a.y.compareTo(b.y));
+    final rows = SpatialPageTextFormatter.groupBlocksIntoRows(page);
+    if (rows.isEmpty) return const [];
 
     final normalizedTarget = normalizeLabel(headerLine);
-    var rowStart = 0;
-    var rowAnchorY = positioned.first.y;
-
-    for (var i = 1; i <= positioned.length; i++) {
-      final flushRow =
-          i == positioned.length || (positioned[i].y - rowAnchorY).abs() > 4.0;
-      if (!flushRow) continue;
-
-      final row = positioned.sublist(rowStart, i)
-        ..sort((a, b) => a.left.compareTo(b.left));
+    for (final row in rows) {
       final rowText = row.map((b) => b.text).join(' ');
       if (normalizeLabel(rowText) == normalizedTarget) {
         final spans = <({double left, double right})>[];
@@ -498,11 +408,6 @@ class LayoutFingerprinter {
                   .clamp(0, 10),
             )
             .toList();
-      }
-
-      if (i < positioned.length) {
-        rowStart = i;
-        rowAnchorY = positioned[i].y;
       }
     }
 

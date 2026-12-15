@@ -56,7 +56,7 @@ class OcrDocumentEnricher {
           width: page.width,
           height: page.height,
           fullText: ocrText.isNotEmpty ? ocrText : page.fullText,
-          blocks: page.blocks,
+          blocks: ocrText.isNotEmpty ? const [] : page.blocks,
           isLikelyScanned:
               nonWhitespace < PdfIngestionService.minDigitalTextCharsPerPage,
         ),

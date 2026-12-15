@@ -1,8 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/normalization/unit_preferences.dart';
 import 'package:vitarca/core/widgets/brand_graphics.dart';
+import 'package:vitarca/core/widgets/section_header.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -68,7 +69,10 @@ class SettingsScreen extends StatelessWidget {
           24,
         ),
         children: [
-          const _SectionHeader(title: 'Family'),
+          const SectionHeader(
+            title: 'Family',
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+          ),
           Card(
             child: _SettingsRow(
               icon: Icons.group_outlined,
@@ -81,7 +85,10 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          const _SectionHeader(title: 'Cloud Backup'),
+          const SectionHeader(
+            title: 'Cloud Backup',
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+          ),
           Card(
             child: _SettingsRow(
               key: const ValueKey('settings_cloud_backup_row'),
@@ -99,7 +106,10 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          const _SectionHeader(title: 'Lab Import'),
+          const SectionHeader(
+            title: 'Lab Import',
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+          ),
           Card(
             child: Column(
               children: [
@@ -145,7 +155,10 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          const _SectionHeader(title: 'Display & Units'),
+          const SectionHeader(
+            title: 'Display & Units',
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+          ),
           Card(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -205,7 +218,10 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          const _SectionHeader(title: 'Sharing & Data'),
+          const SectionHeader(
+            title: 'Sharing & Data',
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+          ),
           Card(
             child: Column(
               children: [
@@ -227,7 +243,10 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          const _SectionHeader(title: 'Health Sync'),
+          const SectionHeader(
+            title: 'Health Sync',
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+          ),
           Card(
             child: _SettingsRow(
               key: const ValueKey('settings_health_sync_row'),
@@ -241,7 +260,10 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          const _SectionHeader(title: 'Security'),
+          const SectionHeader(
+            title: 'Security',
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+          ),
           Card(
             child: _SettingsRow(
               key: const ValueKey('settings_app_lock_row'),
@@ -272,27 +294,6 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 0.7,
-          fontWeight: FontWeight.w700,
-        ),
       ),
     );
   }

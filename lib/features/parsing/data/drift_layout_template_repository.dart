@@ -78,57 +78,59 @@ class DriftLayoutTemplateRepository implements LayoutTemplateRepository {
     }
 
     try {
-      final existingResult = await findByVendorSignature(vendorSignature);
-      if (existingResult is Failure<VendorLayoutTemplates?>) {
-        return Failure(existingResult.error);
-      }
-      final existing =
-          (existingResult as Success<VendorLayoutTemplates?>).value;
-      final vendorKey = LayoutFingerprinter.computeVendorKey(vendorSignature);
-      final now = (updatedAt ?? DateTime.now()).toUtc();
-      final resolvedVendorName = vendorName.trim().isNotEmpty
-          ? vendorName.trim()
-          : (existing?.vendorName ?? 'Unknown Lab');
-
-      final Map<String, LearnedPageTemplate> mergedPages;
-      if (existing == null) {
-        mergedPages = {
-          for (final pt in pageTemplates)
-            pt.pageLayoutHash: pt.copyWith(updatedAt: now),
-        };
-      } else {
-        mergedPages = Map<String, LearnedPageTemplate>.from(
-          existing.pageTemplates,
-        );
-        for (final pt in pageTemplates) {
-          final prev = mergedPages[pt.pageLayoutHash];
-          mergedPages[pt.pageLayoutHash] = prev == null
-              ? pt.copyWith(updatedAt: now)
-              : pt.copyWith(
-                  confirmedCount: prev.confirmedCount + 1,
-                  updatedAt: now,
-                );
+      return await _db.transaction(() async {
+        final existingResult = await findByVendorSignature(vendorSignature);
+        if (existingResult is Failure<VendorLayoutTemplates?>) {
+          return Failure(existingResult.error);
         }
-      }
+        final existing =
+            (existingResult as Success<VendorLayoutTemplates?>).value;
+        final vendorKey = LayoutFingerprinter.computeVendorKey(vendorSignature);
+        final now = (updatedAt ?? DateTime.now()).toUtc();
+        final resolvedVendorName = vendorName.trim().isNotEmpty
+            ? vendorName.trim()
+            : (existing?.vendorName ?? 'Unknown Lab');
 
-      final mergedVendor = VendorLayoutTemplates(
-        id: existing?.id ?? 'vnd-${vendorKey.substring(0, 16)}',
-        vendorSignature: vendorSignature,
-        vendorName: resolvedVendorName,
-        vendorKey: vendorKey,
-        pageTemplates: mergedPages,
-        labelRules: existing == null
-            ? Map<String, LearnedLabelRule>.from(labelRules)
-            : {...existing.labelRules, ...labelRules},
-        confirmedCount: existing == null ? 1 : existing.confirmedCount + 1,
-        updatedAt: now,
-      );
+        final Map<String, LearnedPageTemplate> mergedPages;
+        if (existing == null) {
+          mergedPages = {
+            for (final pt in pageTemplates)
+              pt.pageLayoutHash: pt.copyWith(updatedAt: now),
+          };
+        } else {
+          mergedPages = Map<String, LearnedPageTemplate>.from(
+            existing.pageTemplates,
+          );
+          for (final pt in pageTemplates) {
+            final prev = mergedPages[pt.pageLayoutHash];
+            mergedPages[pt.pageLayoutHash] = prev == null
+                ? pt.copyWith(updatedAt: now)
+                : pt.copyWith(
+                    confirmedCount: prev.confirmedCount + 1,
+                    updatedAt: now,
+                  );
+          }
+        }
 
-      final saveResult = await _persistVendor(mergedVendor);
-      if (saveResult is Failure<void>) {
-        return Failure(saveResult.error);
-      }
-      return Success(mergedVendor);
+        final mergedVendor = VendorLayoutTemplates(
+          id: existing?.id ?? 'vnd-${vendorKey.substring(0, 16)}',
+          vendorSignature: vendorSignature,
+          vendorName: resolvedVendorName,
+          vendorKey: vendorKey,
+          pageTemplates: mergedPages,
+          labelRules: existing == null
+              ? Map<String, LearnedLabelRule>.from(labelRules)
+              : {...existing.labelRules, ...labelRules},
+          confirmedCount: existing == null ? 1 : existing.confirmedCount + 1,
+          updatedAt: now,
+        );
+
+        final saveResult = await _persistVendor(mergedVendor);
+        if (saveResult is Failure<void>) {
+          return Failure(saveResult.error);
+        }
+        return Success(mergedVendor);
+      });
     } catch (error) {
       return Failure(
         StorageFailure(
@@ -145,29 +147,31 @@ class DriftLayoutTemplateRepository implements LayoutTemplateRepository {
     required String pageLayoutHash,
   }) async {
     try {
-      final row = await (_db.select(
-        _db.layoutTemplates,
-      )..where((t) => t.id.equals(vendorId))).getSingleOrNull();
-      if (row == null) return const Success(null);
+      return await _db.transaction(() async {
+        final row = await (_db.select(
+          _db.layoutTemplates,
+        )..where((t) => t.id.equals(vendorId))).getSingleOrNull();
+        if (row == null) return const Success(null);
 
-      final decoded = await _decodeRow(row);
-      if (decoded is Failure<VendorLayoutTemplates>) {
-        return Failure(decoded.error);
-      }
-      final vendor = (decoded as Success<VendorLayoutTemplates>).value;
-      final remainingPages = Map<String, LearnedPageTemplate>.from(
-        vendor.pageTemplates,
-      )..remove(pageLayoutHash);
+        final decoded = await _decodeRow(row);
+        if (decoded is Failure<VendorLayoutTemplates>) {
+          return Failure(decoded.error);
+        }
+        final vendor = (decoded as Success<VendorLayoutTemplates>).value;
+        final remainingPages = Map<String, LearnedPageTemplate>.from(
+          vendor.pageTemplates,
+        )..remove(pageLayoutHash);
 
-      if (remainingPages.isEmpty) {
-        return await deleteVendor(vendorId);
-      }
+        if (remainingPages.isEmpty) {
+          return await deleteVendor(vendorId);
+        }
 
-      final updatedVendor = vendor.copyWith(
-        pageTemplates: remainingPages,
-        updatedAt: DateTime.now().toUtc(),
-      );
-      return await _persistVendor(updatedVendor);
+        final updatedVendor = vendor.copyWith(
+          pageTemplates: remainingPages,
+          updatedAt: DateTime.now().toUtc(),
+        );
+        return await _persistVendor(updatedVendor);
+      });
     } catch (error) {
       return Failure(
         StorageFailure('Failed to delete page template: $error', cause: error),

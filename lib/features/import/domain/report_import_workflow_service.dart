@@ -252,37 +252,65 @@ class ReportImportWorkflowService {
     ExtractedObservationDraft? existing,
     required String id,
   }) {
-    final trimmedLabel = input.rawLabel.trim();
+    return _normalizeObservationFields(
+      id: id,
+      rawLabel: input.rawLabel,
+      numericValue: input.numericValue,
+      textValue: input.textValue,
+      unit: input.unit,
+      refLow: input.refLow,
+      refHigh: input.refHigh,
+      rawReferenceText: input.rawReferenceText,
+      confidence: 1.0,
+      sourcePage: input.sourcePage < 1 ? 1 : input.sourcePage,
+      sourceSnippet: existing?.sourceSnippet,
+    );
+  }
+
+  ExtractedObservationDraft _normalizeObservationFields({
+    required String id,
+    required String rawLabel,
+    required double? numericValue,
+    required String? textValue,
+    required String? unit,
+    required double? refLow,
+    required double? refHigh,
+    required String? rawReferenceText,
+    required double confidence,
+    required int sourcePage,
+    required String? sourceSnippet,
+  }) {
+    final trimmedLabel = rawLabel.trim();
     final resolved = metricNormalizer.resolveMetric(trimmedLabel);
 
-    final trimmedUnit = input.unit?.trim();
+    final trimmedUnit = unit?.trim();
     final canonicalUnit = trimmedUnit != null && trimmedUnit.isNotEmpty
         ? UnitNormalizer.canonicalize(trimmedUnit)
         : null;
 
-    final trimmedRefText = input.rawReferenceText?.trim();
+    final trimmedRefText = rawReferenceText?.trim();
     final normalizedRefText =
         trimmedRefText != null && trimmedRefText.isNotEmpty
         ? trimmedRefText
         : null;
 
-    var refLow = input.refLow;
-    var refHigh = input.refHigh;
-    if (refLow == null && refHigh == null && normalizedRefText != null) {
+    var resolvedLow = refLow;
+    var resolvedHigh = refHigh;
+    if (resolvedLow == null &&
+        resolvedHigh == null &&
+        normalizedRefText != null) {
       final parsedRange = LlmExtractionJsonParser.parseReferenceRange(
         normalizedRefText,
       );
       if (parsedRange != null) {
-        refLow = parsedRange.low;
-        refHigh = parsedRange.high;
+        resolvedLow = parsedRange.low;
+        resolvedHigh = parsedRange.high;
       }
     }
 
-    final trimmedText = input.textValue?.trim();
+    final trimmedText = textValue?.trim();
     final normalizedText =
-        input.numericValue == null &&
-            trimmedText != null &&
-            trimmedText.isNotEmpty
+        numericValue == null && trimmedText != null && trimmedText.isNotEmpty
         ? trimmedText
         : null;
 
@@ -291,15 +319,15 @@ class ReportImportWorkflowService {
       rawLabel: trimmedLabel,
       canonicalCode: resolved?.loincCode,
       canonicalName: resolved?.canonicalName,
-      numericValue: input.numericValue,
+      numericValue: numericValue,
       textValue: normalizedText,
       unit: canonicalUnit,
-      refLow: refLow,
-      refHigh: refHigh,
+      refLow: resolvedLow,
+      refHigh: resolvedHigh,
       rawReferenceText: normalizedRefText,
-      confidence: 1.0,
-      sourcePage: input.sourcePage < 1 ? 1 : input.sourcePage,
-      sourceSnippet: existing?.sourceSnippet,
+      confidence: confidence,
+      sourcePage: sourcePage,
+      sourceSnippet: sourceSnippet,
       needsReview: false,
       reviewReasons: const [],
     );
@@ -375,46 +403,19 @@ class ReportImportWorkflowService {
         );
       }
 
-      final resolved = metricNormalizer.resolveMetric(label);
-      final trimmedUnit = obs.unit?.trim();
-      final canonicalUnit = trimmedUnit != null && trimmedUnit.isNotEmpty
-          ? UnitNormalizer.canonicalize(trimmedUnit)
-          : null;
-      final trimmedRefText = obs.rawReferenceText?.trim();
-      final normalizedRefText =
-          trimmedRefText != null && trimmedRefText.isNotEmpty
-          ? trimmedRefText
-          : null;
-
-      var refLow = obs.refLow;
-      var refHigh = obs.refHigh;
-      if (refLow == null && refHigh == null && normalizedRefText != null) {
-        final parsedRange = LlmExtractionJsonParser.parseReferenceRange(
-          normalizedRefText,
-        );
-        if (parsedRange != null) {
-          refLow = parsedRange.low;
-          refHigh = parsedRange.high;
-        }
-      }
-
       normalizedObservations.add(
-        ExtractedObservationDraft(
+        _normalizeObservationFields(
           id: obs.id,
           rawLabel: label,
-          canonicalCode: resolved?.loincCode,
-          canonicalName: resolved?.canonicalName,
           numericValue: obs.numericValue,
-          textValue: obs.numericValue == null ? obs.textValue?.trim() : null,
-          unit: canonicalUnit,
-          refLow: refLow,
-          refHigh: refHigh,
-          rawReferenceText: normalizedRefText,
+          textValue: obs.textValue,
+          unit: obs.unit,
+          refLow: obs.refLow,
+          refHigh: obs.refHigh,
+          rawReferenceText: obs.rawReferenceText,
           confidence: obs.confidence,
           sourcePage: obs.sourcePage,
           sourceSnippet: obs.sourceSnippet,
-          needsReview: false,
-          reviewReasons: const [],
         ),
       );
     }

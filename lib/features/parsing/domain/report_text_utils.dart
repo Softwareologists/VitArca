@@ -1,0 +1,338 @@
+class ReportTextUtils {
+  const ReportTextUtils._();
+
+  static final RegExp separatorOnlyRegex = RegExp(r'^[\s\-_=*~.|]+$');
+  static final RegExp pageFooterRegex = RegExp(
+    r'^page\s+\d+(\s+of\s+\d+)?$',
+    caseSensitive: false,
+  );
+  static final RegExp metadataKeyRegex = RegExp(
+    r'^(patient(\s+name)?|name|dob|date\s+of\s+birth|age|sex|gender|mrn|'
+    r'order(\s+id)?|report(\s+id)?|accession|specimen|sample(\s+id)?|'
+    r'collected|collection\s+date|reported|report\s+date|date|doctor|'
+    r'physician|referred\s+by|clinic|hospital|address|phone|tel|fax|'
+    r'email|comment|comments|note|notes|interpretation|status|id)\s*:',
+    caseSensitive: false,
+  );
+  static const Set<String> headerTokens = {
+    'test',
+    'tests',
+    'analyte',
+    'parameter',
+    'investigation',
+    'component',
+    'result',
+    'results',
+    'value',
+    'unit',
+    'units',
+    'reference',
+    'ref',
+    'range',
+    'interval',
+    'normal',
+    'flag',
+    'status',
+    'method',
+    'biological',
+  };
+  static final RegExp flagTokenRegex = RegExp(
+    r'^(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|NORMAL|\*+)$',
+    caseSensitive: false,
+  );
+  static final RegExp qualitativeRegex = RegExp(
+    r'^(negative|positive|non-reactive|non\s+reactive|reactive|trace|'
+    r'normal|abnormal|not\s+detected|detected|absent|present)$',
+    caseSensitive: false,
+  );
+  static final RegExp numberPrefixRegex = RegExp(
+    r'^([+-]?\d+(?:\.\d+)?)(?:\s+(.*))?$',
+  );
+  static final RegExp rangePatternRegex = RegExp(
+    r'(?:-?\d+(?:\.\d+)?\s*(?:-|–|—|\bto\b)\s*-?\d+(?:\.\d+)?)|'
+    r'(?:^(?:<=|<|>=|>|≤|≥)\s*-?\d+(?:\.\d+)?)',
+    caseSensitive: false,
+  );
+  static final RegExp _knownUnitRegex = RegExp(
+    r'^(%|mg/dL|mmol/L|mmol/mol|g/dL|g/L|ng/dL|ng/mL|pg/mL|'
+    r'uIU/mL|mIU/L|µIU/mL|U/L|IU/L|umol/L|µmol/L|pmol/L|10\*3/uL|'
+    r'10\^3/uL|10\*9/L|10\^9/L|K/uL|/uL|mL/min/1\.73m2|mm\[?Hg\]?|'
+    r'bpm|/min|kg|lbs?|steps|fl|fL|pg|mEq/L|sec|s)$',
+    caseSensitive: false,
+  );
+  static final RegExp _trailingFlagRegex = RegExp(
+    r'\s+(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|NORMAL|\*+)$',
+    caseSensitive: false,
+  );
+  static final RegExp _leadingFlagRegex = RegExp(
+    r'^(?:H|L|HH|LL|HIGH|LOW)\s+',
+    caseSensitive: false,
+  );
+  static final RegExp _rangeBetweenRegex = RegExp(
+    r'(-?\d+(?:\.\d+)?)\s*(?:-|–|—|\bto\b)\s*(-?\d+(?:\.\d+)?)',
+    caseSensitive: false,
+  );
+  static final RegExp _rangeUpperRegex = RegExp(
+    r'(?:<=|<|≤|\bup\s+to\b|\bbelow\b)\s*(-?\d+(?:\.\d+)?)',
+    caseSensitive: false,
+  );
+  static final RegExp _rangeLowerRegex = RegExp(
+    r'(?:>=|>|≥|\babove\b)\s*(-?\d+(?:\.\d+)?)',
+    caseSensitive: false,
+  );
+  static final RegExp _trailingBracketRangeRegex = RegExp(
+    r'[\(\[]([^\)\]]+)[\)\]]\s*$',
+  );
+  static final RegExp _refPrefixRegex = RegExp(
+    r'^ref(?:erence)?(?:\s+range)?\s*:?\s*',
+    caseSensitive: false,
+  );
+  static final RegExp _panelTitleHintRegex = RegExp(
+    r'\b(panel|profile|complete blood count|cbc|bmp|cmp|lipid|metabolic|'
+    r'thyroid|liver function|kidney|renal|urinalysis|report)\b',
+    caseSensitive: false,
+  );
+  static final RegExp _dateHintRegex = RegExp(
+    r'\b(date|reported|collected|sample|issued)\b',
+    caseSensitive: false,
+  );
+
+  static String normalizeLookupLabel(String raw) =>
+      raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+
+  static bool isTableHeaderLine(String line) {
+    final words = line
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z\s]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toSet();
+    return words.intersection(headerTokens).length >= 2;
+  }
+
+  static bool isIgnoredNonDataLine(String line) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) return true;
+    if (separatorOnlyRegex.hasMatch(trimmed)) return true;
+    if (pageFooterRegex.hasMatch(trimmed)) return true;
+    if (metadataKeyRegex.hasMatch(trimmed)) return true;
+    return false;
+  }
+
+  static bool isValidLabel(String label) {
+    if (label.length < 2 || label.length > 80) return false;
+    if (!RegExp(r'[A-Za-z]').hasMatch(label)) return false;
+    if (isIgnoredNonDataLine('$label:')) return false;
+    if (RegExp(r'^\d{1,2}[:/\-]\d{1,2}').hasMatch(label)) return false;
+    if (flagTokenRegex.hasMatch(label)) return false;
+    return true;
+  }
+
+  static bool looksLikeUnit(String text) {
+    if (text.length > 20 || flagTokenRegex.hasMatch(text)) return false;
+    return _knownUnitRegex.hasMatch(text.replaceAll(' ', '')) ||
+        text.contains('/') ||
+        text == '%';
+  }
+
+  static String stripAbnormalFlag(String raw) {
+    var result = raw.trim();
+    result = result.replaceFirst(_trailingFlagRegex, '');
+    result = result.replaceFirst(_leadingFlagRegex, '');
+    return result.trim();
+  }
+
+  static String normalizeQualitative(String raw) {
+    return raw.trim().replaceAllMapped(RegExp(r'[A-Za-z]+'), (m) {
+      final word = m.group(0)!;
+      return word[0].toUpperCase() + word.substring(1).toLowerCase();
+    });
+  }
+
+  static ({double? low, double? high})? parseReferenceRange(String raw) {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty) return null;
+
+    final between = _rangeBetweenRegex.firstMatch(cleaned);
+    if (between != null) {
+      final low = double.tryParse(between.group(1)!);
+      final high = double.tryParse(between.group(2)!);
+      if (low != null && high != null && low <= high) {
+        return (low: low, high: high);
+      }
+    }
+
+    final upper = _rangeUpperRegex.firstMatch(cleaned);
+    final lower = _rangeLowerRegex.firstMatch(cleaned);
+    if (upper != null && lower == null) {
+      return (low: null, high: double.tryParse(upper.group(1)!));
+    }
+    if (lower != null && upper == null) {
+      return (low: double.tryParse(lower.group(1)!), high: null);
+    }
+    // Combined cutoffs like "≥5.0 <5.0" encode undesirable vs. desirable upper bound.
+    if (upper != null && lower != null) {
+      return (low: null, high: double.tryParse(upper.group(1)!));
+    }
+    return null;
+  }
+
+  static ({
+    String remaining,
+    double? refLow,
+    double? refHigh,
+    String? rawReferenceText,
+  })
+  extractTrailingBracketedRange(String raw) {
+    final working = raw.trim();
+    final bracketRange = _trailingBracketRangeRegex.firstMatch(working);
+    if (bracketRange == null) {
+      return (
+        remaining: working,
+        refLow: null,
+        refHigh: null,
+        rawReferenceText: null,
+      );
+    }
+    final inner = bracketRange.group(1)!.trim();
+    final cleanedInner = inner.replaceFirst(_refPrefixRegex, '').trim();
+    final parsedRange = parseReferenceRange(cleanedInner);
+    if (parsedRange == null) {
+      return (
+        remaining: working,
+        refLow: null,
+        refHigh: null,
+        rawReferenceText: null,
+      );
+    }
+    return (
+      remaining: working.substring(0, bracketRange.start).trim(),
+      refLow: parsedRange.low,
+      refHigh: parsedRange.high,
+      rawReferenceText: inner,
+    );
+  }
+
+  static String stemFromFileName(String fileName) {
+    final trimmed = fileName.replaceFirst(
+      RegExp(r'\.pdf$', caseSensitive: false),
+      '',
+    );
+    final spaced = trimmed.replaceAll(RegExp(r'[_\-]+'), ' ').trim();
+    return spaced.isEmpty ? 'Lab Report' : spaced;
+  }
+
+  static String extractReportTitle(List<String> lines, String fileName) {
+    for (final line in lines.take(12)) {
+      if (isIgnoredNonDataLine(line) || isTableHeaderLine(line)) continue;
+      if (_panelTitleHintRegex.hasMatch(line) && line.length <= 70) {
+        return line;
+      }
+    }
+    return stemFromFileName(fileName);
+  }
+
+  static DateTime? extractReportDate(List<String> lines) {
+    final prioritized = <String>[];
+    final fallback = <String>[];
+
+    for (final line in lines.take(25)) {
+      if (_dateHintRegex.hasMatch(line)) {
+        prioritized.add(line);
+      } else {
+        fallback.add(line);
+      }
+    }
+
+    for (final line in [...prioritized, ...fallback]) {
+      final parsed = parseDateFromText(line);
+      if (parsed != null) return parsed;
+    }
+    return null;
+  }
+
+  static DateTime? parseDateFromText(String text) {
+    final iso = RegExp(r'\b(\d{4})-(\d{1,2})-(\d{1,2})\b').firstMatch(text);
+    if (iso != null) {
+      return safeUtcDate(
+        int.parse(iso.group(1)!),
+        int.parse(iso.group(2)!),
+        int.parse(iso.group(3)!),
+      );
+    }
+
+    final slash = RegExp(r'\b(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})\b')
+        .firstMatch(text);
+    if (slash != null) {
+      final a = int.parse(slash.group(1)!);
+      final b = int.parse(slash.group(2)!);
+      final year = int.parse(slash.group(3)!);
+      if (a > 12) return safeUtcDate(year, b, a);
+      return safeUtcDate(year, a, b);
+    }
+
+    const months = {
+      'jan': 1,
+      'feb': 2,
+      'mar': 3,
+      'apr': 4,
+      'may': 5,
+      'jun': 6,
+      'jul': 7,
+      'aug': 8,
+      'sep': 9,
+      'oct': 10,
+      'nov': 11,
+      'dec': 12,
+    };
+
+    final dmy = RegExp(r'\b(\d{1,2})[\s\-]([A-Za-z]{3})[a-z]*[\s,\-]+(\d{4})\b')
+        .firstMatch(text);
+    if (dmy != null) {
+      final month = months[dmy.group(2)!.toLowerCase()];
+      if (month != null) {
+        return safeUtcDate(
+          int.parse(dmy.group(3)!),
+          month,
+          int.parse(dmy.group(1)!),
+        );
+      }
+    }
+
+    final mdy = RegExp(r'\b([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})\b')
+        .firstMatch(text);
+    if (mdy != null) {
+      final month = months[mdy.group(1)!.toLowerCase()];
+      if (month != null) {
+        return safeUtcDate(
+          int.parse(mdy.group(3)!),
+          month,
+          int.parse(mdy.group(2)!),
+        );
+      }
+    }
+
+    return null;
+  }
+
+  static DateTime? safeUtcDate(int year, int month, int day) {
+    if (year < 1900 ||
+        year > 2100 ||
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > 31) {
+      return null;
+    }
+    final date = DateTime.utc(year, month, day);
+    if (date.year != year || date.month != month || date.day != day) {
+      return null;
+    }
+    return date;
+  }
+
+  static String? nullableTrim(String? raw) {
+    final trimmed = raw?.trim();
+    return trimmed != null && trimmed.isNotEmpty ? trimmed : null;
+  }
+}

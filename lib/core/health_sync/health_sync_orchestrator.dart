@@ -531,9 +531,29 @@ class HealthSyncOrchestrator {
       return _failed(key, HealthSyncDirection.export, stored.error);
     }
     final rawLedger = (stored as Success<String?>).value;
-    final ledger = <String>{
-      if (rawLedger != null) ...(jsonDecode(rawLedger) as List).cast<String>(),
-    };
+    final ledger = <String>{};
+    if (rawLedger != null) {
+      try {
+        final decoded = jsonDecode(rawLedger);
+        if (decoded is! List) {
+          return _failed(
+            key,
+            HealthSyncDirection.export,
+            const StorageFailure('Stored export ledger has invalid format.'),
+          );
+        }
+        ledger.addAll(decoded.whereType<String>());
+      } catch (error) {
+        return _failed(
+          key,
+          HealthSyncDirection.export,
+          StorageFailure(
+            'Stored export ledger is corrupted JSON.',
+            cause: error,
+          ),
+        );
+      }
+    }
 
     final now = _clock();
     final pending = <HealthRecord>[];

@@ -189,6 +189,8 @@ class ByokConnectionTestResult extends Equatable {
 }
 
 abstract class ByokSettingsRepository {
+  bool get hasLoadedConfig;
+
   bool get isReadyForExtraction;
 
   Future<Result<ByokConfig>> loadConfig();

@@ -292,11 +292,14 @@ class HealthSyncService {
     return loadState(profileId: profileId, lastReport: report);
   }
 
-  static String _clinicalHookLabel(String hookId) {
-    return switch (hookId) {
-      'health_connect.medical_records' => 'Clinical Medical Records',
-      'healthkit.clinical_records' => 'Apple Health Clinical Records',
-      _ => hookId,
-    };
-  }
+  static String _clinicalHookLabel(String hookId) =>
+      formatClinicalHookLabel(hookId);
+}
+
+String formatClinicalHookLabel(String hookId, {String? fallback}) {
+  return switch (hookId) {
+    'health_connect.medical_records' => 'Clinical Medical Records',
+    'healthkit.clinical_records' => 'Apple Health Clinical Records',
+    _ => fallback ?? hookId,
+  };
 }

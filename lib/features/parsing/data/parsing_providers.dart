@@ -5,7 +5,6 @@ import 'package:vitarca/core/fhir/fhir_providers.dart';
 import 'package:vitarca/core/security/security_providers.dart';
 import 'package:vitarca/core/storage/storage_providers.dart';
 import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/data/ingestion_providers.dart';
 import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
 import 'package:vitarca/features/parsing/data/file_local_model_manager.dart';
 import 'package:vitarca/features/parsing/data/http_byok_llm_client.dart';
@@ -98,13 +97,6 @@ final deviceProfileRecommendationProvider =
     });
 
 final ocrEngineProvider = Provider<OcrEngine>((ref) => MlKitOcrEngine());
-
-final ocrDocumentEnricherProvider = Provider<OcrDocumentEnricher>(
-  (ref) => OcrDocumentEnricher(
-    pdfEngine: ref.watch(pdfEngineProvider),
-    ocrEngine: ref.watch(ocrEngineProvider),
-  ),
-);
 
 final llmExtractionJsonParserProvider = Provider<LlmExtractionJsonParser>(
   (ref) => LlmExtractionJsonParser(ref.watch(metricNormalizerProvider)),

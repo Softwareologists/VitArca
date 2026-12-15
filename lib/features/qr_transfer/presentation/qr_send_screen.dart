@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
@@ -74,7 +74,7 @@ class _QrSendScreenState extends ConsumerState<QrSendScreen> {
       scope: scope,
       includeDocumentReferences: false,
     );
-    if (!mounted) return;
+    if (!mounted || scope != _scope) return;
 
     if (bundleResult is Failure<FhirBundle>) {
       setState(() {
@@ -92,7 +92,7 @@ class _QrSendScreenState extends ConsumerState<QrSendScreen> {
       scope: scope,
       profileName: widget.profile.displayName,
     );
-    if (!mounted) return;
+    if (!mounted || scope != _scope) return;
 
     packetResult.when(
       success: (packet) {

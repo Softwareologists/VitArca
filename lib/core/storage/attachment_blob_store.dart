@@ -136,17 +136,19 @@ class AttachmentBlobStore implements AttachmentStore {
   @override
   Future<Result<bool>> deleteIfUnreferenced(String contentSha256) async {
     try {
-      final referencingReports =
-          await (_db.select(_db.reports)
-                ..where((r) => r.attachmentSha256.equals(contentSha256))
-                ..limit(1))
-              .get();
-      if (referencingReports.isNotEmpty) {
-        return const Success(false);
-      }
-      final deletedCount = await (_db.delete(
-        _db.attachments,
-      )..where((a) => a.sha256.equals(contentSha256))).go();
+      final deletedCount = await _db.transaction(() async {
+        final referencingReports =
+            await (_db.select(_db.reports)
+                  ..where((r) => r.attachmentSha256.equals(contentSha256))
+                  ..limit(1))
+                .get();
+        if (referencingReports.isNotEmpty) {
+          return 0;
+        }
+        return (_db.delete(
+          _db.attachments,
+        )..where((a) => a.sha256.equals(contentSha256))).go();
+      });
       return Success(deletedCount > 0);
     } catch (error) {
       return Failure(

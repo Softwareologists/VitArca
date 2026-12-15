@@ -4,6 +4,7 @@ import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_ingestion_service.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 class PdfrxPdfEngine implements PdfEngine {
@@ -48,7 +49,8 @@ class PdfrxPdfEngine implements PdfEngine {
             height: page.height,
             fullText: fullText,
             blocks: blocks,
-            isLikelyScanned: nonWhitespace < 25,
+            isLikelyScanned:
+                nonWhitespace < PdfIngestionService.minDigitalTextCharsPerPage,
           ),
         );
       }

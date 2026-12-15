@@ -12,6 +12,10 @@ import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
 import 'package:vitarca/core/storage/storage_providers.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/data/backup_providers.dart';
+import 'package:vitarca/features/backup/domain/cloud_backup_models.dart';
+import 'package:vitarca/features/backup/domain/cloud_backup_service.dart';
+import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
+import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
 import 'package:vitarca/features/health_sync/data/health_sync_providers.dart';
@@ -20,6 +24,7 @@ import 'package:vitarca/features/import/domain/report_import_workflow_service.da
 import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
 import 'package:vitarca/features/ingestion/data/ingestion_providers.dart';
 import 'package:vitarca/features/parsing/data/parsing_providers.dart';
+import 'package:vitarca/features/parsing/domain/ocr_engine.dart';
 import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
 import 'package:vitarca/features/pdf_report/data/method_channel_pdf_share_port.dart';
 import 'package:vitarca/features/pdf_report/data/pdf_report_providers.dart';
@@ -93,14 +98,34 @@ Future<List<Override>> createAppOverrides() async {
       (ref) => ref.watch(backupFilePortConcreteProvider),
     ),
     fhirBundleServicePortProvider.overrideWith(
-      (ref) => ref.watch(fhirBundleServiceProvider),
+      (ref) => FhirBundleService(
+        fhirRepository: ref.watch(fhirRecordRepositoryProvider),
+        profileRepository: ref.watch(profileRepositoryProvider),
+        attachmentStore: ref.watch(attachmentBlobStoreProvider),
+      ),
     ),
     encryptedBackupServicePortProvider.overrideWith(
-      (ref) => ref.watch(encryptedBackupServiceProvider),
+      (ref) => EncryptedBackupService(
+        fhirBundleService: ref.watch(fhirBundleServicePortProvider),
+        profileRepository: ref.watch(profileRepositoryProvider),
+        attachmentStore: ref.watch(attachmentBlobStoreProvider),
+        compressionCodec: ref.watch(compressionCodecProvider),
+      ),
     ),
-    cloudBackupServicePortProvider.overrideWith(
-      (ref) => ref.watch(cloudBackupServiceProvider),
-    ),
+    cloudBackupServicePortProvider.overrideWith((ref) {
+      final service = CloudBackupService(
+        encryptedBackupService: ref.watch(encryptedBackupServicePortProvider),
+        providers: {
+          CloudBackupBackend.googleDrive: ref.watch(googleDriveBackupProvider),
+          CloudBackupBackend.icloudDrive: ref.watch(icloudDriveBackupProvider),
+        },
+        settingsStore: ref.watch(cloudBackupSettingsStoreProvider),
+        secureKeyStore: ref.watch(secureKeyStoreProvider),
+        networkStatusPort: ref.watch(networkStatusPortProvider),
+      );
+      ref.onDispose(service.dispose);
+      return service;
+    }),
     healthSyncServicePortProvider.overrideWith(
       (ref) => ref.watch(healthSyncServiceProvider),
     ),
@@ -121,7 +146,7 @@ Future<List<Override>> createAppOverrides() async {
       ),
     ),
     qrFhirBundleServicePortProvider.overrideWith(
-      (ref) => ref.watch(fhirBundleServiceProvider),
+      (ref) => ref.watch(fhirBundleServicePortProvider),
     ),
     qrTransferCodecPortProvider.overrideWith(
       (ref) => ref.watch(qrTransferCodecProvider),
@@ -139,7 +164,10 @@ Future<List<Override>> createAppOverrides() async {
           pdfRetentionSettingsRepositoryProvider,
         ),
         metricNormalizer: ref.watch(metricNormalizerProvider),
-        ocrDocumentEnricher: ref.watch(ocrDocumentEnricherProvider),
+        ocrDocumentEnricher: OcrDocumentEnricher(
+          pdfEngine: ref.watch(pdfEngineProvider),
+          ocrEngine: ref.watch(ocrEngineProvider),
+        ),
       ),
     ),
   ];

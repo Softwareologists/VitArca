@@ -256,14 +256,12 @@ class Aes256Gcm {
   }
 
   static void _shiftRows(Uint8List s) {
-    // Row 1: shift left by 1 (indices 1, 5, 9, 13)
     var tmp = s[1];
     s[1] = s[5];
     s[5] = s[9];
     s[9] = s[13];
     s[13] = tmp;
 
-    // Row 2: shift left by 2 (indices 2, 6, 10, 14)
     tmp = s[2];
     s[2] = s[10];
     s[10] = tmp;
@@ -271,7 +269,6 @@ class Aes256Gcm {
     s[6] = s[14];
     s[14] = tmp;
 
-    // Row 3: shift left by 3 (indices 3, 7, 11, 15)
     tmp = s[15];
     s[15] = s[11];
     s[11] = s[7];

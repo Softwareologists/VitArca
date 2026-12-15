@@ -1,0 +1,546 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/presentation/backup_controller.dart';
+import 'package:vitarca/features/backup/presentation/backup_restore_screen.dart';
+import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
+import 'package:vitarca/features/backup/presentation/cloud_backup_screen.dart';
+import 'package:vitarca/features/health_sync/presentation/health_sync_screen.dart';
+import 'package:vitarca/features/import/domain/import_review_models.dart';
+import 'package:vitarca/features/import/presentation/pdf_import_review_screen.dart';
+import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:vitarca/features/pdf_report/presentation/pdf_report_screen.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/features/profiles/presentation/export_share_sheet.dart';
+import 'package:vitarca/features/profiles/presentation/profile_switcher_sheet.dart';
+import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
+import 'package:vitarca/features/qr_transfer/presentation/qr_receive_screen.dart';
+import 'package:vitarca/features/qr_transfer/presentation/qr_send_screen.dart';
+import 'package:vitarca/features/records/domain/records_models.dart';
+import 'package:vitarca/features/records/presentation/overview_screen.dart';
+import 'package:vitarca/features/records/presentation/records_controller.dart';
+import 'package:vitarca/features/records/presentation/records_screen.dart';
+import 'package:vitarca/features/records/presentation/report_detail_screen.dart';
+import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
+import 'package:vitarca/features/settings/presentation/settings_screen.dart';
+import 'package:vitarca/features/trends/domain/trend_models.dart';
+import 'package:vitarca/features/trends/presentation/metric_trend_detail_screen.dart';
+import 'package:vitarca/features/trends/presentation/trends_controller.dart';
+import 'package:vitarca/features/trends/presentation/trends_screen.dart';
+
+Future<void> refreshAfterHealthDataImport(WidgetRef ref) async {
+  await ref.read(profilesControllerProvider.notifier).refresh();
+  ref.invalidate(activeProfileReportsProvider);
+  ref.invalidate(recordsTimelineEntriesProvider);
+  ref.invalidate(reportDetailProvider);
+  ref.invalidate(activeProfileMetricOverviewsProvider);
+  ref.invalidate(trendsOverviewProvider);
+  ref.invalidate(metricTrendDetailProvider);
+  ref.invalidate(learnedTemplatesControllerProvider);
+}
+
+void openExportShareSheetForProfile(
+  BuildContext context,
+  WidgetRef ref,
+  ProfileSummary activeProfile,
+) {
+  showExportShareSheet(
+    context,
+    profile: activeProfile,
+    filePort: ref.read(backupFilePortProvider),
+    onExportScopedBundle: (scope) async {
+      try {
+        return await ref
+            .read(fhirBundleServicePortProvider)
+            .exportProfileBundle(profileId: activeProfile.id, scope: scope);
+      } on UnimplementedError {
+        return ref
+            .read(fhirRecordRepositoryPortProvider)
+            .exportProfileBundle(activeProfile.id);
+      }
+    },
+    onShareViaDynamicQr: (scope) => context.push(
+      '/qr/send',
+      extra: QrSendRouteArgs(profile: activeProfile, scope: scope),
+    ),
+    onOpenPdfReport: (scope) => context.push(
+      '/export/pdf',
+      extra: PdfReportRouteArgs(profile: activeProfile, scope: scope),
+    ),
+    onScanQrToReceive: () => context.push('/qr/receive'),
+    onOpenLocalBackup: () => context.push('/settings/backup'),
+  );
+}
+
+Future<void> launchPdfImport(BuildContext context, WidgetRef ref) async {
+  final activeProfile = ref.read(activeProfileProvider);
+  if (activeProfile == null) return;
+
+  final committed = await context.push<CommittedReportImport?>(
+    '/import',
+    extra: activeProfile,
+  );
+  if (!context.mounted || committed == null) return;
+
+  await refreshAfterHealthDataImport(ref);
+
+  if (!context.mounted) return;
+  final message = committed.templateLearned
+      ? 'Saved ${committed.report.title} · Lab format remembered'
+      : 'Saved ${committed.report.title} (${committed.observationCount} results)';
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
+void _showFailureSnackBar(
+  ScaffoldMessengerState messenger,
+  Result<void> result,
+) {
+  if (result is Failure<void>) {
+    messenger.showSnackBar(SnackBar(content: Text(result.error.message)));
+  }
+}
+
+class _MissingProfileScaffold extends StatelessWidget {
+  const _MissingProfileScaffold({required this.title, required this.message});
+
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(message, textAlign: TextAlign.center),
+        ),
+      ),
+    );
+  }
+}
+
+class ImportPdfRoute extends ConsumerStatefulWidget {
+  const ImportPdfRoute({super.key, this.initialProfile});
+
+  final ProfileSummary? initialProfile;
+
+  @override
+  ConsumerState<ImportPdfRoute> createState() => _ImportPdfRouteState();
+}
+
+class _ImportPdfRouteState extends ConsumerState<ImportPdfRoute> {
+  ProfileSummary? _latchedProfile;
+
+  @override
+  Widget build(BuildContext context) {
+    _latchedProfile ??=
+        widget.initialProfile ?? ref.read(activeProfileProvider);
+    final target = _latchedProfile;
+    if (target == null) {
+      return const _MissingProfileScaffold(
+        title: 'Import PDF',
+        message: 'Select a profile before importing a lab report.',
+      );
+    }
+    return PdfImportReviewScreen(
+      targetProfile: target,
+      onClose: (result) => context.pop(result),
+    );
+  }
+}
+
+class OverviewTab extends ConsumerWidget {
+  const OverviewTab({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profilesAsync = ref.watch(profilesControllerProvider);
+    if (profilesAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Overview')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Unable to load profiles: ${profilesAsync.error}',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () =>
+                      ref.read(profilesControllerProvider.notifier).refresh(),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final activeProfile = ref.watch(activeProfileProvider);
+    final metricsAsync = ref.watch(activeProfileMetricOverviewsProvider);
+
+    return OverviewScreen(
+      activeProfile: activeProfile,
+      metricsAsync: metricsAsync,
+      onSwitchProfile: () {
+        showProfileSwitcherSheet(
+          context,
+          onManageAllProfiles: () => context.push('/profiles'),
+        );
+      },
+      onExport: () {
+        if (activeProfile == null) return;
+        openExportShareSheetForProfile(context, ref, activeProfile);
+      },
+      onSeeAllRecords: () => context.go('/records'),
+      onOpenLatestReport: activeProfile?.latestReportId != null
+          ? () => context.push('/records/${activeProfile!.latestReportId}')
+          : null,
+      onSeeTrends: () => context.go('/trends'),
+      onOpenMetric: (code) =>
+          context.push('/trends/metric/${Uri.encodeComponent(code)}'),
+      onImportPdf: () => unawaited(launchPdfImport(context, ref)),
+    );
+  }
+}
+
+class RecordsTab extends ConsumerWidget {
+  const RecordsTab({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    if (activeProfile == null) {
+      return RecordsScreen(
+        activeProfile: null,
+        allEntriesAsync: const AsyncValue.data(<RecordTimelineEntry>[]),
+        filteredGroupsAsync: const AsyncValue.data(<RecordMonthGroup>[]),
+        filter: const RecordsSearchFilter(),
+        onQueryChanged: (_) {},
+        onToggleFlaggedOnly: () {},
+        onSourceTypeChanged: (_) {},
+        onDateRangeChanged: (_) {},
+        onCustomDateRangeChanged: (_, _) {},
+        onClearFilters: () {},
+        onOpenReport: (_) {},
+        onImportPdf: () => unawaited(launchPdfImport(context, ref)),
+        onRefresh: () {},
+      );
+    }
+
+    final profileId = activeProfile.id;
+    final allEntriesAsync = ref.watch(
+      recordsTimelineEntriesProvider(profileId),
+    );
+    final filteredGroupsAsync = ref.watch(
+      filteredRecordGroupsProvider(profileId),
+    );
+    final filter = ref.watch(recordsFilterProvider(profileId));
+    final filterNotifier = ref.read(recordsFilterProvider(profileId).notifier);
+
+    return RecordsScreen(
+      activeProfile: activeProfile,
+      allEntriesAsync: allEntriesAsync,
+      filteredGroupsAsync: filteredGroupsAsync,
+      filter: filter,
+      onQueryChanged: filterNotifier.setQuery,
+      onToggleFlaggedOnly: filterNotifier.toggleFlaggedOnly,
+      onSourceTypeChanged: filterNotifier.setSourceType,
+      onDateRangeChanged: filterNotifier.setDateRange,
+      onCustomDateRangeChanged: filterNotifier.setCustomDateRange,
+      onClearFilters: filterNotifier.clearAll,
+      onOpenReport: (reportId) => context.push('/records/$reportId'),
+      onImportPdf: () => unawaited(launchPdfImport(context, ref)),
+      onRefresh: () =>
+          ref.invalidate(recordsTimelineEntriesProvider(profileId)),
+    );
+  }
+}
+
+class ReportDetailRoute extends ConsumerWidget {
+  const ReportDetailRoute({super.key, required this.reportId});
+
+  final String reportId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    if (activeProfile == null) {
+      return const _MissingProfileScaffold(
+        title: 'Report Detail',
+        message: 'Select a profile to view report details.',
+      );
+    }
+    return ReportDetailScreen(
+      profileId: activeProfile.id,
+      reportId: reportId,
+      profileDisplayName: activeProfile.displayName,
+    );
+  }
+}
+
+class TrendsTab extends ConsumerWidget {
+  const TrendsTab({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    if (activeProfile == null) {
+      return TrendsScreen(
+        activeProfile: null,
+        overviewAsync: const AsyncValue.data(
+          TrendsOverviewData(
+            panels: [],
+            totalMetricCount: 0,
+            flaggedMetricCount: 0,
+          ),
+        ),
+        filter: TrendFilterMode.all,
+        onFilterChanged: (_) {},
+        onOpenMetric: (_) {},
+        onRefresh: () {},
+      );
+    }
+
+    final profileId = activeProfile.id;
+    final overviewAsync = ref.watch(trendsOverviewProvider(profileId));
+    final filter = ref.watch(trendsFilterProvider(profileId));
+
+    return TrendsScreen(
+      activeProfile: activeProfile,
+      overviewAsync: overviewAsync,
+      filter: filter,
+      onFilterChanged: (mode) =>
+          ref.read(trendsFilterProvider(profileId).notifier).setFilter(mode),
+      onOpenMetric: (code) =>
+          context.push('/trends/metric/${Uri.encodeComponent(code)}'),
+      onRefresh: () => ref.invalidate(trendsOverviewProvider(profileId)),
+    );
+  }
+}
+
+class MetricTrendDetailRoute extends ConsumerWidget {
+  const MetricTrendDetailRoute({super.key, required this.canonicalCode});
+
+  final String canonicalCode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    if (activeProfile == null) {
+      return const _MissingProfileScaffold(
+        title: 'Metric Trend',
+        message: 'Select a profile to view metric trends.',
+      );
+    }
+
+    return MetricTrendDetailScreen(
+      profileId: activeProfile.id,
+      canonicalCode: canonicalCode,
+      profileDisplayName: activeProfile.displayName,
+      onOpenReport: (reportId) => context.push('/records/$reportId'),
+    );
+  }
+}
+
+class SettingsTab extends ConsumerWidget {
+  const SettingsTab({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snapshot = ref.watch(profilesControllerProvider).valueOrNull;
+    final activeProfile = snapshot?.activeProfile;
+    final retentionAsync = ref.watch(pdfRetentionModeControllerProvider);
+    final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
+    final lockState = ref.watch(appLockControllerProvider).valueOrNull;
+    final cloudBackupState = ref
+        .watch(cloudBackupControllerProvider)
+        .valueOrNull;
+    final cloudSettings = cloudBackupState?.settings;
+    final cloudBadge = cloudSettings != null && cloudSettings.isConnected
+        ? (cloudSettings.autoBackupEnabled
+              ? '${cloudSettings.backend.label} · Auto'
+              : cloudSettings.backend.label)
+        : 'Not set up';
+
+    return SettingsScreen(
+      profileCount: snapshot?.profiles.length ?? 0,
+      retentionModeAsync: retentionAsync,
+      unitPreferences: unitPreferences,
+      appLockEnabled: lockState?.isLockEnabled ?? false,
+      cloudBackupBadge: cloudBadge,
+      onOpenAppLock: () => context.push('/settings/security'),
+      onUnitSystemChanged: (system) async {
+        final messenger = ScaffoldMessenger.of(context);
+        final result = await ref
+            .read(unitPreferencesControllerProvider.notifier)
+            .setDefaultSystem(system);
+        if (!context.mounted) return;
+        _showFailureSnackBar(messenger, result);
+      },
+      onClearUnitOverrides: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        final result = await ref
+            .read(unitPreferencesControllerProvider.notifier)
+            .clearAllOverrides();
+        if (!context.mounted) return;
+        _showFailureSnackBar(messenger, result);
+      },
+      onManageProfiles: () => context.push('/profiles'),
+      onOpenCloudBackup: () => context.push('/settings/cloud-backup'),
+      onOpenLearnedTemplates: () => context.push('/templates'),
+      onToggleKeepPdfs: (keep) async {
+        final messenger = ScaffoldMessenger.of(context);
+        final result = await ref
+            .read(pdfRetentionModeControllerProvider.notifier)
+            .setKeepOriginalPdfs(keep);
+        if (!context.mounted) return;
+        _showFailureSnackBar(messenger, result);
+      },
+      onOpenExport: () {
+        if (activeProfile == null) return;
+        openExportShareSheetForProfile(context, ref, activeProfile);
+      },
+      onOpenLocalBackup: () => context.push('/settings/backup'),
+      onOpenHealthSync: () => context.push('/settings/health-sync'),
+    );
+  }
+}
+
+class HealthSyncRoute extends ConsumerWidget {
+  const HealthSyncRoute({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    if (activeProfile == null) {
+      return const _MissingProfileScaffold(
+        title: 'Health Sync',
+        message: 'Select a profile before syncing health data.',
+      );
+    }
+    return HealthSyncScreen(
+      profileId: activeProfile.id,
+      onDataSynced: () => refreshAfterHealthDataImport(ref),
+    );
+  }
+}
+
+class BackupRestoreRoute extends ConsumerWidget {
+  const BackupRestoreRoute({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    return BackupRestoreScreen(
+      activeProfileId: activeProfile?.id,
+      onDataImported: () => refreshAfterHealthDataImport(ref),
+    );
+  }
+}
+
+class CloudBackupRoute extends ConsumerWidget {
+  const CloudBackupRoute({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return CloudBackupScreen(
+      onDataImported: () => refreshAfterHealthDataImport(ref),
+    );
+  }
+}
+
+class QrReceiveRoute extends ConsumerWidget {
+  const QrReceiveRoute({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    return QrReceiveScreen(
+      activeProfileId: activeProfile?.id,
+      onDataImported: () => refreshAfterHealthDataImport(ref),
+    );
+  }
+}
+
+class QrSendRouteArgs {
+  const QrSendRouteArgs({required this.profile, required this.scope});
+
+  final ProfileSummary profile;
+  final ExportScope scope;
+}
+
+class QrSendRoute extends ConsumerWidget {
+  const QrSendRoute({super.key, this.args});
+
+  final Object? args;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final parsed = args is QrSendRouteArgs ? args as QrSendRouteArgs : null;
+    final profile = parsed?.profile ?? ref.watch(activeProfileProvider);
+    if (profile == null) {
+      return const _MissingProfileScaffold(
+        title: 'Dynamic QR Transfer',
+        message: 'Select a profile before sharing via QR.',
+      );
+    }
+    return QrSendScreen(
+      profile: profile,
+      initialScope: parsed?.scope ?? ExportScope.latestSummary,
+    );
+  }
+}
+
+class PdfReportRouteArgs {
+  const PdfReportRouteArgs({required this.profile, required this.scope});
+
+  final ProfileSummary profile;
+  final ExportScope scope;
+}
+
+class PdfReportRoute extends ConsumerWidget {
+  const PdfReportRoute({super.key, this.args});
+
+  final Object? args;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final parsed = args is PdfReportRouteArgs
+        ? args as PdfReportRouteArgs
+        : null;
+    final profile = parsed?.profile ?? ref.watch(activeProfileProvider);
+    if (profile == null) {
+      return const _MissingProfileScaffold(
+        title: 'Doctor Summary PDF',
+        message: 'Select a profile before generating a PDF report.',
+      );
+    }
+
+    final scope = parsed?.scope ?? ExportScope.latestSummary;
+    final initialMode = scope == ExportScope.latestSummary
+        ? PdfReportMode.latestSnapshot
+        : PdfReportMode.trendSummary;
+    final initialRange = scope == ExportScope.last12Months
+        ? PdfReportDateRange.last12Months
+        : PdfReportDateRange.allTime;
+
+    return PdfReportScreen(
+      profileId: profile.id,
+      profileDisplayName: profile.displayName,
+      initialMode: initialMode,
+      initialDateRange: initialRange,
+    );
+  }
+}

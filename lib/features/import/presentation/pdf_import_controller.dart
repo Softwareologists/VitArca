@@ -120,8 +120,14 @@ class PdfImportState extends Equatable {
 }
 
 class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
+  bool _disposed = false;
+
   @override
-  PdfImportState build() => PdfImportState.initial();
+  PdfImportState build() {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    return PdfImportState.initial();
+  }
 
   Future<bool> pickAndExtract() async {
     state = PdfImportState.initial().copyWith(
@@ -131,6 +137,7 @@ class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
 
     final picker = ref.read(pdfFilePickerPortProvider);
     final pickedResult = await picker.pickPdf();
+    if (_disposed) return false;
     if (pickedResult is Failure<PickedPdfFile?>) {
       state = state.copyWith(
         stage: PdfImportStage.error,
@@ -156,6 +163,7 @@ class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
 
     final workflow = ref.read(reportImportWorkflowServicePortProvider);
     final inspectedResult = await workflow.inspectDocument(picked);
+    if (_disposed) return false;
     if (inspectedResult
         is Failure<({IngestedPdfDocument document, bool defaultRetainPdf})>) {
       state = state.copyWith(
@@ -187,6 +195,7 @@ class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
       document: inspected.document,
       pdfBytes: picked.bytes,
     );
+    if (_disposed) return false;
     if (extractedResult
         is Failure<({IngestedPdfDocument document, ParsedReportDraft draft})>) {
       state = state.copyWith(
@@ -357,6 +366,7 @@ class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
       retainPdf: state.retainPdf,
       learnLayoutTemplate: true,
     );
+    if (_disposed) return result;
 
     if (result is Failure<CommittedReportImport>) {
       state = state.copyWith(

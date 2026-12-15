@@ -6,6 +6,7 @@ import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
 import 'package:vitarca/core/storage/attachment_store.dart';
+import 'package:vitarca/core/utils/formatters.dart';
 
 enum RecordsDateRange {
   any('Any date'),
@@ -236,24 +237,9 @@ bool isAbnormalInterpretation(ObservationInterpretation? interpretation) {
   };
 }
 
-String recordSourceTypeLabel(RecordSourceType type) {
-  return switch (type) {
-    RecordSourceType.labPdf => 'Lab PDF',
-    RecordSourceType.vendorDevice => 'Device',
-    RecordSourceType.healthConnect => 'Health Connect',
-    RecordSourceType.healthKit => 'Apple Health',
-    RecordSourceType.fhirImport => 'FHIR Import',
-    RecordSourceType.manual => 'Manual',
-  };
-}
+String recordSourceTypeLabel(RecordSourceType type) => type.displayLabel;
 
-String formatAttachmentSize(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  final kb = bytes / 1024.0;
-  if (kb < 1024) return '${kb.round()} KB';
-  final mb = kb / 1024.0;
-  return '${mb.toStringAsFixed(1)} MB';
-}
+String formatAttachmentSize(int bytes) => formatByteSize(bytes);
 
 String formatClinicalNumber(double value) {
   if (value == value.roundToDouble()) {

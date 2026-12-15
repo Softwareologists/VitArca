@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
 
 class ProfileAvatar extends StatelessWidget {
   const ProfileAvatar({
@@ -43,45 +42,4 @@ class ProfileAvatar extends StatelessWidget {
       ),
     );
   }
-}
-
-String formatProfileMetaLine(ProfileSummary profile, {DateTime? now}) {
-  final parts = <String>[];
-  final rel = profile.relationship;
-  if (rel != null) {
-    parts.add(rel.label);
-  }
-  final age = profile.ageYearsAt(now ?? DateTime.now());
-  if (age != null) {
-    parts.add('$age yrs');
-  }
-  final gender = profile.gender;
-  if (gender != null && gender != ProfileGender.unknown) {
-    parts.add(gender.label);
-  }
-  if (parts.isEmpty) {
-    return 'Personal profile';
-  }
-  return parts.join(' · ');
-}
-
-String formatShortDate(DateTime date) {
-  const months = <String>[
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  final local = date.toLocal();
-  final day = local.day.toString().padLeft(2, '0');
-  final month = months[local.month - 1];
-  return '$day $month ${local.year}';
 }

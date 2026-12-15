@@ -34,11 +34,12 @@ class AppLockController extends AsyncNotifier<AppLockState> {
     }
 
     final result = await service.verifyPinAndUnlock(pin);
+    final latest = state.valueOrNull ?? current;
     switch (result) {
       case Success<String>():
         _backgroundedAt = null;
         state = AsyncData(
-          current.copyWith(
+          latest.copyWith(
             isLocked: false,
             failedAttempts: 0,
             clearLockout: true,
@@ -47,7 +48,7 @@ class AppLockController extends AsyncNotifier<AppLockState> {
         );
         return const Success(null);
       case Failure<String>(error: final error):
-        await _syncFailureState(service, current, error.message);
+        await _syncFailureState(service, latest, error.message);
         return Failure(error);
     }
   }
@@ -60,11 +61,12 @@ class AppLockController extends AsyncNotifier<AppLockState> {
     }
 
     final result = await service.unlockWithBiometrics();
+    final latest = state.valueOrNull ?? current;
     switch (result) {
       case Success<void>():
         _backgroundedAt = null;
         state = AsyncData(
-          current.copyWith(
+          latest.copyWith(
             isLocked: false,
             failedAttempts: 0,
             clearLockout: true,
@@ -73,7 +75,7 @@ class AppLockController extends AsyncNotifier<AppLockState> {
         );
         return const Success(null);
       case Failure<void>(error: final error):
-        state = AsyncData(current.copyWith(errorMessage: error.message));
+        state = AsyncData(latest.copyWith(errorMessage: error.message));
         return Failure(error);
     }
   }
@@ -138,14 +140,14 @@ class AppLockController extends AsyncNotifier<AppLockState> {
       enableBiometrics: enableBiometrics,
       autoLockTimeout: autoLockTimeout,
     );
-    return switch (result) {
-      Success<AppLockState>(value: final next) => () {
+    switch (result) {
+      case Success<AppLockState>(value: final next):
         _backgroundedAt = null;
         state = AsyncData(next);
         return const Success(null);
-      }(),
-      Failure<AppLockState>(error: final error) => Failure(error),
-    };
+      case Failure<AppLockState>(error: final error):
+        return Failure(error);
+    }
   }
 
   Future<Result<void>> disablePinLock({required String currentPin}) async {
@@ -199,18 +201,19 @@ class AppLockController extends AsyncNotifier<AppLockState> {
     }
 
     final result = await service.setBiometricsEnabled(enabled);
-    return switch (result) {
-      Success<AppLockConfig>(value: final config) => () {
+    final latest = state.valueOrNull ?? current;
+    switch (result) {
+      case Success<AppLockConfig>(value: final config):
         state = AsyncData(
-          current.copyWith(
+          latest.copyWith(
             biometricsEnabled: config.biometricsEnabled,
             clearError: true,
           ),
         );
         return const Success(null);
-      }(),
-      Failure<AppLockConfig>(error: final error) => Failure(error),
-    };
+      case Failure<AppLockConfig>(error: final error):
+        return Failure(error);
+    }
   }
 
   Future<Result<void>> setAutoLockTimeout(AutoLockTimeout timeout) async {
@@ -221,18 +224,19 @@ class AppLockController extends AsyncNotifier<AppLockState> {
     }
 
     final result = await service.setAutoLockTimeout(timeout);
-    return switch (result) {
-      Success<AppLockConfig>(value: final config) => () {
+    final latest = state.valueOrNull ?? current;
+    switch (result) {
+      case Success<AppLockConfig>(value: final config):
         state = AsyncData(
-          current.copyWith(
+          latest.copyWith(
             autoLockTimeout: config.autoLockTimeout,
             clearError: true,
           ),
         );
         return const Success(null);
-      }(),
-      Failure<AppLockConfig>(error: final error) => Failure(error),
-    };
+      case Failure<AppLockConfig>(error: final error):
+        return Failure(error);
+    }
   }
 
   void clearError() {

@@ -9,6 +9,7 @@ import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
 import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 import 'package:vitarca/features/parsing/domain/report_extractor.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
 import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class LearnedTemplateExtractor implements PartialPageExtractor {
@@ -22,22 +23,8 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
   final LayoutTemplateRepository repository;
   final MetricNormalizer normalizer;
 
-  static final RegExp _qualitativeRegex = RegExp(
-    r'^(negative|positive|non-reactive|non\s+reactive|reactive|trace|'
-    r'normal|abnormal|not\s+detected|detected|absent|present)$',
-    caseSensitive: false,
-  );
-  static final RegExp _flagTokenRegex = RegExp(
-    r'^(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|NORMAL|\*+)$',
-    caseSensitive: false,
-  );
   static final RegExp _numberWithOptionalUnitRegex = RegExp(
     r'^([+-]?\d+(?:\.\d+)?)(?:\s+([A-Za-z%/\^\*\d.\[\]]+))?$',
-  );
-  static final RegExp _rangeLikeRegex = RegExp(
-    r'(?:-?\d+(?:\.\d+)?\s*(?:-|–|—|\bto\b)\s*-?\d+(?:\.\d+)?)|'
-    r'(?:^(?:<=|<|>=|>|≤|≥)\s*-?\d+(?:\.\d+)?)',
-    caseSensitive: false,
   );
 
   @override
@@ -303,7 +290,8 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     if (!_isValidLabel(label)) return null;
 
     final rawValueCell = _stripFlag(cells[mapping.valueColumn]);
-    if (rawValueCell.isEmpty || _rangeLikeRegex.hasMatch(rawValueCell)) {
+    if (rawValueCell.isEmpty ||
+        ReportTextUtils.rangePatternRegex.hasMatch(rawValueCell)) {
       return null;
     }
 
@@ -323,7 +311,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
           return null;
         }
       }
-    } else if (_qualitativeRegex.hasMatch(rawValueCell)) {
+    } else if (ReportTextUtils.qualitativeRegex.hasMatch(rawValueCell)) {
       textValue = _normalizeQualitative(rawValueCell);
     } else {
       return null;
@@ -339,7 +327,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
       if (candidateUnit.isNotEmpty &&
           candidateUnit != '-' &&
           candidateUnit.toUpperCase() != 'N/A' &&
-          !_flagTokenRegex.hasMatch(candidateUnit)) {
+          !ReportTextUtils.flagTokenRegex.hasMatch(candidateUnit)) {
         if (!_looksLikeUnit(candidateUnit)) return null;
         rawUnit = candidateUnit;
       }
@@ -359,7 +347,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
           refLow = parsedRange.low;
           refHigh = parsedRange.high;
           rawRefText = candidateRef;
-        } else if (_qualitativeRegex.hasMatch(candidateRef)) {
+        } else if (ReportTextUtils.qualitativeRegex.hasMatch(candidateRef)) {
           rawRefText = candidateRef;
         }
       }
@@ -391,39 +379,19 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     if (colonIdx <= 0) return null;
 
     final label = line.substring(0, colonIdx).trim();
-    var working = line.substring(colonIdx + 1).trim();
-    if (!_isValidLabel(label) || working.isEmpty) return null;
-
-    double? refLow;
-    double? refHigh;
-    String? rawRefText;
-
-    final bracketRange = RegExp(r'[\(\[]([^\)\]]+)[\)\]]\s*$')
-        .firstMatch(working);
-    if (bracketRange != null) {
-      final inner = bracketRange.group(1)!.trim();
-      final cleanedInner = inner
-          .replaceFirst(
-            RegExp(
-              r'^ref(?:erence)?(?:\s+range)?\s*:?\s*',
-              caseSensitive: false,
-            ),
-            '',
-          )
-          .trim();
-      final parsedRange = LlmExtractionJsonParser.parseReferenceRange(
-        cleanedInner,
-      );
-      if (parsedRange != null) {
-        refLow = parsedRange.low;
-        refHigh = parsedRange.high;
-        rawRefText = inner;
-        working = working.substring(0, bracketRange.start).trim();
-      }
-    }
+    final extractedRange = ReportTextUtils.extractTrailingBracketedRange(
+      line.substring(colonIdx + 1),
+    );
+    var working = extractedRange.remaining;
+    final refLow = extractedRange.refLow;
+    final refHigh = extractedRange.refHigh;
+    final rawRefText = extractedRange.rawReferenceText;
 
     working = _stripFlag(working);
-    if (working.isEmpty || _rangeLikeRegex.hasMatch(working)) return null;
+    if (working.isEmpty ||
+        ReportTextUtils.rangePatternRegex.hasMatch(working)) {
+      return null;
+    }
 
     double? numericValue;
     String? textValue;
@@ -437,7 +405,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
         if (!_looksLikeUnit(trailing)) return null;
         rawUnit = trailing;
       }
-    } else if (_qualitativeRegex.hasMatch(working)) {
+    } else if (ReportTextUtils.qualitativeRegex.hasMatch(working)) {
       textValue = _normalizeQualitative(working);
     } else {
       return null;
@@ -503,50 +471,17 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     );
   }
 
-  static bool _isValidLabel(String label) {
-    if (label.length < 2 || label.length > 80) return false;
-    if (!RegExp(r'[A-Za-z]').hasMatch(label)) return false;
-    if (LayoutFingerprinter.isIgnoredNonDataLine('$label:')) return false;
-    if (RegExp(r'^\d{1,2}[:/\-]\d{1,2}').hasMatch(label)) return false;
-    if (_flagTokenRegex.hasMatch(label)) return false;
-    return true;
-  }
+  static bool _isValidLabel(String label) =>
+      ReportTextUtils.isValidLabel(label);
 
-  static bool _looksLikeUnit(String text) {
-    if (text.length > 20 || _flagTokenRegex.hasMatch(text)) return false;
-    return RegExp(
-          r'^(%|mg/dL|mmol/L|mmol/mol|g/dL|g/L|ng/dL|ng/mL|pg/mL|'
-          r'uIU/mL|mIU/L|µIU/mL|U/L|IU/L|umol/L|µmol/L|pmol/L|10\*3/uL|'
-          r'10\^3/uL|10\*9/L|10\^9/L|K/uL|/uL|mL/min/1\.73m2|mm\[?Hg\]?|'
-          r'bpm|/min|kg|lbs?|steps|fl|fL|pg|mEq/L|sec|s)$',
-          caseSensitive: false,
-        ).hasMatch(text.replaceAll(' ', '')) ||
-        text.contains('/') ||
-        text == '%';
-  }
+  static bool _looksLikeUnit(String text) =>
+      ReportTextUtils.looksLikeUnit(text);
 
-  static String _stripFlag(String raw) {
-    var result = raw.trim();
-    result = result.replaceFirst(
-      RegExp(
-        r'\s+(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|NORMAL|\*+)$',
-        caseSensitive: false,
-      ),
-      '',
-    );
-    result = result.replaceFirst(
-      RegExp(r'^(?:H|L|HH|LL|HIGH|LOW)\s+', caseSensitive: false),
-      '',
-    );
-    return result.trim();
-  }
+  static String _stripFlag(String raw) =>
+      ReportTextUtils.stripAbnormalFlag(raw);
 
-  static String _normalizeQualitative(String raw) {
-    return raw.trim().replaceAllMapped(RegExp(r'[A-Za-z]+'), (m) {
-      final word = m.group(0)!;
-      return word[0].toUpperCase() + word.substring(1).toLowerCase();
-    });
-  }
+  static String _normalizeQualitative(String raw) =>
+      ReportTextUtils.normalizeQualitative(raw);
 
   static bool _listsEqual(List<String> a, List<String> b) {
     if (a.length != b.length) return false;
@@ -556,125 +491,9 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     return true;
   }
 
-  static String _extractReportTitle(List<String> lines, String fileName) {
-    final panelHint = RegExp(
-      r'\b(panel|profile|complete blood count|cbc|lipid|metabolic|thyroid|'
-      r'liver function|kidney|urinalysis|report)\b',
-      caseSensitive: false,
-    );
-    for (final line in lines.take(12)) {
-      if (LayoutFingerprinter.isIgnoredNonDataLine(line) ||
-          LayoutFingerprinter.isTableHeaderLine(line)) {
-        continue;
-      }
-      if (panelHint.hasMatch(line) && line.length <= 70) {
-        return line;
-      }
-    }
-    final trimmed = fileName.replaceFirst(
-      RegExp(r'\.pdf$', caseSensitive: false),
-      '',
-    );
-    final spaced = trimmed.replaceAll(RegExp(r'[_\-]+'), ' ').trim();
-    return spaced.isEmpty ? 'Lab Report' : spaced;
-  }
+  static String _extractReportTitle(List<String> lines, String fileName) =>
+      ReportTextUtils.extractReportTitle(lines, fileName);
 
-  static DateTime? _extractReportDate(List<String> lines) {
-    final prioritized = <String>[];
-    final fallback = <String>[];
-    final dateHint = RegExp(
-      r'\b(date|reported|collected|sample|issued)\b',
-      caseSensitive: false,
-    );
-
-    for (final line in lines.take(25)) {
-      if (dateHint.hasMatch(line)) {
-        prioritized.add(line);
-      } else {
-        fallback.add(line);
-      }
-    }
-
-    for (final line in [...prioritized, ...fallback]) {
-      final parsed = _parseDateFromText(line);
-      if (parsed != null) return parsed;
-    }
-    return null;
-  }
-
-  static DateTime? _parseDateFromText(String text) {
-    final iso = RegExp(r'\b(\d{4})-(\d{1,2})-(\d{1,2})\b').firstMatch(text);
-    if (iso != null) {
-      return _safeUtcDate(
-        int.parse(iso.group(1)!),
-        int.parse(iso.group(2)!),
-        int.parse(iso.group(3)!),
-      );
-    }
-
-    final slash = RegExp(r'\b(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})\b')
-        .firstMatch(text);
-    if (slash != null) {
-      final a = int.parse(slash.group(1)!);
-      final b = int.parse(slash.group(2)!);
-      final year = int.parse(slash.group(3)!);
-      if (a > 12) return _safeUtcDate(year, b, a);
-      return _safeUtcDate(year, a, b);
-    }
-
-    const months = {
-      'jan': 1,
-      'feb': 2,
-      'mar': 3,
-      'apr': 4,
-      'may': 5,
-      'jun': 6,
-      'jul': 7,
-      'aug': 8,
-      'sep': 9,
-      'oct': 10,
-      'nov': 11,
-      'dec': 12,
-    };
-
-    final dmy = RegExp(r'\b(\d{1,2})[\s\-]([A-Za-z]{3})[a-z]*[\s,\-]+(\d{4})\b')
-        .firstMatch(text);
-    if (dmy != null) {
-      final month = months[dmy.group(2)!.toLowerCase()];
-      if (month != null) {
-        return _safeUtcDate(
-          int.parse(dmy.group(3)!),
-          month,
-          int.parse(dmy.group(1)!),
-        );
-      }
-    }
-
-    final mdy = RegExp(r'\b([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})\b')
-        .firstMatch(text);
-    if (mdy != null) {
-      final month = months[mdy.group(1)!.toLowerCase()];
-      if (month != null) {
-        return _safeUtcDate(
-          int.parse(mdy.group(3)!),
-          month,
-          int.parse(mdy.group(2)!),
-        );
-      }
-    }
-
-    return null;
-  }
-
-  static DateTime? _safeUtcDate(int year, int month, int day) {
-    if (year < 1900 ||
-        year > 2100 ||
-        month < 1 ||
-        month > 12 ||
-        day < 1 ||
-        day > 31) {
-      return null;
-    }
-    return DateTime.utc(year, month, day);
-  }
+  static DateTime? _extractReportDate(List<String> lines) =>
+      ReportTextUtils.extractReportDate(lines);
 }

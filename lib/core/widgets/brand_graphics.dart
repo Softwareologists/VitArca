@@ -1,6 +1,6 @@
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 
 enum VitArcaIllustrationKind {
   onboardingVault('assets/illustrations/onboarding_vault.svg'),

@@ -60,13 +60,23 @@ class _VitArcaAppState extends ConsumerState<VitArcaApp>
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        if (lockAsync.valueOrNull?.isLocked == true) {
-          return Navigator(
-            pages: const [MaterialPage<void>(child: AppLockScreen())],
-            onDidRemovePage: (_) {},
-          );
-        }
-        return child ?? const SizedBox.shrink();
+        final locked = lockAsync.valueOrNull?.isLocked == true;
+        return Stack(
+          children: [
+            TickerMode(
+              enabled: !locked,
+              child: Offstage(
+                offstage: locked,
+                child: child ?? const SizedBox.shrink(),
+              ),
+            ),
+            if (locked)
+              Navigator(
+                pages: const [MaterialPage<void>(child: AppLockScreen())],
+                onDidRemovePage: (_) {},
+              ),
+          ],
+        );
       },
     );
   }

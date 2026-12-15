@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/health_sync/health_platform.dart';
 import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
 import 'package:vitarca/core/health_sync/health_sync_models.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/core/widgets/section_header.dart';
 import 'package:vitarca/features/health_sync/domain/health_sync_service.dart';
 import 'package:vitarca/features/health_sync/presentation/health_sync_controller.dart';
 
@@ -53,11 +55,12 @@ class _HealthSyncScreenState extends ConsumerState<HealthSyncScreen> {
       });
       return;
     }
+    final requestedId = widget.profileId;
     setState(() {
       _loading = _state == null;
     });
-    final result = await service.loadState(profileId: widget.profileId);
-    if (!mounted) return;
+    final result = await service.loadState(profileId: requestedId);
+    if (!mounted || requestedId != widget.profileId) return;
     switch (result) {
       case Success<HealthSyncPlatformState>(:final value):
         setState(() {
@@ -205,7 +208,10 @@ class _HealthSyncScreenState extends ConsumerState<HealthSyncScreen> {
                     ),
                   ],
                   const SizedBox(height: 18),
-                  const _SectionTitle('Health Metrics'),
+                  const SectionHeader(
+                    title: 'Health Metrics',
+                    padding: EdgeInsets.only(left: 4, bottom: 8),
+                  ),
                   Card(
                     child: Column(
                       children: [
@@ -237,7 +243,10 @@ class _HealthSyncScreenState extends ConsumerState<HealthSyncScreen> {
                   ),
                   if (state.clinicalHooks.isNotEmpty) ...[
                     const SizedBox(height: 18),
-                    const _SectionTitle('Clinical Records'),
+                    const SectionHeader(
+                      title: 'Clinical Records',
+                      padding: EdgeInsets.only(left: 4, bottom: 8),
+                    ),
                     Card(
                       child: Column(
                         children: [
@@ -354,7 +363,7 @@ class _StatusBannerCard extends StatelessWidget {
     final summary = state.lastSummary;
     final summaryText = summary == null
         ? 'Not synced yet'
-        : 'Last synced ${_formatTimestamp(summary.finishedAt)} • '
+        : 'Last synced ${formatTimestamp(summary.finishedAt)} • '
               '${summary.imported} imported, ${summary.exported} exported'
               '${summary.updated > 0 ? ', ${summary.updated} updated' : ''}'
               '${summary.deleted > 0 ? ', ${summary.deleted} deleted' : ''}';
@@ -465,15 +474,6 @@ class _StatusBannerCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static String _formatTimestamp(DateTime timestamp) {
-    final local = timestamp.toLocal();
-    final month = local.month.toString().padLeft(2, '0');
-    final day = local.day.toString().padLeft(2, '0');
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '${local.year}-$month-$day $hour:$minute';
   }
 }
 
@@ -725,27 +725,6 @@ class _SwitchChip extends StatelessWidget {
         const Spacer(),
         Switch.adaptive(key: switchKey, value: value, onChanged: onChanged),
       ],
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 0.7,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
     );
   }
 }

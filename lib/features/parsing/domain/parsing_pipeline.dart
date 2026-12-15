@@ -1,6 +1,7 @@
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/parsing/domain/byok_llm_extractor.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 import 'package:vitarca/features/parsing/domain/report_extractor.dart';
 
@@ -27,7 +28,10 @@ class ParsingPipeline {
 
     for (var i = 0; i < extractors.length; i++) {
       final extractor = extractors[i];
-      if (!extractor.isAvailable) continue;
+      final available = extractor is ByokLlmExtractor
+          ? await extractor.ensureReady()
+          : extractor.isAvailable;
+      if (!available) continue;
 
       if (extractor is PartialPageExtractor) {
         Result<PartialExtractionResult> partialResult;
@@ -157,10 +161,14 @@ class ParsingPipeline {
       }
 
       if (draft.overallConfidence >= minConfidenceThreshold) {
+        final mergedWarnings = _dedupeWarnings([
+          ...draft.warnings,
+          ...warnings,
+        ]);
         return Success(
-          warnings.isEmpty
+          mergedWarnings.isEmpty
               ? draft
-              : draft.copyWith(warnings: [...draft.warnings, ...warnings]),
+              : draft.copyWith(warnings: mergedWarnings),
         );
       }
 
@@ -176,7 +184,9 @@ class ParsingPipeline {
 
     if (bestDraft != null) {
       return Success(
-        bestDraft.copyWith(warnings: [...bestDraft.warnings, ...warnings]),
+        bestDraft.copyWith(
+          warnings: _dedupeWarnings([...bestDraft.warnings, ...warnings]),
+        ),
       );
     }
 

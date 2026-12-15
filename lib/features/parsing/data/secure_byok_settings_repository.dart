@@ -20,6 +20,10 @@ class SecureByokSettingsRepository implements ByokSettingsRepository {
 
   ByokConfig _cachedConfig = const ByokConfig.disabled();
   bool _cachedHasKeyForActiveProvider = false;
+  bool _hasLoadedConfig = false;
+
+  @override
+  bool get hasLoadedConfig => _hasLoadedConfig;
 
   @override
   bool get isReadyForExtraction =>
@@ -49,6 +53,7 @@ class SecureByokSettingsRepository implements ByokSettingsRepository {
 
       _cachedConfig = config;
       await _refreshCachedKeyStatus(config.provider);
+      _hasLoadedConfig = true;
       return Success(config);
     } on FormatException catch (error) {
       return Failure(
@@ -84,6 +89,7 @@ class SecureByokSettingsRepository implements ByokSettingsRepository {
 
       _cachedConfig = config;
       await _refreshCachedKeyStatus(config.provider);
+      _hasLoadedConfig = true;
       return const Success(null);
     } catch (error) {
       return Failure(

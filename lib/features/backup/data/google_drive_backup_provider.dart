@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/data/cloud_account_parser.dart';
 import 'package:vitarca/features/backup/domain/cloud_backup_models.dart';
 import 'package:vitarca/features/backup/domain/cloud_backup_provider.dart';
 
@@ -147,18 +148,12 @@ class MethodChannelGoogleDriveAuthPort implements GoogleDriveAuthPort {
     }
   }
 
-  static CloudAccountInfo? _parseAccount(Map<Object?, Object?> raw) {
-    final label = raw['accountLabel'] ?? raw['email'];
-    if (label is! String || label.trim().isEmpty) return null;
-    final connectedRaw = raw['connectedAt'];
-    return CloudAccountInfo(
-      backend: CloudBackupBackend.googleDrive,
-      accountLabel: label.trim(),
-      connectedAt: connectedRaw is String
-          ? DateTime.tryParse(connectedRaw)?.toUtc()
-          : null,
-    );
-  }
+  static CloudAccountInfo? _parseAccount(Map<Object?, Object?> raw) =>
+      parseCloudAccount(
+        raw,
+        backend: CloudBackupBackend.googleDrive,
+        allowEmailFallback: true,
+      );
 }
 
 class GoogleDriveBackupProvider implements CloudBackupProvider {

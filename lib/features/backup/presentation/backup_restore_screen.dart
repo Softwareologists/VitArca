@@ -3,11 +3,15 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
+import 'package:vitarca/core/utils/formatters.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/core/widgets/brand_graphics.dart';
+import 'package:vitarca/core/widgets/status_banner.dart';
+import 'package:vitarca/core/widgets/text_input_dialog.dart';
 import 'package:vitarca/features/backup/domain/backup_file_port.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
@@ -88,7 +92,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     await result.when(
       success: (created) async {
         final filePort = ref.read(backupFilePortProvider);
-        final timestamp = DateTime.now().toIso8601String().split('T').first;
+        final timestamp = formatIsoDate(DateTime.now());
         final suggestedName = 'vitarca-backup-$timestamp.vabackup';
 
         if (filePort != null) {
@@ -119,7 +123,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         }
 
         _setStatus(
-          'Created backup (${created.bytes.length} bytes): '
+          'Created backup (${formatByteSize(created.bytes.length)}): '
           '${created.profileCount} profiles, ${created.reportCount} reports, '
           '${created.observationCount} metrics.',
         );
@@ -157,22 +161,22 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     );
     if (!mounted) return;
 
-    final PickedBackupFile? picked = switch (pickedResult) {
-      Success(:final value) => value,
-      Failure(:final error) => () {
+    final PickedBackupFile pickedFile;
+    switch (pickedResult) {
+      case Success(:final value):
+        if (value == null) {
+          _setStatus('Restore cancelled.');
+          return;
+        }
+        pickedFile = value;
+      case Failure(:final error):
         _setStatus(error.message, isError: true);
-        return null;
-      }(),
-    };
-    if (pickedResult is Failure<PickedBackupFile?>) return;
-    if (picked == null) {
-      _setStatus('Restore cancelled.');
-      return;
+        return;
     }
 
     final backupService = ref.read(encryptedBackupServicePortProvider);
     final restoreResult = await backupService.restoreEncryptedBackup(
-      archiveBytes: picked.bytes,
+      archiveBytes: pickedFile.bytes,
       passphrase: passphrase,
       mode: _restoreMode,
     );
@@ -184,7 +188,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         if (!mounted) return;
         _restorePassphraseController.clear();
         _setStatus(
-          'Restored ${picked.fileName}: '
+          'Restored ${pickedFile.fileName}: '
           '${summary.profilesImported} profiles, '
           '${summary.reportsImported} reports, '
           '${summary.observationsImported} metrics, '
@@ -276,7 +280,12 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
       if (!mounted) return;
       if (picked is Success<PickedBackupFile?>) {
         if (picked.value != null) {
-          rawJson = utf8.decode(picked.value!.bytes, allowMalformed: false);
+          try {
+            rawJson = utf8.decode(picked.value!.bytes, allowMalformed: false);
+          } on FormatException {
+            _setStatus('Selected file is not valid UTF-8 JSON.', isError: true);
+            return;
+          }
         } else {
           _setStatus('Import cancelled.');
           return;
@@ -330,42 +339,20 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     );
   }
 
-  Future<String?> _promptPasteFhirJson() async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Import FHIR R4 JSON'),
-        content: TextField(
-          key: const ValueKey('fhir_paste_json_field'),
-          controller: controller,
-          maxLines: 6,
-          decoration: const InputDecoration(
-            hintText: 'Paste a FHIR R4 Bundle JSON document',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-            child: const Text('Import'),
-          ),
-        ],
-      ),
+  Future<String?> _promptPasteFhirJson() {
+    return TextInputDialog.show(
+      context,
+      title: 'Import FHIR R4 JSON',
+      confirmLabel: 'Import',
+      hintText: 'Paste a FHIR R4 Bundle JSON document',
+      maxLines: 6,
+      fieldKey: const ValueKey('fhir_paste_json_field'),
     );
-    controller.dispose();
-    return result;
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final clinical = context.clinicalColors;
     final layout = context.layoutTokens;
 
     return Scaffold(
@@ -387,26 +374,10 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
           ),
           const SizedBox(height: 12),
           if (_statusMessage != null) ...[
-            Container(
+            StatusBanner(
               key: const ValueKey('backup_status_banner'),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: _statusIsError
-                    ? colors.errorContainer
-                    : clinical.normalBg,
-                borderRadius: BorderRadius.circular(layout.cardRadius),
-                border: Border.all(
-                  color: _statusIsError ? colors.error : colors.outlineVariant,
-                ),
-              ),
-              child: Text(
-                _statusMessage!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: _statusIsError
-                      ? colors.onErrorContainer
-                      : clinical.normalFg,
-                ),
-              ),
+              message: _statusMessage!,
+              isError: _statusIsError,
             ),
             const SizedBox(height: 16),
           ],

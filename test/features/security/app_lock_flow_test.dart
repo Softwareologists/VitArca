@@ -260,6 +260,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('VitArca Locked'), findsNothing);
+      expect(find.text('App Lock'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Overview').last);

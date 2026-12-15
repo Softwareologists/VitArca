@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/presentation/profile_form.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';

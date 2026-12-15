@@ -69,6 +69,63 @@ Fasting Glucose   102   mg/dL   70 - 99
     expect(draft.observations[0].canonicalCode, equals('718-7'));
     expect(draft.observations[1].canonicalCode, equals('2345-7'));
   });
+
+  test(
+    'clears stray PDF blocks on scanned pages so OCR text is parsed',
+    () async {
+      final renderedPages = <int>[];
+      final fakePdfEngine = _RecordingPdfEngine(renderedPages);
+      const fakeOcr = _StubOcrEngine('''
+Apollo Diagnostics
+Reported: 2026-12-01
+Hemoglobin   14.1   g/dL   12.0 - 17.5
+''');
+
+      final enricher = OcrDocumentEnricher(
+        pdfEngine: fakePdfEngine,
+        ocrEngine: fakeOcr,
+      );
+
+      const scannedWithWatermarkBlock = IngestedPdfDocument(
+        fileName: 'scanned_watermark.pdf',
+        sha256: 'scanned-watermark-sha',
+        sizeBytes: 2048,
+        pages: [
+          IngestedPdfPage(
+            pageNumber: 1,
+            width: 595,
+            height: 842,
+            fullText: 'Watermark',
+            blocks: [
+              PdfTextBlock(
+                text: 'Watermark',
+                left: 200,
+                top: 400,
+                right: 280,
+                bottom: 420,
+              ),
+            ],
+            isLikelyScanned: true,
+          ),
+        ],
+      );
+
+      final enrichedResult = await enricher.enrichScannedPages(
+        document: scannedWithWatermarkBlock,
+        pdfBytes: Uint8List.fromList([0x25, 0x50, 0x44, 0x46, 0x2D]),
+      );
+      expect(enrichedResult, isA<Success<IngestedPdfDocument>>());
+      final enriched = (enrichedResult as Success<IngestedPdfDocument>).value;
+      expect(enriched.pages.single.blocks, isEmpty);
+
+      final parsed = await HeuristicReportExtractor(MetricNormalizer())
+          .extract(enriched);
+      expect(parsed, isA<Success<ParsedReportDraft>>());
+      final draft = (parsed as Success<ParsedReportDraft>).value;
+      expect(draft.observations.single.canonicalCode, equals('718-7'));
+      expect(draft.observations.single.numericValue, equals(14.1));
+    },
+  );
 }
 
 class _RecordingPdfEngine implements PdfEngine {

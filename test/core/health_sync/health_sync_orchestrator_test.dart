@@ -17,6 +17,7 @@ import 'package:vitarca/core/health_sync/health_record.dart';
 import 'package:vitarca/core/health_sync/health_sync_models.dart';
 import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
 import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
+import 'package:vitarca/core/health_sync/health_sync_state_store.dart';
 import 'package:vitarca/core/normalization/metric_catalog.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
@@ -32,6 +33,7 @@ void main() {
   late Directory tempDir;
   late AppDatabase db;
   late DriftFhirRecordRepository repository;
+  late HealthSyncStateStore stateStore;
   late HealthSyncPreferencesRepository preferences;
   late HealthDataTypeRegistry registry;
   late HealthSyncOrchestrator orchestrator;
@@ -54,7 +56,7 @@ void main() {
         normalizer: normalizer,
       );
     }
-    final stateStore = DriftHealthSyncStateStore(db);
+    stateStore = DriftHealthSyncStateStore(db);
     preferences = HealthSyncPreferencesRepository(stateStore);
     orchestrator = HealthSyncOrchestrator(
       registry: registry,
@@ -824,6 +826,26 @@ void main() {
         expect(hook.checkpoints, [null, 'cursor-1']);
       },
     );
+
+    test('fails export step gracefully when stored export ledger JSON is corrupted', () async {
+      adapter.grantAll(['Weight']);
+      await enable('Weight', HealthSyncDirection.export);
+      await saveManual('m-corrupt', '29463-7', 'Weight', yesterday, 72, 'kg');
+      await stateStore.write(
+        HealthSyncKeys.exportLedger(
+          'p1',
+          HealthPlatform.healthConnect,
+          'Weight',
+        ),
+        '{not-valid-json',
+      );
+
+      final report = await sync();
+      final exportStep = report.stepFor('Weight', HealthSyncDirection.export);
+      expect(exportStep, isNotNull);
+      expect(exportStep!.status, HealthSyncStepStatus.failed);
+      expect(exportStep.failure?.message, contains('corrupted JSON'));
+    });
   });
 }
 

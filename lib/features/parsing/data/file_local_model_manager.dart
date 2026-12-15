@@ -127,18 +127,20 @@ class FileLocalModelManager implements LocalModelManager {
       return Failure(capabilityFailure);
     }
 
-    await _modelsDir.create(recursive: true);
     final finalFile = File(p.join(_modelsDir.path, spec.fileName));
     final partFile = File('${finalFile.path}.part');
-    if (await partFile.exists()) {
-      await partFile.delete();
-    }
-
     IOSink? fileSink;
     try {
+      await _modelsDir.create(recursive: true);
+      if (await partFile.exists()) {
+        await partFile.delete();
+      }
       final request = http.Request('GET', Uri.parse(spec.downloadUrl));
       final response = await _httpClient.send(request);
       if (response.statusCode != 200) {
+        try {
+          await response.stream.drain<void>();
+        } catch (_) {}
         return Failure(
           NetworkFailure(
             'Model download failed with HTTP ${response.statusCode}.',
@@ -187,10 +189,14 @@ class FileLocalModelManager implements LocalModelManager {
         ),
       );
     } catch (error) {
-      await fileSink?.close();
-      if (await partFile.exists()) {
-        await partFile.delete();
-      }
+      try {
+        await fileSink?.close();
+      } catch (_) {}
+      try {
+        if (await partFile.exists()) {
+          await partFile.delete();
+        }
+      } catch (_) {}
       return Failure(
         NetworkFailure(
           'Failed to download model ${spec.id}: $error',

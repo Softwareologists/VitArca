@@ -12,6 +12,33 @@ enum RecordSourceType {
 
   final String wireValue;
 
+  String get displayLabel => switch (this) {
+    RecordSourceType.labPdf => 'Lab PDF',
+    RecordSourceType.vendorDevice => 'Device',
+    RecordSourceType.healthConnect => 'Health Connect',
+    RecordSourceType.healthKit => 'Apple Health',
+    RecordSourceType.fhirImport => 'FHIR Import',
+    RecordSourceType.manual => 'Manual',
+  };
+
+  String get formalLabel => switch (this) {
+    RecordSourceType.labPdf => 'Lab Report (PDF)',
+    RecordSourceType.vendorDevice => 'Medical Device',
+    RecordSourceType.healthConnect => 'Health Connect',
+    RecordSourceType.healthKit => 'Apple Health',
+    RecordSourceType.fhirImport => 'FHIR Import',
+    RecordSourceType.manual => 'Manual Entry',
+  };
+
+  String get pluralLabel => switch (this) {
+    RecordSourceType.labPdf => 'Lab PDFs',
+    RecordSourceType.vendorDevice => 'Medical Devices',
+    RecordSourceType.healthConnect => 'Health Connect',
+    RecordSourceType.healthKit => 'Apple Health',
+    RecordSourceType.fhirImport => 'FHIR Imports',
+    RecordSourceType.manual => 'Manual Entries',
+  };
+
   static RecordSourceType fromWire(String value) {
     for (final item in values) {
       if (item.wireValue == value) return item;

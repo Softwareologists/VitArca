@@ -6,6 +6,7 @@ import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
 import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class LlmExtractionJsonParser {
@@ -100,7 +101,7 @@ class LlmExtractionJsonParser {
   }
 
   static String defaultTitleFromFileName(String fileName) =>
-      _stemFromFileName(fileName);
+      ReportTextUtils.stemFromFileName(fileName);
 
   Result<ParsedReportDraft> parseResponse({
     required String rawOutput,
@@ -163,7 +164,7 @@ class LlmExtractionJsonParser {
 
     return Success(
       ParsedReportDraft(
-        reportTitle: rawTitle ?? _stemFromFileName(fallbackFileName),
+        reportTitle: rawTitle ?? defaultTitleFromFileName(fallbackFileName),
         vendorName: rawVendor ?? 'Unknown Lab',
         reportDate: reportDate,
         observations: observations,
@@ -279,36 +280,8 @@ class LlmExtractionJsonParser {
     return null;
   }
 
-  static ({double? low, double? high})? parseReferenceRange(String raw) {
-    final cleaned = raw.trim();
-    if (cleaned.isEmpty) return null;
-
-    final between = RegExp(
-      r'(-?\d+(?:\.\d+)?)\s*(?:-|–|—|\bto\b)\s*(-?\d+(?:\.\d+)?)',
-      caseSensitive: false,
-    ).firstMatch(cleaned);
-    if (between != null) {
-      final low = double.tryParse(between.group(1)!);
-      final high = double.tryParse(between.group(2)!);
-      if (low != null && high != null && low <= high) {
-        return (low: low, high: high);
-      }
-    }
-
-    final upper = RegExp(r'(?:<=|<|≤)\s*(-?\d+(?:\.\d+)?)').firstMatch(cleaned);
-    final lower = RegExp(r'(?:>=|>|≥)\s*(-?\d+(?:\.\d+)?)').firstMatch(cleaned);
-    if (upper != null && lower == null) {
-      return (low: null, high: double.tryParse(upper.group(1)!));
-    }
-    if (lower != null && upper == null) {
-      return (low: double.tryParse(lower.group(1)!), high: null);
-    }
-    // Combined cutoffs like "≥5.0 <5.0" encode undesirable vs. desirable upper bound.
-    if (upper != null && lower != null) {
-      return (low: null, high: double.tryParse(upper.group(1)!));
-    }
-    return null;
-  }
+  static ({double? low, double? high})? parseReferenceRange(String raw) =>
+      ReportTextUtils.parseReferenceRange(raw);
 
   double? _parseNumber(Object? value) {
     if (value is num) return value.toDouble();
@@ -341,14 +314,5 @@ class LlmExtractionJsonParser {
       );
     }
     return DateTime.tryParse(trimmed)?.toUtc();
-  }
-
-  static String _stemFromFileName(String fileName) {
-    final trimmed = fileName.replaceFirst(
-      RegExp(r'\.pdf$', caseSensitive: false),
-      '',
-    );
-    final spaced = trimmed.replaceAll(RegExp(r'[_\-]+'), ' ').trim();
-    return spaced.isEmpty ? 'Lab Report' : spaced;
   }
 }

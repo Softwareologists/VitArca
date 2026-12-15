@@ -1,7 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
+import 'package:vitarca/core/utils/formatters.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/core/widgets/section_header.dart';
+import 'package:vitarca/core/widgets/status_banner.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
 import 'package:vitarca/features/backup/domain/cloud_backup_models.dart';
 import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
@@ -151,32 +155,17 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
               ),
               if (ui.statusMessage != null) ...[
                 const SizedBox(height: 12),
-                Container(
+                StatusBanner(
                   key: const ValueKey('cloud_backup_status_banner'),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: ui.statusIsError
-                        ? clinical.alertBg
-                        : clinical.normalBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: ui.statusIsError
-                          ? clinical.alertFg
-                          : clinical.normalFg,
-                    ),
-                  ),
-                  child: Text(
-                    ui.statusMessage!,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: ui.statusIsError
-                          ? clinical.alertFg
-                          : clinical.normalFg,
-                    ),
-                  ),
+                  message: ui.statusMessage!,
+                  isError: ui.statusIsError,
                 ),
               ],
               const SizedBox(height: 18),
-              const _SectionTitle(title: 'Cloud Storage Provider'),
+              const SectionHeader(
+                title: 'Cloud Storage Provider',
+                padding: EdgeInsets.only(left: 4, bottom: 8),
+              ),
               Card(
                 child: Column(
                   children: [
@@ -225,7 +214,10 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
                 ),
               ),
               const SizedBox(height: 18),
-              const _SectionTitle(title: 'Encryption Passphrase'),
+              const SectionHeader(
+                title: 'Encryption Passphrase',
+                padding: EdgeInsets.only(left: 4, bottom: 8),
+              ),
               Card(
                 child: Padding(
                   padding: EdgeInsets.all(layout.cardPadding),
@@ -319,7 +311,10 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
                 ),
               ),
               const SizedBox(height: 18),
-              const _SectionTitle(title: 'Auto-Backup Schedule & Policy'),
+              const SectionHeader(
+                title: 'Auto-Backup Schedule & Policy',
+                padding: EdgeInsets.only(left: 4, bottom: 8),
+              ),
               Card(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -474,13 +469,16 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
               if (settings.lastBackupAt != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Last cloud backup: ${_formatTimestamp(settings.lastBackupAt!)}',
+                  'Last cloud backup: ${formatTimestamp(settings.lastBackupAt!)}',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall,
                 ),
               ],
               const SizedBox(height: 20),
-              _SectionTitle(title: 'Cloud Snapshots (${ui.snapshots.length})'),
+              SectionHeader(
+                title: 'Cloud Snapshots (${ui.snapshots.length})',
+                padding: const EdgeInsets.only(left: 4, bottom: 8),
+              ),
               if (!settings.isConnected)
                 Card(
                   child: Padding(
@@ -525,34 +523,6 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
             ],
           );
         },
-      ),
-    );
-  }
-
-  static String _formatTimestamp(DateTime utc) {
-    final local = utc.toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${local.year}-${two(local.month)}-${two(local.day)} '
-        '${two(local.hour)}:${two(local.minute)}';
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 0.7,
-          fontWeight: FontWeight.w700,
-        ),
       ),
     );
   }
@@ -652,12 +622,8 @@ class _SnapshotTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final kb = (snapshot.sizeBytes / 1024).toStringAsFixed(1);
-    final local = snapshot.createdAt.toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    final dateStr =
-        '${local.year}-${two(local.month)}-${two(local.day)} '
-        '${two(local.hour)}:${two(local.minute)}';
+    final sizeLabel = formatByteSize(snapshot.sizeBytes);
+    final dateStr = formatTimestamp(snapshot.createdAt);
 
     return ListTile(
       leading: const Icon(Icons.lock_outline_rounded),
@@ -669,7 +635,7 @@ class _SnapshotTile extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       ),
-      subtitle: Text('$dateStr · $kb KB · ${snapshot.backend.label}'),
+      subtitle: Text('$dateStr · $sizeLabel · ${snapshot.backend.label}'),
       trailing: Wrap(
         spacing: 4,
         children: [

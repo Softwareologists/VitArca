@@ -4,6 +4,7 @@ import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/domain/heuristic_report_extractor.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
 import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class ExtractionPageAudit {
@@ -89,7 +90,7 @@ class ExtractionHybridAuditor {
 
     final heurByKey = <String, ExtractedObservationDraft>{};
     for (final h in heuristicObs) {
-      heurByKey.putIfAbsent(_dedupKey(h), () => h);
+      heurByKey.putIfAbsent(_dedupKey(h, normalizer: normalizer), () => h);
     }
 
     final merged = <ExtractedObservationDraft>[];
@@ -99,9 +100,8 @@ class ExtractionHybridAuditor {
     final missedLabels = <String>[];
     final warnings = <String>[];
 
-    final heuristics = _dedupKey;
     for (final obs in dedupedLlm) {
-      final key = heuristics(obs, normalizer: normalizer);
+      final key = _dedupKey(obs, normalizer: normalizer);
       seenKeys.add(key);
       final heur = heurByKey[key];
       var updated = heur != null ? _backfillMetadata(obs, heur) : obs;
@@ -204,9 +204,6 @@ class ExtractionHybridAuditor {
     }
     final resolved = normalizer?.resolveMetric(obs.rawLabel);
     if (resolved != null) return resolved.loincCode;
-    return obs.rawLabel
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-        .trim();
+    return ReportTextUtils.normalizeLookupLabel(obs.rawLabel);
   }
 }

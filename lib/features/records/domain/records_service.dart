@@ -4,6 +4,7 @@ import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/clinical_panel_order.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/storage/attachment_store.dart';
 import 'package:vitarca/core/utils/result.dart';
@@ -19,19 +20,6 @@ class RecordsService {
     this.pdfEngine,
     DateTime Function()? nowProvider,
   }) : _nowProvider = nowProvider ?? DateTime.now;
-
-  static const List<String> _panelOrder = [
-    'Blood Sugar & Metabolic',
-    'Lipid Profile',
-    'Complete Blood Count',
-    'Kidney Function',
-    'Liver Function',
-    'Thyroid Panel',
-    'Vitals & Cardiovascular',
-    'Activity',
-  ];
-
-  static const String _fallbackPanelName = 'Other Results';
 
   static const List<String> _monthNames = [
     'January',
@@ -450,21 +438,12 @@ class RecordsService {
     return switch (obs.observation.category) {
       'vital-signs' => 'Vitals & Cardiovascular',
       'activity' => 'Activity',
-      _ => _fallbackPanelName,
+      _ => kFallbackPanelName,
     };
   }
 
-  static int _comparePanelNames(String a, String b) {
-    if (a == b) return 0;
-    if (a == _fallbackPanelName) return 1;
-    if (b == _fallbackPanelName) return -1;
-    final indexA = _panelOrder.indexOf(a);
-    final indexB = _panelOrder.indexOf(b);
-    if (indexA >= 0 && indexB >= 0) return indexA.compareTo(indexB);
-    if (indexA >= 0) return -1;
-    if (indexB >= 0) return 1;
-    return a.compareTo(b);
-  }
+  static int _comparePanelNames(String a, String b) =>
+      compareClinicalPanelNames(a, b);
 
   static ReportObservationPanel _buildPanel(
     String name,

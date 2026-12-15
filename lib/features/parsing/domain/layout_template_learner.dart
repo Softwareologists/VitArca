@@ -6,6 +6,7 @@ import 'package:vitarca/features/parsing/domain/layout_fingerprinter.dart';
 import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
 import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
 import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class LayoutTemplateLearner {
@@ -16,14 +17,6 @@ class LayoutTemplateLearner {
 
   final LayoutFingerprinter fingerprinter;
   final LayoutTemplateRepository repository;
-
-  static final RegExp _flagTokenRegex = RegExp(
-    r'^(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|NORMAL|\*+)$',
-    caseSensitive: false,
-  );
-  static final RegExp _numberPrefixRegex = RegExp(
-    r'^([+-]?\d+(?:\.\d+)?)(?:\s+(.*))?$',
-  );
 
   Future<Result<VendorLayoutTemplates>> learnFromConfirmedDraft({
     required IngestedPdfDocument document,
@@ -223,7 +216,9 @@ class LayoutTemplateLearner {
         if (cleaned.isEmpty) continue;
 
         if (obs.numericValue != null) {
-          final numMatch = _numberPrefixRegex.firstMatch(cleaned);
+          final numMatch = ReportTextUtils.numberPrefixRegex.firstMatch(
+            cleaned,
+          );
           if (numMatch != null) {
             final parsedNum = double.tryParse(numMatch.group(1)!);
             if (parsedNum != null &&
@@ -254,7 +249,7 @@ class LayoutTemplateLearner {
         final rawCell = matchedRow[i].trim();
         final cleaned = _stripFlag(rawCell);
 
-        if (_flagTokenRegex.hasMatch(rawCell)) {
+        if (ReportTextUtils.flagTokenRegex.hasMatch(rawCell)) {
           flagVotes[i] = (flagVotes[i] ?? 0) + 1;
           continue;
         }
@@ -379,19 +374,6 @@ class LayoutTemplateLearner {
     return null;
   }
 
-  static String _stripFlag(String raw) {
-    var result = raw.trim();
-    result = result.replaceFirst(
-      RegExp(
-        r'\s+(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|NORMAL|\*+)$',
-        caseSensitive: false,
-      ),
-      '',
-    );
-    result = result.replaceFirst(
-      RegExp(r'^(?:H|L|HH|LL|HIGH|LOW)\s+', caseSensitive: false),
-      '',
-    );
-    return result.trim();
-  }
+  static String _stripFlag(String raw) =>
+      ReportTextUtils.stripAbnormalFlag(raw);
 }

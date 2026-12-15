@@ -1,34 +1,62 @@
 import 'dart:math';
 
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
+
+class NormalizedPdfBlock {
+  const NormalizedPdfBlock({
+    required this.text,
+    required this.left,
+    required this.top,
+    required this.right,
+    required this.bottom,
+  });
+
+  final String text;
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
+
+  double get midY => (top + bottom) / 2;
+}
 
 class SpatialPageTextFormatter {
   static final RegExp _controlCharsRegex = RegExp(r'[\x00-\x08\x0b-\x1f]');
   static final RegExp _wideSpacesRegex = RegExp(r' {4,}');
-
-  static const Set<String> _chunkHeaderTokens = {
-    'test',
-    'tests',
-    'analyte',
-    'parameter',
-    'investigation',
-    'result',
-    'results',
-    'unit',
-    'units',
-    'reference',
-    'interval',
-    'range',
-    'flag',
-    'value',
-  };
 
   static String formatPageText(IngestedPdfPage page) =>
       formatPageLines(page).join('\n');
 
   static List<String> formatPageLines(IngestedPdfPage page) {
     if (page.blocks.isNotEmpty) {
-      return _formatBlockLines(page.blocks, pageHeight: page.height);
+      final rows = groupBlocksIntoRows(page);
+      final lines = <String>[];
+      for (final row in rows) {
+        final buffer = StringBuffer(row.first.text);
+        var prevRight = row.first.right;
+
+        for (var j = 1; j < row.length; j++) {
+          final next = row[j];
+          final gap = next.left - prevRight;
+          if (gap > 8.0) {
+            buffer.write('   ');
+          } else if (gap > 1.0) {
+            buffer.write(' ');
+          }
+          buffer.write(next.text);
+          prevRight = max(prevRight, next.right);
+        }
+
+        final line = buffer.toString().trim().replaceAll(
+          _wideSpacesRegex,
+          '   ',
+        );
+        if (line.isNotEmpty) {
+          lines.add(line);
+        }
+      }
+      return lines;
     }
 
     final cleaned = page.fullText.replaceAll(_controlCharsRegex, '');
@@ -39,6 +67,100 @@ class SpatialPageTextFormatter {
         .map((line) => line.trim().replaceAll(_wideSpacesRegex, '   '))
         .where((line) => line.isNotEmpty)
         .toList();
+  }
+
+  static List<List<NormalizedPdfBlock>> groupBlocksIntoRows(
+    IngestedPdfPage page, {
+    double yTolerance = 4.0,
+    bool groupByMidY = false,
+  }) {
+    if (page.blocks.isEmpty) return const [];
+
+    var bottomUpCount = 0;
+    var topDownCount = 0;
+    for (final block in page.blocks) {
+      if ((block.top - block.bottom).abs() < 0.01) continue;
+      if (block.top > block.bottom) {
+        bottomUpCount++;
+      } else {
+        topDownCount++;
+      }
+    }
+    final useBottomUp = bottomUpCount > topDownCount;
+
+    final normalized = <NormalizedPdfBlock>[];
+    for (final block in page.blocks) {
+      final cleaned = block.text.replaceAll(_controlCharsRegex, '').trim();
+      if (cleaned.isEmpty) continue;
+      final rawTop = useBottomUp
+          ? (page.height > 0 ? page.height - block.top : -block.top)
+          : block.top;
+      final rawBottom = useBottomUp
+          ? (page.height > 0 ? page.height - block.bottom : -block.bottom)
+          : block.bottom;
+      normalized.add(
+        NormalizedPdfBlock(
+          text: cleaned,
+          left: min(block.left, block.right),
+          top: min(rawTop, rawBottom),
+          right: max(block.left, block.right),
+          bottom: max(rawTop, rawBottom),
+        ),
+      );
+    }
+    if (normalized.isEmpty) return const [];
+
+    if (groupByMidY) {
+      normalized.sort((a, b) {
+        final diff = (a.midY - b.midY).abs();
+        if (diff > yTolerance) return a.midY.compareTo(b.midY);
+        return a.left.compareTo(b.left);
+      });
+
+      final rows = <List<NormalizedPdfBlock>>[];
+      for (final block in normalized) {
+        if (rows.isEmpty) {
+          rows.add([block]);
+          continue;
+        }
+        final currentRow = rows.last;
+        final rowMidY =
+            currentRow.fold<double>(0, (sum, b) => sum + b.midY) /
+            currentRow.length;
+        if ((block.midY - rowMidY).abs() <= yTolerance) {
+          currentRow.add(block);
+        } else {
+          rows.add([block]);
+        }
+      }
+      for (final row in rows) {
+        row.sort((a, b) => a.left.compareTo(b.left));
+      }
+      return rows;
+    }
+
+    normalized.sort((a, b) => a.top.compareTo(b.top));
+    final rows = <List<NormalizedPdfBlock>>[];
+    var rowStart = 0;
+    var rowAnchorY = normalized.first.top;
+
+    for (var i = 1; i <= normalized.length; i++) {
+      final flushRow =
+          i == normalized.length ||
+          (normalized[i].top - rowAnchorY).abs() > yTolerance;
+      if (!flushRow) continue;
+
+      final row = normalized.sublist(rowStart, i)
+        ..sort((a, b) => a.left.compareTo(b.left));
+      rows.add(row);
+
+      if (i < normalized.length) {
+        rowStart = i;
+        rowAnchorY = normalized[i].top;
+      }
+    }
+
+    return rows;
   }
 
   static List<String> splitPageIntoStickyChunks(
@@ -60,11 +182,7 @@ class SpatialPageTextFormatter {
     var bodyStart = 0;
     final scanLimit = min(35, lines.length);
     for (var i = 0; i < scanLimit; i++) {
-      final words = RegExp(r'[a-z]+')
-          .allMatches(lines[i].toLowerCase())
-          .map((m) => m.group(0)!)
-          .toSet();
-      if (words.intersection(_chunkHeaderTokens).length >= 2) {
+      if (ReportTextUtils.isTableHeaderLine(lines[i])) {
         headerLines = [lines[i]];
         bodyStart = i + 1;
         break;
@@ -90,79 +208,5 @@ class SpatialPageTextFormatter {
       idx += stride;
     }
     return chunks;
-  }
-
-  static List<String> _formatBlockLines(
-    List<PdfTextBlock> blocks, {
-    required double pageHeight,
-  }) {
-    var bottomUpCount = 0;
-    var topDownCount = 0;
-    for (final block in blocks) {
-      if ((block.top - block.bottom).abs() < 0.01) continue;
-      if (block.top > block.bottom) {
-        bottomUpCount++;
-      } else {
-        topDownCount++;
-      }
-    }
-    final useBottomUp = bottomUpCount > topDownCount;
-
-    final positioned = <({String text, double y, double left, double right})>[];
-    for (final block in blocks) {
-      final cleaned = block.text.replaceAll(_controlCharsRegex, '').trim();
-      if (cleaned.isEmpty) continue;
-      final y = useBottomUp
-          ? (pageHeight > 0 ? pageHeight - block.top : -block.top)
-          : block.top;
-      positioned.add((
-        text: cleaned,
-        y: y,
-        left: block.left,
-        right: block.right,
-      ));
-    }
-    if (positioned.isEmpty) return const [];
-
-    positioned.sort((a, b) => a.y.compareTo(b.y));
-
-    final lines = <String>[];
-    var rowStart = 0;
-    var rowAnchorY = positioned.first.y;
-
-    for (var i = 1; i <= positioned.length; i++) {
-      final flushRow =
-          i == positioned.length || (positioned[i].y - rowAnchorY).abs() > 4.0;
-      if (!flushRow) continue;
-
-      final row = positioned.sublist(rowStart, i)
-        ..sort((a, b) => a.left.compareTo(b.left));
-      final buffer = StringBuffer(row.first.text);
-      var prevRight = row.first.right;
-
-      for (var j = 1; j < row.length; j++) {
-        final next = row[j];
-        final gap = next.left - prevRight;
-        if (gap > 8.0) {
-          buffer.write('   ');
-        } else if (gap > 1.0) {
-          buffer.write(' ');
-        }
-        buffer.write(next.text);
-        prevRight = max(prevRight, next.right);
-      }
-
-      final line = buffer.toString().trim().replaceAll(_wideSpacesRegex, '   ');
-      if (line.isNotEmpty) {
-        lines.add(line);
-      }
-
-      if (i < positioned.length) {
-        rowStart = i;
-        rowAnchorY = positioned[i].y;
-      }
-    }
-
-    return lines;
   }
 }

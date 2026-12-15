@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/core/widgets/text_input_dialog.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
 import 'package:vitarca/features/qr_transfer/domain/qr_scanner_port.dart';
 import 'package:vitarca/features/qr_transfer/domain/qr_transfer_codec.dart';
@@ -92,9 +93,10 @@ class _QrReceiveScreenState extends ConsumerState<QrReceiveScreen> {
   }
 
   Future<void> _decodeAssembledBundle() async {
+    final epoch = _sessionEpoch;
     setState(() => _decoding = true);
     final result = await _reassembler.assembleAndDecode();
-    if (!mounted) return;
+    if (!mounted || epoch != _sessionEpoch) return;
     result.when(
       success: (bundle) {
         setState(() {
@@ -150,7 +152,10 @@ class _QrReceiveScreenState extends ConsumerState<QrReceiveScreen> {
     );
   }
 
+  int _sessionEpoch = 0;
+
   void _resetSession() {
+    _sessionEpoch++;
     _reassembler.reset();
     setState(() {
       _progress = null;
@@ -162,34 +167,15 @@ class _QrReceiveScreenState extends ConsumerState<QrReceiveScreen> {
   }
 
   Future<void> _promptManualFramePaste() async {
-    final controller = TextEditingController();
-    final raw = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Paste QR Frame'),
-        content: TextField(
-          key: const ValueKey('qr_receive_paste_field'),
-          controller: controller,
-          maxLines: 4,
-          decoration: const InputDecoration(
-            hintText: 'Paste one or more VAQR1 frame lines',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-            child: const Text('Ingest'),
-          ),
-        ],
-      ),
+    final raw = await TextInputDialog.show(
+      context,
+      title: 'Paste QR Frame',
+      confirmLabel: 'Ingest',
+      hintText: 'Paste one or more VAQR1 frame lines',
+      maxLines: 4,
+      fieldKey: const ValueKey('qr_receive_paste_field'),
     );
-    controller.dispose();
-    if (raw == null || raw.trim().isEmpty) return;
+    if (!mounted || raw == null || raw.trim().isEmpty) return;
 
     for (final line in raw.split('\n')) {
       final trimmed = line.trim();

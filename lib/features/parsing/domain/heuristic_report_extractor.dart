@@ -6,69 +6,13 @@ import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 import 'package:vitarca/features/parsing/domain/report_extractor.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
 import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class HeuristicReportExtractor implements ReportExtractor {
   const HeuristicReportExtractor(this._normalizer);
 
   final MetricNormalizer _normalizer;
-
-  static final RegExp _separatorOnlyRegex = RegExp(r'^[\s\-_=*~.|]+$');
-  static final RegExp _pageFooterRegex = RegExp(
-    r'^page\s+\d+(\s+of\s+\d+)?$',
-    caseSensitive: false,
-  );
-  static final RegExp _metadataKeyRegex = RegExp(
-    r'^(patient(\s+name)?|name|dob|date\s+of\s+birth|age|sex|gender|mrn|'
-    r'order(\s+id)?|report(\s+id)?|accession|specimen|sample(\s+id)?|'
-    r'collected|collection\s+date|reported|report\s+date|date|doctor|'
-    r'physician|referred\s+by|clinic|hospital|address|phone|tel|fax|'
-    r'email|comment|comments|note|notes|interpretation|status|id)\s*:',
-    caseSensitive: false,
-  );
-  static final Set<String> _headerTokens = {
-    'test',
-    'tests',
-    'analyte',
-    'parameter',
-    'investigation',
-    'result',
-    'results',
-    'value',
-    'unit',
-    'units',
-    'reference',
-    'ref',
-    'range',
-    'normal',
-    'flag',
-    'status',
-    'method',
-  };
-  static final RegExp _flagTokenRegex = RegExp(
-    r'^(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|NORMAL|\*+)$',
-    caseSensitive: false,
-  );
-  static final RegExp _qualitativeRegex = RegExp(
-    r'^(negative|positive|non-reactive|non\s+reactive|reactive|trace|'
-    r'normal|abnormal|not\s+detected|detected|absent|present)$',
-    caseSensitive: false,
-  );
-  static final RegExp _numberPrefixRegex = RegExp(
-    r'^([+-]?\d+(?:\.\d+)?)(?:\s+(.*))?$',
-  );
-  static final RegExp _rangeBetweenRegex = RegExp(
-    r'(-?\d+(?:\.\d+)?)\s*(?:-|–|—|\bto\b)\s*(-?\d+(?:\.\d+)?)',
-    caseSensitive: false,
-  );
-  static final RegExp _rangeUpperRegex = RegExp(
-    r'^(?:ref(?:erence)?\s*:?\s*)?(?:<=|<|up\s+to|below)\s*(-?\d+(?:\.\d+)?)',
-    caseSensitive: false,
-  );
-  static final RegExp _rangeLowerRegex = RegExp(
-    r'^(?:ref(?:erence)?\s*:?\s*)?(?:>=|>|above)\s*(-?\d+(?:\.\d+)?)',
-    caseSensitive: false,
-  );
 
   @override
   String get extractorId => 'heuristic_baseline';
@@ -168,11 +112,8 @@ class HeuristicReportExtractor implements ReportExtractor {
     required int index,
   }) {
     final line = rawLine.trim();
-    if (line.isEmpty ||
-        _separatorOnlyRegex.hasMatch(line) ||
-        _pageFooterRegex.hasMatch(line) ||
-        _metadataKeyRegex.hasMatch(line) ||
-        _isTableHeader(line)) {
+    if (ReportTextUtils.isIgnoredNonDataLine(line) ||
+        ReportTextUtils.isTableHeaderLine(line)) {
       return null;
     }
 
@@ -246,14 +187,14 @@ class HeuristicReportExtractor implements ReportExtractor {
     String? textValue;
     String? inlineUnit;
 
-    final numMatch = _numberPrefixRegex.firstMatch(valueToken);
+    final numMatch = ReportTextUtils.numberPrefixRegex.firstMatch(valueToken);
     if (numMatch != null) {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = _stripAbnormalFlag((numMatch.group(2) ?? '').trim());
       if (trailing.isNotEmpty && !_looksLikeRange(trailing)) {
         inlineUnit = trailing;
       }
-    } else if (_qualitativeRegex.hasMatch(valueToken)) {
+    } else if (ReportTextUtils.qualitativeRegex.hasMatch(valueToken)) {
       textValue = _normalizeQualitative(valueToken);
     } else {
       return null;
@@ -275,11 +216,12 @@ class HeuristicReportExtractor implements ReportExtractor {
         continue;
       }
       if (unit == null &&
-          !_qualitativeRegex.hasMatch(cell) &&
-          !_flagTokenRegex.hasMatch(cell) &&
+          !ReportTextUtils.qualitativeRegex.hasMatch(cell) &&
+          !ReportTextUtils.flagTokenRegex.hasMatch(cell) &&
           _looksLikeUnit(cell)) {
         unit = cell;
-      } else if (rawRangeText == null && _qualitativeRegex.hasMatch(cell)) {
+      } else if (rawRangeText == null &&
+          ReportTextUtils.qualitativeRegex.hasMatch(cell)) {
         rawRangeText = cell;
       }
     }
@@ -317,32 +259,13 @@ class HeuristicReportExtractor implements ReportExtractor {
     required int pageNumber,
     required int index,
   }) {
-    var working = valuePart.trim();
-    double? refLow;
-    double? refHigh;
-    String? rawRangeText;
-
-    final bracketRange = RegExp(r'[\(\[]([^\)\]]+)[\)\]]\s*$')
-        .firstMatch(working);
-    if (bracketRange != null) {
-      final inner = bracketRange.group(1)!.trim();
-      final cleanedInner = inner
-          .replaceFirst(
-            RegExp(
-              r'^ref(?:erence)?(?:\s+range)?\s*:?\s*',
-              caseSensitive: false,
-            ),
-            '',
-          )
-          .trim();
-      final parsedRange = _parseReferenceRange(cleanedInner);
-      if (parsedRange != null) {
-        refLow = parsedRange.low;
-        refHigh = parsedRange.high;
-        rawRangeText = inner;
-        working = working.substring(0, bracketRange.start).trim();
-      }
-    }
+    final extractedRange = ReportTextUtils.extractTrailingBracketedRange(
+      valuePart,
+    );
+    var working = extractedRange.remaining;
+    final refLow = extractedRange.refLow;
+    final refHigh = extractedRange.refHigh;
+    final rawRangeText = extractedRange.rawReferenceText;
 
     working = _stripAbnormalFlag(working);
     if (working.isEmpty) return null;
@@ -351,14 +274,14 @@ class HeuristicReportExtractor implements ReportExtractor {
     String? textValue;
     String? unit;
 
-    final numMatch = _numberPrefixRegex.firstMatch(working);
+    final numMatch = ReportTextUtils.numberPrefixRegex.firstMatch(working);
     if (numMatch != null) {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = _stripAbnormalFlag((numMatch.group(2) ?? '').trim());
       if (trailing.isNotEmpty && _looksLikeUnit(trailing)) {
         unit = trailing;
       }
-    } else if (_qualitativeRegex.hasMatch(working)) {
+    } else if (ReportTextUtils.qualitativeRegex.hasMatch(working)) {
       textValue = _normalizeQualitative(working);
     } else {
       return null;
@@ -451,89 +374,22 @@ class HeuristicReportExtractor implements ReportExtractor {
     );
   }
 
-  ({double? low, double? high})? _parseReferenceRange(String raw) {
-    final cleaned = raw.trim();
-    if (cleaned.isEmpty) return null;
-
-    final upper = _rangeUpperRegex.firstMatch(cleaned);
-    if (upper != null) {
-      return (low: null, high: double.tryParse(upper.group(1)!));
-    }
-
-    final lower = _rangeLowerRegex.firstMatch(cleaned);
-    if (lower != null) {
-      return (low: double.tryParse(lower.group(1)!), high: null);
-    }
-
-    final between = _rangeBetweenRegex.firstMatch(cleaned);
-    if (between != null) {
-      final low = double.tryParse(between.group(1)!);
-      final high = double.tryParse(between.group(2)!);
-      if (low != null && high != null && low <= high) {
-        return (low: low, high: high);
-      }
-    }
-    return null;
-  }
+  ({double? low, double? high})? _parseReferenceRange(String raw) =>
+      ReportTextUtils.parseReferenceRange(raw);
 
   bool _looksLikeRange(String text) => _parseReferenceRange(text) != null;
 
-  bool _looksLikeUnit(String text) {
-    if (text.length > 20 || _flagTokenRegex.hasMatch(text)) return false;
-    return RegExp(
-          r'^(%|mg/dL|mmol/L|mmol/mol|g/dL|g/L|ng/dL|ng/mL|pg/mL|'
-          r'uIU/mL|mIU/L|µIU/mL|U/L|IU/L|umol/L|µmol/L|pmol/L|10\*3/uL|'
-          r'10\^3/uL|10\*9/L|10\^9/L|K/uL|/uL|mL/min/1\.73m2|mm\[?Hg\]?|'
-          r'bpm|/min|kg|lbs?|steps|fl|fL|pg|mEq/L|sec|s)$',
-          caseSensitive: false,
-        ).hasMatch(text.replaceAll(' ', '')) ||
-        text.contains('/') ||
-        text == '%';
-  }
+  bool _looksLikeUnit(String text) => ReportTextUtils.looksLikeUnit(text);
 
-  String _stripAbnormalFlag(String raw) {
-    var result = raw.trim();
-    result = result.replaceFirst(
-      RegExp(
-        r'\s+(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|NORMAL|\*+)$',
-        caseSensitive: false,
-      ),
-      '',
-    );
-    result = result.replaceFirst(
-      RegExp(r'^(?:H|L|HH|LL|HIGH|LOW)\s+', caseSensitive: false),
-      '',
-    );
-    return result.trim();
-  }
+  String _stripAbnormalFlag(String raw) =>
+      ReportTextUtils.stripAbnormalFlag(raw);
 
-  String _normalizeQualitative(String raw) {
-    return raw.trim().replaceAllMapped(RegExp(r'[A-Za-z]+'), (m) {
-      final word = m.group(0)!;
-      return word[0].toUpperCase() + word.substring(1).toLowerCase();
-    });
-  }
+  String _normalizeQualitative(String raw) =>
+      ReportTextUtils.normalizeQualitative(raw);
 
-  bool _isTableHeader(String line) {
-    final words = line
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z\s]'), ' ')
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty);
-    var hits = 0;
-    for (final w in words) {
-      if (_headerTokens.contains(w)) hits++;
-    }
-    return hits >= 2;
-  }
+  bool _isTableHeader(String line) => ReportTextUtils.isTableHeaderLine(line);
 
-  bool _isValidLabel(String label) {
-    if (label.length < 2 || label.length > 80) return false;
-    if (!RegExp(r'[A-Za-z]').hasMatch(label)) return false;
-    if (_metadataKeyRegex.hasMatch('$label:')) return false;
-    if (RegExp(r'^\d{1,2}[:/\-]\d{1,2}').hasMatch(label)) return false;
-    return true;
-  }
+  bool _isValidLabel(String label) => ReportTextUtils.isValidLabel(label);
 
   String _extractVendorName(List<String> lines, String fileName) {
     final vendorHint = RegExp(
@@ -542,7 +398,7 @@ class HeuristicReportExtractor implements ReportExtractor {
       caseSensitive: false,
     );
     for (final line in lines.take(8)) {
-      if (_metadataKeyRegex.hasMatch(line)) continue;
+      if (ReportTextUtils.metadataKeyRegex.hasMatch(line)) continue;
       if (vendorHint.hasMatch(line)) {
         return line
             .replaceFirst(
@@ -556,136 +412,19 @@ class HeuristicReportExtractor implements ReportExtractor {
       }
     }
     for (final line in lines.take(4)) {
-      if (!_metadataKeyRegex.hasMatch(line) &&
+      if (!ReportTextUtils.metadataKeyRegex.hasMatch(line) &&
           !_isTableHeader(line) &&
           line.length >= 3 &&
           line.length <= 60) {
         return line;
       }
     }
-    return _stemFromFileName(fileName);
+    return ReportTextUtils.stemFromFileName(fileName);
   }
 
-  String _extractReportTitle(List<String> lines, String fileName) {
-    final panelHint = RegExp(
-      r'\b(panel|profile|complete blood count|cbc|lipid|metabolic|thyroid|'
-      r'liver function|kidney|urinalysis|report)\b',
-      caseSensitive: false,
-    );
-    for (final line in lines.take(12)) {
-      if (_metadataKeyRegex.hasMatch(line) || _isTableHeader(line)) continue;
-      if (panelHint.hasMatch(line) && line.length <= 70) {
-        return line;
-      }
-    }
-    return _stemFromFileName(fileName);
-  }
+  String _extractReportTitle(List<String> lines, String fileName) =>
+      ReportTextUtils.extractReportTitle(lines, fileName);
 
-  DateTime? _extractReportDate(List<String> lines) {
-    final prioritized = <String>[];
-    final fallback = <String>[];
-    final dateHint = RegExp(
-      r'\b(date|reported|collected|sample|issued)\b',
-      caseSensitive: false,
-    );
-
-    for (final line in lines.take(25)) {
-      if (dateHint.hasMatch(line)) {
-        prioritized.add(line);
-      } else {
-        fallback.add(line);
-      }
-    }
-
-    for (final line in [...prioritized, ...fallback]) {
-      final parsed = _parseDateFromText(line);
-      if (parsed != null) return parsed;
-    }
-    return null;
-  }
-
-  DateTime? _parseDateFromText(String text) {
-    final iso = RegExp(r'\b(\d{4})-(\d{1,2})-(\d{1,2})\b').firstMatch(text);
-    if (iso != null) {
-      return _safeUtcDate(
-        int.parse(iso.group(1)!),
-        int.parse(iso.group(2)!),
-        int.parse(iso.group(3)!),
-      );
-    }
-
-    final slash = RegExp(r'\b(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})\b')
-        .firstMatch(text);
-    if (slash != null) {
-      final a = int.parse(slash.group(1)!);
-      final b = int.parse(slash.group(2)!);
-      final year = int.parse(slash.group(3)!);
-      if (a > 12) return _safeUtcDate(year, b, a);
-      return _safeUtcDate(year, a, b);
-    }
-
-    const months = {
-      'jan': 1,
-      'feb': 2,
-      'mar': 3,
-      'apr': 4,
-      'may': 5,
-      'jun': 6,
-      'jul': 7,
-      'aug': 8,
-      'sep': 9,
-      'oct': 10,
-      'nov': 11,
-      'dec': 12,
-    };
-
-    final dmy = RegExp(r'\b(\d{1,2})[\s\-]([A-Za-z]{3})[a-z]*[\s,\-]+(\d{4})\b')
-        .firstMatch(text);
-    if (dmy != null) {
-      final month = months[dmy.group(2)!.toLowerCase()];
-      if (month != null) {
-        return _safeUtcDate(
-          int.parse(dmy.group(3)!),
-          month,
-          int.parse(dmy.group(1)!),
-        );
-      }
-    }
-
-    final mdy = RegExp(r'\b([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})\b')
-        .firstMatch(text);
-    if (mdy != null) {
-      final month = months[mdy.group(1)!.toLowerCase()];
-      if (month != null) {
-        return _safeUtcDate(
-          int.parse(mdy.group(3)!),
-          month,
-          int.parse(mdy.group(2)!),
-        );
-      }
-    }
-
-    return null;
-  }
-
-  DateTime? _safeUtcDate(int year, int month, int day) {
-    if (year < 1900 ||
-        year > 2100 ||
-        month < 1 ||
-        month > 12 ||
-        day < 1 ||
-        day > 31) {
-      return null;
-    }
-    return DateTime.utc(year, month, day);
-  }
-
-  String _stemFromFileName(String fileName) {
-    final trimmed = fileName.replaceFirst(
-      RegExp(r'\.pdf$', caseSensitive: false),
-      '',
-    );
-    final spaced = trimmed.replaceAll(RegExp(r'[_\-]+'), ' ').trim();
-    return spaced.isEmpty ? 'Lab Report' : spaced;
-  }
+  DateTime? _extractReportDate(List<String> lines) =>
+      ReportTextUtils.extractReportDate(lines);
 }

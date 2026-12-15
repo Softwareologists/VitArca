@@ -3,9 +3,11 @@ import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/clinical_panel_order.dart';
 import 'package:vitarca/core/normalization/metric_display_formatter.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/normalization/unit_preferences.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
@@ -18,19 +20,6 @@ class UnifiedReportAggregator {
     required this.formatter,
     DateTime Function()? nowProvider,
   }) : _nowProvider = nowProvider ?? DateTime.now;
-
-  static const List<String> _panelOrder = [
-    'Blood Sugar & Metabolic',
-    'Lipid Profile',
-    'Complete Blood Count',
-    'Kidney Function',
-    'Liver Function',
-    'Thyroid Panel',
-    'Vitals & Cardiovascular',
-    'Activity',
-  ];
-
-  static const String _fallbackPanelName = 'Other Results';
 
   final FhirRecordRepository recordRepository;
   final ProfileRepository profileRepository;
@@ -62,7 +51,7 @@ class UnifiedReportAggregator {
     for (final entry in byCode.entries) {
       final def = metricNormalizer.definitionForCode(entry.key);
       final name = def?.canonicalName ?? entry.value.first.canonicalDisplayName;
-      final panel = def?.panelName ?? _fallbackPanelName;
+      final panel = def?.panelName ?? kFallbackPanelName;
       options.add(
         PdfReportMetricOption(
           canonicalCode: entry.key,
@@ -267,7 +256,7 @@ class UnifiedReportAggregator {
 
     final def = metricNormalizer.definitionForCode(canonicalCode);
     final displayName = def?.canonicalName ?? sorted.last.canonicalDisplayName;
-    final panelName = def?.panelName ?? _fallbackPanelName;
+    final panelName = def?.panelName ?? kFallbackPanelName;
 
     String? anchorCustomUnit;
     if (def == null) {
@@ -541,19 +530,8 @@ class UnifiedReportAggregator {
     }
   }
 
-  static String _isoDate(DateTime dt) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${dt.year}-${two(dt.month)}-${two(dt.day)}';
-  }
+  static String _isoDate(DateTime dt) => formatIsoDate(dt, utc: true);
 
-  static int _comparePanelNames(String a, String b) {
-    if (a == _fallbackPanelName && b != _fallbackPanelName) return 1;
-    if (b == _fallbackPanelName && a != _fallbackPanelName) return -1;
-    final idxA = _panelOrder.indexOf(a);
-    final idxB = _panelOrder.indexOf(b);
-    if (idxA >= 0 && idxB >= 0) return idxA.compareTo(idxB);
-    if (idxA >= 0) return -1;
-    if (idxB >= 0) return 1;
-    return a.compareTo(b);
-  }
+  static int _comparePanelNames(String a, String b) =>
+      compareClinicalPanelNames(a, b);
 }

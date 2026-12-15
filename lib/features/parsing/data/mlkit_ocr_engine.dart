@@ -39,10 +39,14 @@ class MlKitOcrEngine implements OcrEngine {
         ParsingFailure('On-device OCR failed: $error', cause: error),
       );
     } finally {
-      await recognizer.close();
-      if (await tempFile.exists()) {
-        await tempFile.delete();
-      }
+      try {
+        await recognizer.close();
+      } catch (_) {}
+      try {
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
     }
   }
 

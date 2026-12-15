@@ -9,6 +9,7 @@ import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart'
 import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 import 'package:vitarca/features/parsing/domain/parsing_pipeline.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
 
 void main() {
   late MetricNormalizer normalizer;
@@ -413,6 +414,21 @@ Let me know if you need anything else.
       LlmExtractionJsonParser.parseReferenceRange('≥5.0 <5.0'),
       equals((low: null, high: 5.0)),
     );
+    expect(
+      ReportTextUtils.parseReferenceRange('up to 10'),
+      equals((low: null, high: 10.0)),
+    );
+    expect(
+      ReportTextUtils.parseReferenceRange('below 140'),
+      equals((low: null, high: 140.0)),
+    );
+    expect(
+      ReportTextUtils.parseReferenceRange('above 40'),
+      equals((low: 40.0, high: null)),
+    );
+    expect(ReportTextUtils.safeUtcDate(2024, 2, 31), isNull);
+    expect(ReportTextUtils.safeUtcDate(2024, 2, 29), DateTime.utc(2024, 2, 29));
+    expect(ReportTextUtils.safeUtcDate(2025, 2, 29), isNull);
 
     const runtime = _StubLocalLlmRuntime(
       isModelLoaded: true,

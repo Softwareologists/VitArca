@@ -434,27 +434,7 @@ class MetricNormalizer {
       );
     }
 
-    // Group supported units that share identical conversion factors (e.g. 10*3/uL and 10*9/L).
-    final distinctCandidates = <String>[];
-    final seenSignatures = <({double atZero, double atTen})>[];
-    final orderedUnits = <String>[
-      definition.canonicalUnit,
-      ...supported.where((u) => u != definition.canonicalUnit),
-    ];
-    for (final unit in orderedUnits) {
-      final converter = definition.toCanonicalConverters[unit];
-      if (converter == null) continue;
-      final sig = (atZero: converter(0.0), atTen: converter(10.0));
-      final alreadySeen = seenSignatures.any(
-        (existing) =>
-            (existing.atZero - sig.atZero).abs() < 1e-6 &&
-            (existing.atTen - sig.atTen).abs() < 1e-6,
-      );
-      if (!alreadySeen) {
-        seenSignatures.add(sig);
-        distinctCandidates.add(unit);
-      }
-    }
+    final distinctCandidates = _deduplicateEquivalentUnits(definition);
 
     if (distinctCandidates.length <= 1) {
       final sole = distinctCandidates.isNotEmpty
@@ -592,6 +572,30 @@ class MetricNormalizer {
     return UnitNormalizer.canonicalize(rawBoundUnit) == expectedUnit
         ? bound.value
         : null;
+  }
+
+  static List<String> _deduplicateEquivalentUnits(MetricDefinition definition) {
+    final distinctCandidates = <String>[];
+    final seenSignatures = <({double atZero, double atTen})>[];
+    final orderedUnits = <String>[
+      definition.canonicalUnit,
+      ...definition.supportedUnits.where((u) => u != definition.canonicalUnit),
+    ];
+    for (final unit in orderedUnits) {
+      final converter = definition.toCanonicalConverters[unit];
+      if (converter == null) continue;
+      final sig = (atZero: converter(0.0), atTen: converter(10.0));
+      final alreadySeen = seenSignatures.any(
+        (existing) =>
+            (existing.atZero - sig.atZero).abs() < 1e-6 &&
+            (existing.atTen - sig.atTen).abs() < 1e-6,
+      );
+      if (!alreadySeen) {
+        seenSignatures.add(sig);
+        distinctCandidates.add(unit);
+      }
+    }
+    return distinctCandidates;
   }
 
   static String _normalizeLabel(String label) {

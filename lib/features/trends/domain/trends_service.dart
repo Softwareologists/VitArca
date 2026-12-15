@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/clinical_panel_order.dart';
 import 'package:vitarca/core/normalization/metric_display_formatter.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/normalization/unit_preferences.dart';
@@ -16,19 +17,6 @@ class TrendsService {
     required this.formatter,
     DateTime Function()? nowProvider,
   }) : _nowProvider = nowProvider ?? DateTime.now;
-
-  static const List<String> _panelOrder = [
-    'Blood Sugar & Metabolic',
-    'Lipid Profile',
-    'Complete Blood Count',
-    'Kidney Function',
-    'Liver Function',
-    'Thyroid Panel',
-    'Vitals & Cardiovascular',
-    'Activity',
-  ];
-
-  static const String _fallbackPanelName = 'Other Results';
 
   final FhirRecordRepository recordRepository;
   final MetricNormalizer metricNormalizer;
@@ -141,7 +129,7 @@ class TrendsService {
     final def = metricNormalizer.definitionForCode(canonicalCode);
     final displayName =
         def?.canonicalName ?? sortedObs.last.canonicalDisplayName;
-    final panelName = def?.panelName ?? _fallbackPanelName;
+    final panelName = def?.panelName ?? kFallbackPanelName;
     final availableUnits = def != null ? def.supportedUnits : const <String>[];
 
     String? anchorCustomUnit;
@@ -402,7 +390,7 @@ class TrendsService {
       );
     final latest = sorted.last;
     final def = metricNormalizer.definitionForCode(canonicalCode);
-    final panelName = def?.panelName ?? _fallbackPanelName;
+    final panelName = def?.panelName ?? kFallbackPanelName;
     final displayName = def?.canonicalName ?? latest.canonicalDisplayName;
 
     final normalizedItems = sorted
@@ -726,14 +714,6 @@ class TrendsService {
     return (minY: minY, maxY: maxY, interval: step);
   }
 
-  static int _comparePanelNames(String a, String b) {
-    if (a == _fallbackPanelName && b != _fallbackPanelName) return 1;
-    if (b == _fallbackPanelName && a != _fallbackPanelName) return -1;
-    final idxA = _panelOrder.indexOf(a);
-    final idxB = _panelOrder.indexOf(b);
-    if (idxA >= 0 && idxB >= 0) return idxA.compareTo(idxB);
-    if (idxA >= 0) return -1;
-    if (idxB >= 0) return 1;
-    return a.compareTo(b);
-  }
+  static int _comparePanelNames(String a, String b) =>
+      compareClinicalPanelNames(a, b);
 }

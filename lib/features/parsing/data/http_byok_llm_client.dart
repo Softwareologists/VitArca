@@ -447,8 +447,8 @@ class HttpByokLlmClient implements ByokLlmClient {
           return _sanitize(message.trim(), apiKey);
         }
       }
-    } on FormatException {
-      // Fall back to truncated raw body below.
+    } on FormatException catch (_) {
+      // Malformed JSON error body falls through to raw-body truncation below.
     }
 
     final sanitized = _sanitize(trimmed, apiKey);

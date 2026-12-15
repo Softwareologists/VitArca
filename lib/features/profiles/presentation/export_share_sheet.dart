@@ -3,8 +3,9 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/utils/formatters.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/domain/backup_file_port.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
@@ -96,8 +97,12 @@ class _ExportShareSheetState extends ConsumerState<_ExportShareSheet> {
 
         final filePort = widget.filePort;
         if (filePort != null) {
+          final fileSlug = sanitizeFileName(
+            widget.profile.displayName,
+            fallback: 'profile',
+          );
           final saveResult = await filePort.saveFile(
-            suggestedFileName: '${widget.profile.displayName}-records.json',
+            suggestedFileName: '$fileSlug-records.json',
             mimeType: 'application/json',
             bytes: Uint8List.fromList(utf8.encode(formatted)),
           );
@@ -140,12 +145,6 @@ class _ExportShareSheetState extends ConsumerState<_ExportShareSheet> {
         });
       },
     );
-  }
-
-  void _showComingSoon(String featureTitle, String milestone) {
-    setState(() {
-      _statusMessage = '$featureTitle will be available in $milestone.';
-    });
   }
 
   @override
@@ -224,36 +223,24 @@ class _ExportShareSheetState extends ConsumerState<_ExportShareSheet> {
               badgeBg: clinical.normalBg,
               badgeFg: clinical.normalFg,
               highlighted: true,
-              onTap: () {
-                final callback = widget.onShareViaDynamicQr;
-                if (callback == null) {
-                  _showComingSoon(
-                    'Dynamic QR Transfer',
-                    'the upcoming QR transfer update',
-                  );
-                  return;
-                }
-                Navigator.of(context).pop();
-                callback(_scope);
-              },
+              onTap: widget.onShareViaDynamicQr == null
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      widget.onShareViaDynamicQr!(_scope);
+                    },
             ),
             const SizedBox(height: 10),
             _ExportOptionCard(
               icon: Icons.picture_as_pdf_outlined,
               title: 'Doctor Summary PDF',
               subtitle: 'Printable summary & trends for WhatsApp, email, or clinic visits.',
-              onTap: () {
-                final callback = widget.onOpenPdfReport;
-                if (callback == null) {
-                  _showComingSoon(
-                    'Doctor Summary PDF',
-                    'the upcoming PDF report update',
-                  );
-                  return;
-                }
-                Navigator.of(context).pop();
-                callback(_scope);
-              },
+              onTap: widget.onOpenPdfReport == null
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      widget.onOpenPdfReport!(_scope);
+                    },
             ),
             const SizedBox(height: 10),
             _ExportOptionCard(
@@ -282,18 +269,12 @@ class _ExportShareSheetState extends ConsumerState<_ExportShareSheet> {
                 backgroundColor: clinical.tonalCard,
                 side: BorderSide(color: colors.outlineVariant),
               ),
-              onPressed: () {
-                final callback = widget.onScanQrToReceive;
-                if (callback == null) {
-                  _showComingSoon(
-                    'Scan QR to Receive Records',
-                    'the upcoming QR transfer update',
-                  );
-                  return;
-                }
-                Navigator.of(context).pop();
-                callback();
-              },
+              onPressed: widget.onScanQrToReceive == null
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      widget.onScanQrToReceive!();
+                    },
               icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
               label: const Text('Scan QR to Receive Records'),
             ),

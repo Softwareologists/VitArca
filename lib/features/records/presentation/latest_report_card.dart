@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/widgets/clinical_status_badge.dart';
-import 'package:vitarca/core/widgets/profile_avatar.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 
 class LatestReportCard extends StatelessWidget {

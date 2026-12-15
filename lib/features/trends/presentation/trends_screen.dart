@@ -1,7 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/widgets/brand_graphics.dart';
 import 'package:vitarca/core/widgets/clinical_status_badge.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
@@ -272,7 +273,7 @@ class _TrendMetricCard extends StatelessWidget {
                             interpretation: metric.latestInterpretation,
                           ),
                         Text(
-                          '$readingsLabel · ${_formatMonthYear(metric.latestDate)}',
+                          '$readingsLabel · ${formatMonthYear(metric.latestDate)}',
                           style: theme.textTheme.bodySmall?.copyWith(
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
@@ -337,24 +338,5 @@ class _TrendMetricCard extends StatelessWidget {
     }
 
     return TrendSparkline(points: metric.sparkPoints);
-  }
-
-  static String _formatMonthYear(DateTime date) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final local = date.toLocal();
-    return '${months[local.month - 1]} ${local.year}';
   }
 }

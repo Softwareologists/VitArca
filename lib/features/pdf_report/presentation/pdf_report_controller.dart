@@ -86,8 +86,12 @@ class PdfReportUiState extends Equatable {
 class PdfReportController
     extends
         AutoDisposeFamilyAsyncNotifier<PdfReportUiState, PdfReportInitArgs> {
+  bool _disposed = false;
+
   @override
   Future<PdfReportUiState> build(PdfReportInitArgs args) async {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
     final service = ref.watch(pdfReportServicePortProvider);
     final initialFilter = PdfReportFilter(
       profileId: args.profileId,
@@ -150,26 +154,11 @@ class PdfReportController
   void toggleSourceType(RecordSourceType sourceType) {
     final current = state.valueOrNull;
     if (current == null || current.isGenerating) return;
-    final nextSet = Set<RecordSourceType>.from(
-      current.filter.includedSourceTypes,
+    final nextSet = _toggleInclusionSet(
+      current: current.filter.includedSourceTypes,
+      allItems: current.availableFilters.sourceTypes.toSet(),
+      item: sourceType,
     );
-    if (nextSet.isEmpty) {
-      final all = current.availableFilters.sourceTypes;
-      if (all.length > 1) {
-        nextSet
-          ..addAll(all)
-          ..remove(sourceType);
-      } else {
-        nextSet.add(sourceType);
-      }
-    } else if (nextSet.contains(sourceType)) {
-      nextSet.remove(sourceType);
-    } else {
-      nextSet.add(sourceType);
-      if (nextSet.length >= current.availableFilters.sourceTypes.length) {
-        nextSet.clear();
-      }
-    }
     state = AsyncData(
       current.copyWith(
         filter: current.filter.copyWith(includedSourceTypes: nextSet),
@@ -185,23 +174,11 @@ class PdfReportController
     final allCodes = {
       for (final m in current.availableFilters.metrics) m.canonicalCode,
     };
-    final nextSet = Set<String>.from(current.filter.includedCanonicalCodes);
-    if (nextSet.isEmpty) {
-      if (allCodes.length > 1) {
-        nextSet
-          ..addAll(allCodes)
-          ..remove(code);
-      } else {
-        nextSet.add(code);
-      }
-    } else if (nextSet.contains(code)) {
-      nextSet.remove(code);
-    } else {
-      nextSet.add(code);
-      if (allCodes.isNotEmpty && nextSet.length >= allCodes.length) {
-        nextSet.clear();
-      }
-    }
+    final nextSet = _toggleInclusionSet(
+      current: current.filter.includedCanonicalCodes,
+      allItems: allCodes,
+      item: code,
+    );
     state = AsyncData(
       current.copyWith(
         filter: current.filter.copyWith(includedCanonicalCodes: nextSet),
@@ -209,6 +186,31 @@ class PdfReportController
         clearStatusMessage: true,
       ),
     );
+  }
+
+  static Set<T> _toggleInclusionSet<T>({
+    required Set<T> current,
+    required Set<T> allItems,
+    required T item,
+  }) {
+    final nextSet = Set<T>.from(current);
+    if (nextSet.isEmpty) {
+      if (allItems.length > 1) {
+        nextSet
+          ..addAll(allItems)
+          ..remove(item);
+      } else {
+        nextSet.add(item);
+      }
+    } else if (nextSet.contains(item)) {
+      nextSet.remove(item);
+    } else {
+      nextSet.add(item);
+      if (allItems.isNotEmpty && nextSet.length >= allItems.length) {
+        nextSet.clear();
+      }
+    }
+    return nextSet;
   }
 
   void clearMetricSelection() {
@@ -250,6 +252,7 @@ class PdfReportController
       filter: targetFilter,
       preferences: prefs,
     );
+    if (_disposed) return;
 
     final latest = state.valueOrNull ?? current;
     if (latest.filter != targetFilter) {
@@ -300,6 +303,7 @@ class PdfReportController
       suggestedFileName: report.fileName,
       bytes: report.bytes,
     );
+    if (_disposed) return;
     final latest = state.valueOrNull ?? current;
     switch (result) {
       case Success<String?>(value: final savedPath):
@@ -343,6 +347,7 @@ class PdfReportController
       bytes: report.bytes,
       subject: 'VitArca ${report.data.mode.label} - ${report.data.profileName}',
     );
+    if (_disposed) return;
     final latest = state.valueOrNull ?? current;
     switch (result) {
       case Success<bool>(value: final shared):

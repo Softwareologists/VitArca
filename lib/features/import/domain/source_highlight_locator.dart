@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:equatable/equatable.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
+import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class NormalizedHighlightBox extends Equatable {
   const NormalizedHighlightBox({
@@ -30,74 +32,29 @@ class SourceHighlightLocator {
       return null;
     }
 
-    final normSnippet = _normalize(snippet ?? '');
-    final normLabel = _normalize(label ?? '');
+    final normSnippet = ReportTextUtils.normalizeLookupLabel(snippet ?? '');
+    final normLabel = ReportTextUtils.normalizeLookupLabel(label ?? '');
     if (normSnippet.isEmpty && normLabel.isEmpty) {
       return null;
     }
 
-    var bottomUpCount = 0;
-    var topDownCount = 0;
-    for (final block in page.blocks) {
-      if ((block.top - block.bottom).abs() < 0.01) continue;
-      if (block.top > block.bottom) {
-        bottomUpCount++;
-      } else {
-        topDownCount++;
-      }
-    }
-    final useBottomUp = bottomUpCount > topDownCount;
-
-    final normalizedBlocks = <_NormalizedBlock>[];
-    for (final block in page.blocks) {
-      if (block.text.trim().isEmpty) continue;
-      final rawTop = useBottomUp ? page.height - block.top : block.top;
-      final rawBottom = useBottomUp ? page.height - block.bottom : block.bottom;
-      normalizedBlocks.add(
-        _NormalizedBlock(
-          text: block.text.trim(),
-          left: min(block.left, block.right),
-          top: min(rawTop, rawBottom),
-          right: max(block.left, block.right),
-          bottom: max(rawTop, rawBottom),
-        ),
-      );
-    }
-
-    if (normalizedBlocks.isEmpty) return null;
-
-    normalizedBlocks.sort((a, b) {
-      final topDiff = (a.midY - b.midY).abs();
-      if (topDiff > 6.0) return a.midY.compareTo(b.midY);
-      return a.left.compareTo(b.left);
-    });
-
-    final rows = <List<_NormalizedBlock>>[];
-    for (final block in normalizedBlocks) {
-      if (rows.isEmpty) {
-        rows.add([block]);
-        continue;
-      }
-      final currentRow = rows.last;
-      final rowMidY =
-          currentRow.fold<double>(0, (sum, b) => sum + b.midY) /
-          currentRow.length;
-      if ((block.midY - rowMidY).abs() <= 6.0) {
-        currentRow.add(block);
-      } else {
-        rows.add([block]);
-      }
-    }
+    final rows = SpatialPageTextFormatter.groupBlocksIntoRows(
+      page,
+      yTolerance: 6.0,
+      groupByMidY: true,
+    );
+    if (rows.isEmpty) return null;
 
     final snippetTokens = _tokens(normSnippet);
     final labelTokens = _tokens(normLabel);
 
-    List<_NormalizedBlock>? bestRow;
+    List<NormalizedPdfBlock>? bestRow;
     var bestScore = 0;
 
     for (final row in rows) {
-      row.sort((a, b) => a.left.compareTo(b.left));
-      final rowNorm = _normalize(row.map((b) => b.text).join(' '));
+      final rowNorm = ReportTextUtils.normalizeLookupLabel(
+        row.map((b) => b.text).join(' '),
+      );
       if (rowNorm.isEmpty) continue;
 
       var score = 0;
@@ -153,30 +110,8 @@ class SourceHighlightLocator {
     );
   }
 
-  static String _normalize(String raw) {
-    return raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
-  }
-
   static Set<String> _tokens(String normalized) {
     if (normalized.isEmpty) return const {};
     return normalized.split(' ').where((token) => token.length >= 2).toSet();
   }
-}
-
-class _NormalizedBlock {
-  const _NormalizedBlock({
-    required this.text,
-    required this.left,
-    required this.top,
-    required this.right,
-    required this.bottom,
-  });
-
-  final String text;
-  final double left;
-  final double top;
-  final double right;
-  final double bottom;
-
-  double get midY => (top + bottom) / 2;
 }

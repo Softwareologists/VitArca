@@ -3,7 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/features/trends/domain/trend_models.dart';
 
 class TrendSparkline extends StatelessWidget {
@@ -459,26 +460,9 @@ class MetricTrendChart extends StatelessWidget {
   }
 
   static String _formatMonthYear(double epochMs) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final dt = DateTime.fromMillisecondsSinceEpoch(
-      epochMs.round(),
-      isUtc: true,
-    ).toLocal();
-    final yr = (dt.year % 100).toString().padLeft(2, '0');
-    return '${months[dt.month - 1]} $yr';
+    return formatShortMonthYear(
+      DateTime.fromMillisecondsSinceEpoch(epochMs.round(), isUtc: true),
+    );
   }
 
   static String _formatAxisNumber(double value) {

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
-import 'package:vitarca/core/widgets/profile_avatar.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 
 class ProfileForm extends StatefulWidget {
@@ -68,11 +68,7 @@ class _ProfileFormState extends State<ProfileForm> {
 
   Future<void> _handleSubmit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final birthDateStr = _birthDate == null
-        ? null
-        : '${_birthDate!.year.toString().padLeft(4, '0')}-'
-              '${_birthDate!.month.toString().padLeft(2, '0')}-'
-              '${_birthDate!.day.toString().padLeft(2, '0')}';
+    final birthDateStr = _birthDate == null ? null : formatIsoDate(_birthDate!);
     await widget.onSubmit(
       ProfileInput(
         displayName: _nameController.text.trim(),

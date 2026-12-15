@@ -1,0 +1,178 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
+import 'package:vitarca/core/widgets/clinical_status_badge.dart';
+
+class MetricReadingInspectSheet extends StatelessWidget {
+  const MetricReadingInspectSheet({
+    super.key,
+    required this.date,
+    required this.valueDisplay,
+    required this.unit,
+    required this.interpretation,
+    required this.asReportedDisplay,
+    required this.wasConverted,
+    required this.labRangeDisplay,
+    required this.sourceName,
+    required this.reportTitle,
+    required this.sourceType,
+    required this.reportId,
+    required this.onOpenReport,
+  });
+
+  final DateTime date;
+  final String valueDisplay;
+  final String? unit;
+  final ObservationInterpretation? interpretation;
+  final String asReportedDisplay;
+  final bool wasConverted;
+  final String labRangeDisplay;
+  final String sourceName;
+  final String reportTitle;
+  final RecordSourceType sourceType;
+  final String? reportId;
+  final VoidCallback? onOpenReport;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final clinical = context.clinicalColors;
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        formatShortDate(date).toUpperCase(),
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      RichText(
+                        text: TextSpan(
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                          children: [
+                            TextSpan(text: valueDisplay),
+                            if (unit != null && unit!.isNotEmpty)
+                              TextSpan(
+                                text: ' $unit',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (interpretation != null)
+                  ClinicalStatusBadge.fromInterpretation(
+                    colors: clinical,
+                    interpretation: interpretation,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: clinical.tonalCard,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: [
+                  _InspectDetailRow(
+                    label: 'As reported',
+                    value: wasConverted
+                        ? '$asReportedDisplay (converted)'
+                        : asReportedDisplay,
+                  ),
+                  const SizedBox(height: 8),
+                  _InspectDetailRow(
+                    label: 'Lab\'s range',
+                    value: labRangeDisplay,
+                  ),
+                  const SizedBox(height: 8),
+                  _InspectDetailRow(label: 'Source', value: sourceName),
+                  const SizedBox(height: 8),
+                  _InspectDetailRow(label: 'Report', value: reportTitle),
+                  const SizedBox(height: 8),
+                  _InspectDetailRow(
+                    label: 'Origin',
+                    value: sourceType.displayLabel,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Close'),
+                  ),
+                ),
+                if (onOpenReport != null) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      key: const ValueKey('inspect_open_report_button'),
+                      onPressed: onOpenReport,
+                      child: const Text('Open report'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InspectDetailRow extends StatelessWidget {
+  const _InspectDetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: theme.textTheme.bodySmall),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

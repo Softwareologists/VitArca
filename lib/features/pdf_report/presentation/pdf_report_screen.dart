@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/design_tokens.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
+import 'package:vitarca/core/utils/formatters.dart';
+import 'package:vitarca/core/widgets/section_header.dart';
+import 'package:vitarca/core/widgets/status_banner.dart';
 import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
 import 'package:vitarca/features/pdf_report/presentation/pdf_report_controller.dart';
 
@@ -53,7 +56,6 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final clinical = context.clinicalColors;
     final layout = context.layoutTokens;
 
     final stateAsync = ref.watch(pdfReportControllerProvider(_args));
@@ -93,7 +95,7 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 16),
-              const _SectionLabel('Report Format'),
+              const SectionHeader(title: 'Report Format'),
               SegmentedButton<PdfReportMode>(
                 key: const ValueKey('pdf_report_mode_segmented'),
                 showSelectedIcon: false,
@@ -114,7 +116,7 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
                       },
               ),
               const SizedBox(height: 18),
-              const _SectionLabel('Date Range'),
+              const SectionHeader(title: 'Date Range'),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -137,7 +139,7 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
               ),
               if (available.sourceTypes.isNotEmpty) ...[
                 const SizedBox(height: 18),
-                const _SectionLabel('Included Sources'),
+                const SectionHeader(title: 'Included Sources'),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -149,7 +151,7 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
                         key: ValueKey(
                           'pdf_source_chip_${sourceType.wireValue}',
                         ),
-                        label: Text(_sourceLabel(sourceType)),
+                        label: Text(sourceType.pluralLabel),
                         selected:
                             filter.includedSourceTypes.isEmpty ||
                             filter.includedSourceTypes.contains(sourceType),
@@ -179,8 +181,8 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _SectionLabel(
-                      filter.includedCanonicalCodes.isEmpty
+                    SectionHeader(
+                      title: filter.includedCanonicalCodes.isEmpty
                           ? 'Metrics (All ${available.metrics.length})'
                           : 'Metrics (${filter.includedCanonicalCodes.length} selected)',
                     ),
@@ -232,28 +234,10 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
               ),
               if (ui.statusMessage != null) ...[
                 const SizedBox(height: 12),
-                Container(
+                StatusBanner(
                   key: const ValueKey('pdf_status_banner'),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: ui.statusIsError
-                        ? clinical.alertBg
-                        : clinical.normalBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: ui.statusIsError
-                          ? clinical.alertFg
-                          : clinical.normalFg,
-                    ),
-                  ),
-                  child: Text(
-                    ui.statusMessage!,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: ui.statusIsError
-                          ? clinical.alertFg
-                          : clinical.normalFg,
-                    ),
-                  ),
+                  message: ui.statusMessage!,
+                  isError: ui.statusIsError,
                 ),
               ],
               if (report != null) ...[
@@ -282,7 +266,7 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
                                   ),
                                   Text(
                                     '${_plural(report.pageCount, 'page')} · '
-                                    '${(report.bytes.length / 1024).toStringAsFixed(1)} KB · '
+                                    '${formatByteSize(report.bytes.length)} · '
                                     '${_plural(report.data.totalMetricCount, 'metric')} · '
                                     '${_plural(report.data.sources.length, 'source')}',
                                     style: theme.textTheme.bodySmall,
@@ -340,46 +324,10 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
         filter.customEnd == null) {
       return range.label;
     }
-    return 'Custom (${_shortDate(filter.customStart!)} - ${_shortDate(filter.customEnd!)})';
-  }
-
-  static String _shortDate(DateTime dt) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${dt.year}-${two(dt.month)}-${two(dt.day)}';
+    return 'Custom (${formatIsoDate(filter.customStart!)} - '
+        '${formatIsoDate(filter.customEnd!)})';
   }
 
   static String _plural(int count, String singular) =>
       count == 1 ? '1 $singular' : '$count ${singular}s';
-
-  static String _sourceLabel(RecordSourceType type) {
-    return switch (type) {
-      RecordSourceType.labPdf => 'Lab PDFs',
-      RecordSourceType.vendorDevice => 'Medical Devices',
-      RecordSourceType.healthConnect => 'Health Connect',
-      RecordSourceType.healthKit => 'Apple Health',
-      RecordSourceType.fhirImport => 'FHIR Imports',
-      RecordSourceType.manual => 'Manual Entries',
-    };
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 0.7,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
 }
