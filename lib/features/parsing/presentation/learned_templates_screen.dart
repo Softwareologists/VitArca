@@ -1,0 +1,194 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_health/core/errors/app_failure.dart';
+import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/parsing/domain/layout_template_models.dart';
+import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
+
+class LearnedTemplatesScreen extends ConsumerWidget {
+  const LearnedTemplatesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final templatesAsync = ref.watch(learnedTemplatesControllerProvider);
+    final templates = templatesAsync.valueOrNull ?? const [];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Learned Lab Templates'),
+        actions: [
+          if (templates.isNotEmpty)
+            TextButton(
+              onPressed: () => _confirmResetAll(context, ref),
+              child: const Text('Reset All'),
+            ),
+        ],
+      ),
+      body: templatesAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) {
+          final message = error is AppFailure
+              ? error.message
+              : 'Failed to load learned templates: $error';
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(message, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () => ref
+                        .read(learnedTemplatesControllerProvider.notifier)
+                        .refresh(),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+        data: (items) {
+          if (items.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.table_chart_outlined, size: 48),
+                    SizedBox(height: 12),
+                    Text(
+                      'No learned lab templates yet',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      'Confirming a parsed lab report saves its layout here for instant future parsing.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final template = items[index];
+              final shortHash = template.layoutHash.length >= 8
+                  ? template.layoutHash.substring(0, 8)
+                  : template.layoutHash;
+              final columnsText = template.headerColumns.isNotEmpty
+                  ? template.headerColumns.join(' | ')
+                  : '${template.delimiter.wireValue} (${template.expectedColumnCount} cols)';
+
+              return Card(
+                child: ListTile(
+                  title: Text(template.vendorName),
+                  subtitle: Text(
+                    'Confirmed ${template.confirmedCount}x • $columnsText • #$shortHash',
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Reset template',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _confirmDelete(context, ref, template),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    WidgetRef ref,
+    LearnedLayoutTemplate template,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Reset Template'),
+        content: Text(
+          'Remove the learned layout template for ${template.vendorName}? Future reports will use full parsing until re-confirmed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    final result = await ref
+        .read(learnedTemplatesControllerProvider.notifier)
+        .deleteTemplate(template.id);
+    if (!context.mounted) return;
+    _showResultSnackBar(
+      context,
+      result,
+      successMessage: 'Removed template for ${template.vendorName}.',
+    );
+  }
+
+  Future<void> _confirmResetAll(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Reset All Templates'),
+        content: const Text(
+          'Clear all learned lab layout templates? Future reports will be parsed from scratch until re-confirmed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Reset All'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    final result = await ref
+        .read(learnedTemplatesControllerProvider.notifier)
+        .resetAllTemplates();
+    if (!context.mounted) return;
+    _showResultSnackBar(
+      context,
+      result,
+      successMessage: 'Cleared all learned lab templates.',
+    );
+  }
+
+  void _showResultSnackBar(
+    BuildContext context,
+    Result<void> result, {
+    required String successMessage,
+  }) {
+    final text = result.when(
+      success: (_) => successMessage,
+      failure: (error) => error.message,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+}

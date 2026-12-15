@@ -6,6 +6,7 @@ import 'package:open_health/core/security/security_providers.dart';
 import 'package:open_health/core/storage/storage_providers.dart';
 import 'package:open_health/core/utils/result.dart';
 import 'package:open_health/features/ingestion/data/ingestion_providers.dart';
+import 'package:open_health/features/parsing/data/drift_layout_template_repository.dart';
 import 'package:open_health/features/parsing/data/file_local_model_manager.dart';
 import 'package:open_health/features/parsing/data/http_byok_llm_client.dart';
 import 'package:open_health/features/parsing/data/method_channel_device_capability_service.dart';
@@ -19,6 +20,10 @@ import 'package:open_health/features/parsing/domain/device_capability.dart';
 import 'package:open_health/features/parsing/domain/draft_to_fhir_mapper.dart';
 import 'package:open_health/features/parsing/domain/extraction_hybrid_auditor.dart';
 import 'package:open_health/features/parsing/domain/heuristic_report_extractor.dart';
+import 'package:open_health/features/parsing/domain/layout_fingerprinter.dart';
+import 'package:open_health/features/parsing/domain/layout_template_learner.dart';
+import 'package:open_health/features/parsing/domain/layout_template_models.dart';
+import 'package:open_health/features/parsing/domain/learned_template_extractor.dart';
 import 'package:open_health/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:open_health/features/parsing/domain/local_llm_extractor.dart';
 import 'package:open_health/features/parsing/domain/local_model_models.dart';
@@ -157,9 +162,36 @@ final byokLlmExtractorProvider = Provider<ByokLlmExtractor>(
   ),
 );
 
+final layoutTemplateRepositoryProvider = Provider<LayoutTemplateRepository>(
+  (ref) => DriftLayoutTemplateRepository(
+    db: ref.watch(appDatabaseProvider),
+    payloadCodec: ref.watch(compressedPayloadCodecProvider),
+  ),
+);
+
+final layoutFingerprinterProvider = Provider<LayoutFingerprinter>(
+  (ref) => const LayoutFingerprinter(),
+);
+
+final layoutTemplateLearnerProvider = Provider<LayoutTemplateLearner>(
+  (ref) => LayoutTemplateLearner(
+    fingerprinter: ref.watch(layoutFingerprinterProvider),
+    repository: ref.watch(layoutTemplateRepositoryProvider),
+  ),
+);
+
+final learnedTemplateExtractorProvider = Provider<LearnedTemplateExtractor>(
+  (ref) => LearnedTemplateExtractor(
+    fingerprinter: ref.watch(layoutFingerprinterProvider),
+    repository: ref.watch(layoutTemplateRepositoryProvider),
+    normalizer: ref.watch(metricNormalizerProvider),
+  ),
+);
+
 final parsingPipelineProvider = Provider<ParsingPipeline>(
   (ref) => ParsingPipeline(
     extractors: [
+      ref.watch(learnedTemplateExtractorProvider),
       ref.watch(localLlmExtractorProvider),
       ref.watch(byokLlmExtractorProvider),
       ref.watch(heuristicReportExtractorProvider),
