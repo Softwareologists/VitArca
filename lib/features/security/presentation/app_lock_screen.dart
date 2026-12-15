@@ -1,0 +1,144 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_health/features/security/domain/app_lock_models.dart';
+import 'package:open_health/features/security/presentation/app_lock_controller.dart';
+import 'package:open_health/features/security/presentation/pin_entry_view.dart';
+
+class AppLockScreen extends ConsumerStatefulWidget {
+  const AppLockScreen({super.key});
+
+  @override
+  ConsumerState<AppLockScreen> createState() => _AppLockScreenState();
+}
+
+class _AppLockScreenState extends ConsumerState<AppLockScreen> {
+  String _enteredPin = '';
+  bool _isSubmitting = false;
+  bool _biometricTriggeredForCurrentLock = false;
+  Timer? _lockoutTimer;
+
+  @override
+  void dispose() {
+    _lockoutTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncLockoutTimer(AppLockState lockState, DateTime now) {
+    final isLockedOut = lockState.isLockedOutAt(now);
+    if (isLockedOut && _lockoutTimer == null) {
+      _lockoutTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        final current = ref.read(appLockControllerProvider).valueOrNull;
+        final currentNow = ref.read(appLockClockProvider)();
+        if (current == null || !current.isLockedOutAt(currentNow)) {
+          _lockoutTimer?.cancel();
+          _lockoutTimer = null;
+        }
+        setState(() {});
+      });
+    } else if (!isLockedOut && _lockoutTimer != null) {
+      _lockoutTimer?.cancel();
+      _lockoutTimer = null;
+    }
+  }
+
+  void _maybeTriggerBiometrics(AppLockState lockState, bool isLockedOut) {
+    if (!lockState.isLocked) {
+      _biometricTriggeredForCurrentLock = false;
+      return;
+    }
+    if (lockState.biometricsEnabled &&
+        lockState.biometricsAvailable &&
+        !isLockedOut &&
+        !_biometricTriggeredForCurrentLock) {
+      _biometricTriggeredForCurrentLock = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(
+          ref
+              .read(appLockControllerProvider.notifier)
+              .authenticateWithBiometrics(),
+        );
+      });
+    }
+  }
+
+  Future<void> _handleDigitPressed(String digit) async {
+    if (_isSubmitting || _enteredPin.length >= appLockPinLength) return;
+    ref.read(appLockControllerProvider.notifier).clearError();
+    final nextPin = '$_enteredPin$digit';
+    setState(() {
+      _enteredPin = nextPin;
+    });
+    if (nextPin.length == appLockPinLength) {
+      await _submitPin(nextPin);
+    }
+  }
+
+  void _handleBackspacePressed() {
+    if (_isSubmitting || _enteredPin.isEmpty) return;
+    setState(() {
+      _enteredPin = _enteredPin.substring(0, _enteredPin.length - 1);
+    });
+  }
+
+  Future<void> _submitPin(String pin) async {
+    setState(() {
+      _isSubmitting = true;
+    });
+    await ref.read(appLockControllerProvider.notifier).submitPin(pin);
+    if (!mounted) return;
+    setState(() {
+      _enteredPin = '';
+      _isSubmitting = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lockAsync = ref.watch(appLockControllerProvider);
+    final lockState = lockAsync.valueOrNull;
+    if (lockState == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final now = ref.read(appLockClockProvider)();
+    final isLockedOut = lockState.isLockedOutAt(now);
+    _syncLockoutTimer(lockState, now);
+    _maybeTriggerBiometrics(lockState, isLockedOut);
+
+    String? displayError = lockState.errorMessage;
+    if (isLockedOut) {
+      final remaining = lockState.remainingLockoutAt(now);
+      final remainingSeconds = (remaining.inMilliseconds + 999) ~/ 1000;
+      displayError =
+          'Too many failed attempts. Try again in ${remainingSeconds}s.';
+    }
+
+    return Scaffold(
+      body: SafeArea(
+        child: PinEntryView(
+          title: 'OpenHealth Locked',
+          subtitle: isLockedOut
+              ? 'Unlock temporarily paused'
+              : 'Enter your 6-digit PIN to view your health records',
+          enteredLength: _enteredPin.length,
+          errorMessage: displayError,
+          isBusy: _isSubmitting,
+          isDisabled: isLockedOut,
+          showBiometricButton:
+              lockState.biometricsEnabled && lockState.biometricsAvailable,
+          onDigitPressed: (digit) => unawaited(_handleDigitPressed(digit)),
+          onBackspacePressed: _handleBackspacePressed,
+          onBiometricPressed: () => unawaited(
+            ref
+                .read(appLockControllerProvider.notifier)
+                .authenticateWithBiometrics(),
+          ),
+        ),
+      ),
+    );
+  }
+}

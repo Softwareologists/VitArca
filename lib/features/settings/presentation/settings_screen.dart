@@ -17,6 +17,8 @@ class SettingsScreen extends StatelessWidget {
     required this.onOpenLearnedTemplates,
     required this.onToggleKeepPdfs,
     required this.onOpenExport,
+    this.appLockEnabled = false,
+    this.onOpenAppLock,
   });
 
   final int profileCount;
@@ -29,6 +31,8 @@ class SettingsScreen extends StatelessWidget {
   final VoidCallback onOpenLearnedTemplates;
   final ValueChanged<bool> onToggleKeepPdfs;
   final VoidCallback onOpenExport;
+  final bool appLockEnabled;
+  final VoidCallback? onOpenAppLock;
 
   @override
   Widget build(BuildContext context) {
@@ -194,6 +198,24 @@ class SettingsScreen extends StatelessWidget {
               title: 'Export & Share',
               subtitle: 'Doctor PDF, Dynamic QR, or Health File',
               onTap: onOpenExport,
+            ),
+          ),
+          const SizedBox(height: 18),
+          const _SectionHeader(title: 'Security'),
+          Card(
+            child: _SettingsRow(
+              key: const ValueKey('settings_app_lock_row'),
+              icon: Icons.lock_outline_rounded,
+              title: 'App Lock',
+              subtitle: 'PIN and biometric protection for your health records',
+              badgeText: appLockEnabled ? 'On' : 'Off',
+              badgeBg: appLockEnabled
+                  ? colors.primaryContainer
+                  : clinical.tonalCard,
+              badgeFg: appLockEnabled
+                  ? colors.onPrimaryContainer
+                  : colors.onSurfaceVariant,
+              onTap: onOpenAppLock ?? () {},
             ),
           ),
         ],

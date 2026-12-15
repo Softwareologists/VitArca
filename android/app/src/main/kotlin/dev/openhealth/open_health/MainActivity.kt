@@ -3,21 +3,43 @@ package dev.openhealth.open_health
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.StatFs
 import android.provider.OpenableColumns
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val DEVICE_CAPABILITY_CHANNEL = "dev.openhealth/device_capability"
         private const val PDF_PICKER_CHANNEL = "dev.openhealth/pdf_picker"
+        private const val SECURE_STORAGE_CHANNEL = "dev.openhealth/secure_storage"
+        private const val BIOMETRIC_AUTH_CHANNEL = "dev.openhealth/biometric_auth"
         private const val PICK_PDF_REQUEST_CODE = 10410
         private const val BYTES_PER_MIB = 1024L * 1024L
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val MASTER_KEY_ALIAS = "dev.openhealth.secure_storage.master_key"
+        private const val SECURE_PREFS_NAME = "openhealth_secure_prefs"
+        private const val GCM_IV_LENGTH_BYTES = 12
+        private const val GCM_TAG_LENGTH_BITS = 128
     }
 
     private var pendingPdfPickerResult: MethodChannel.Result? = null
@@ -45,6 +67,193 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SECURE_STORAGE_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            handleSecureStorageCall(call.method, call.arguments, result)
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            BIOMETRIC_AUTH_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isAvailable" -> result.success(isBiometricAvailable())
+                "authenticate" -> {
+                    val args = call.arguments as? Map<*, *>
+                    val reason = (args?.get("reason") as? String) ?: "Unlock OpenHealth"
+                    authenticateWithBiometrics(reason, result)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun handleSecureStorageCall(
+        method: String,
+        arguments: Any?,
+        result: MethodChannel.Result,
+    ) {
+        val args = arguments as? Map<*, *>
+        val key = args?.get("key") as? String
+        if (key.isNullOrEmpty()) {
+            result.error("INVALID_ARGUMENTS", "Storage key is required.", null)
+            return
+        }
+        val prefs = getSharedPreferences(SECURE_PREFS_NAME, Context.MODE_PRIVATE)
+        try {
+            when (method) {
+                "read" -> {
+                    val encoded = prefs.getString(key, null)
+                    if (encoded == null) {
+                        result.success(null)
+                    } else {
+                        result.success(decryptString(encoded))
+                    }
+                }
+                "write" -> {
+                    val value = args["value"] as? String
+                    if (value == null) {
+                        result.error("INVALID_ARGUMENTS", "Storage value is required.", null)
+                        return
+                    }
+                    val encrypted = encryptString(value)
+                    prefs.edit().putString(key, encrypted).apply()
+                    result.success(null)
+                }
+                "delete" -> {
+                    prefs.edit().remove(key).apply()
+                    result.success(null)
+                }
+                "containsKey" -> {
+                    result.success(prefs.contains(key))
+                }
+                else -> result.notImplemented()
+            }
+        } catch (error: Exception) {
+            result.error(
+                "KEYSTORE_ERROR",
+                error.message ?: "Secure storage operation failed.",
+                null,
+            )
+        }
+    }
+
+    private fun getOrCreateMasterKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(MASTER_KEY_ALIAS, null) as? SecretKey
+        if (existing != null) {
+            return existing
+        }
+        val generator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES,
+            ANDROID_KEYSTORE,
+        )
+        val spec = KeyGenParameterSpec.Builder(
+            MASTER_KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun encryptString(plainText: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
+        val iv = cipher.iv
+        val cipherBytes = cipher.doFinal(plainText.toByteArray(StandardCharsets.UTF_8))
+        val combined = ByteArray(iv.size + cipherBytes.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(cipherBytes, 0, combined, iv.size, cipherBytes.size)
+        return Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
+    private fun decryptString(encoded: String): String {
+        val combined = Base64.decode(encoded, Base64.NO_WRAP)
+        require(combined.size > GCM_IV_LENGTH_BYTES) { "Malformed encrypted payload." }
+        val iv = combined.copyOfRange(0, GCM_IV_LENGTH_BYTES)
+        val cipherBytes = combined.copyOfRange(GCM_IV_LENGTH_BYTES, combined.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val spec = GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), spec)
+        val plainBytes = cipher.doFinal(cipherBytes)
+        return String(plainBytes, StandardCharsets.UTF_8)
+    }
+
+    private fun isBiometricAvailable(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val manager = getSystemService(Context.BIOMETRIC_SERVICE) as? BiometricManager
+                ?: return false
+            return manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+        }
+        return false
+    }
+
+    private fun authenticateWithBiometrics(
+        reason: String,
+        result: MethodChannel.Result,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !isBiometricAvailable()) {
+            result.success("notAvailable")
+            return
+        }
+        val replied = AtomicBoolean(false)
+        fun replyOnce(outcome: String) {
+            if (replied.compareAndSet(false, true)) {
+                runOnUiThread { result.success(outcome) }
+            }
+        }
+
+        val cancellationSignal = CancellationSignal()
+        val prompt = BiometricPrompt.Builder(this)
+            .setTitle("Unlock OpenHealth")
+            .setSubtitle(reason)
+            .setNegativeButton(
+                "Use PIN",
+                mainExecutor,
+                DialogInterface.OnClickListener { _, _ -> replyOnce("cancelled") },
+            )
+            .build()
+
+        prompt.authenticate(
+            cancellationSignal,
+            mainExecutor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(
+                    authResult: BiometricPrompt.AuthenticationResult?,
+                ) {
+                    replyOnce("authenticated")
+                }
+
+                override fun onAuthenticationError(
+                    errorCode: Int,
+                    errString: CharSequence?,
+                ) {
+                    val outcome = when (errorCode) {
+                        BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
+                        BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED,
+                        BiometricPrompt.BIOMETRIC_ERROR_NEGATIVE_BUTTON -> "cancelled"
+                        BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT,
+                        BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT -> "lockedOut"
+                        BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS,
+                        BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT,
+                        BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE -> "notAvailable"
+                        else -> "failed"
+                    }
+                    replyOnce(outcome)
+                }
+            },
+        )
     }
 
     private fun launchPdfPicker(result: MethodChannel.Result) {

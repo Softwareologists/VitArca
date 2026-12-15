@@ -21,6 +21,8 @@ import 'package:open_health/features/records/presentation/overview_screen.dart';
 import 'package:open_health/features/records/presentation/records_controller.dart';
 import 'package:open_health/features/records/presentation/records_screen.dart';
 import 'package:open_health/features/records/presentation/report_detail_screen.dart';
+import 'package:open_health/features/security/presentation/app_lock_controller.dart';
+import 'package:open_health/features/security/presentation/app_lock_settings_screen.dart';
 import 'package:open_health/features/settings/presentation/settings_screen.dart';
 import 'package:open_health/features/trends/domain/trend_models.dart';
 import 'package:open_health/features/trends/presentation/metric_trend_detail_screen.dart';
@@ -117,6 +119,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/templates',
         builder: (context, state) => const LearnedTemplatesScreen(),
+      ),
+      GoRoute(
+        path: '/settings/security',
+        builder: (context, state) => const AppLockSettingsScreen(),
       ),
       GoRoute(
         path: '/records/:reportId',
@@ -430,11 +436,14 @@ class _SettingsTab extends ConsumerWidget {
     final activeProfile = snapshot?.activeProfile;
     final retentionAsync = ref.watch(pdfRetentionModeControllerProvider);
     final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
+    final lockState = ref.watch(appLockControllerProvider).valueOrNull;
 
     return SettingsScreen(
       profileCount: snapshot?.profiles.length ?? 0,
       retentionModeAsync: retentionAsync,
       unitPreferences: unitPreferences,
+      appLockEnabled: lockState?.isLockEnabled ?? false,
+      onOpenAppLock: () => context.push('/settings/security'),
       onUnitSystemChanged: (system) async {
         final result = await ref
             .read(unitPreferencesControllerProvider.notifier)

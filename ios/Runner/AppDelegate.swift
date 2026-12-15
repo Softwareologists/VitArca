@@ -1,4 +1,6 @@
 import Flutter
+import LocalAuthentication
+import Security
 import UIKit
 import UniformTypeIdentifiers
 import os
@@ -7,6 +9,9 @@ import os
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
   private let deviceCapabilityChannelName = "dev.openhealth/device_capability"
   private let pdfPickerChannelName = "dev.openhealth/pdf_picker"
+  private let secureStorageChannelName = "dev.openhealth/secure_storage"
+  private let biometricAuthChannelName = "dev.openhealth/biometric_auth"
+  private let keychainServiceName = "dev.openhealth.secure_storage"
   private var pendingPdfPickerResult: FlutterResult?
 
   override func application(
@@ -48,6 +53,146 @@ import os
         self.presentPdfPicker(result: result)
       } else {
         result(FlutterMethodNotImplemented)
+      }
+    }
+
+    let secureStorageChannel = FlutterMethodChannel(
+      name: secureStorageChannelName,
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    secureStorageChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self.handleSecureStorageCall(method: call.method, arguments: call.arguments, result: result)
+    }
+
+    let biometricChannel = FlutterMethodChannel(
+      name: biometricAuthChannelName,
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    biometricChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      switch call.method {
+      case "isAvailable":
+        let context = LAContext()
+        var authError: NSError?
+        result(context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError))
+      case "authenticate":
+        let args = call.arguments as? [String: Any]
+        let reason = (args?["reason"] as? String) ?? "Unlock OpenHealth"
+        self.authenticateWithBiometrics(reason: reason, result: result)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func handleSecureStorageCall(
+    method: String,
+    arguments: Any?,
+    result: FlutterResult
+  ) {
+    guard let args = arguments as? [String: Any],
+          let key = args["key"] as? String,
+          !key.isEmpty else {
+      result(FlutterError(code: "INVALID_ARGUMENTS", message: "Storage key is required.", details: nil))
+      return
+    }
+
+    switch method {
+    case "read":
+      var query = baseKeychainQuery(for: key)
+      query[kSecReturnData as String] = kCFBooleanTrue
+      query[kSecMatchLimit as String] = kSecMatchLimitOne
+      var item: CFTypeRef?
+      let status = SecItemCopyMatching(query as CFDictionary, &item)
+      if status == errSecItemNotFound {
+        result(nil)
+      } else if status == errSecSuccess, let data = item as? Data, let value = String(data: data, encoding: .utf8) {
+        result(value)
+      } else {
+        result(FlutterError(code: "KEYCHAIN_ERROR", message: "Keychain read failed (\(status)).", details: nil))
+      }
+    case "write":
+      guard let value = args["value"] as? String,
+            let data = value.data(using: .utf8) else {
+        result(FlutterError(code: "INVALID_ARGUMENTS", message: "Storage value is required.", details: nil))
+        return
+      }
+      let query = baseKeychainQuery(for: key)
+      SecItemDelete(query as CFDictionary)
+      var addQuery = query
+      addQuery[kSecValueData as String] = data
+      addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      let status = SecItemAdd(addQuery as CFDictionary, nil)
+      if status == errSecSuccess {
+        result(nil)
+      } else {
+        result(FlutterError(code: "KEYCHAIN_ERROR", message: "Keychain write failed (\(status)).", details: nil))
+      }
+    case "delete":
+      let status = SecItemDelete(baseKeychainQuery(for: key) as CFDictionary)
+      if status == errSecSuccess || status == errSecItemNotFound {
+        result(nil)
+      } else {
+        result(FlutterError(code: "KEYCHAIN_ERROR", message: "Keychain delete failed (\(status)).", details: nil))
+      }
+    case "containsKey":
+      var query = baseKeychainQuery(for: key)
+      query[kSecMatchLimit as String] = kSecMatchLimitOne
+      let status = SecItemCopyMatching(query as CFDictionary, nil)
+      if status == errSecSuccess {
+        result(true)
+      } else if status == errSecItemNotFound {
+        result(false)
+      } else {
+        result(FlutterError(code: "KEYCHAIN_ERROR", message: "Keychain query failed (\(status)).", details: nil))
+      }
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func baseKeychainQuery(for key: String) -> [String: Any] {
+    return [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: keychainServiceName,
+      kSecAttrAccount as String: key,
+    ]
+  }
+
+  private func authenticateWithBiometrics(reason: String, result: @escaping FlutterResult) {
+    let context = LAContext()
+    var authError: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError) else {
+      result("notAvailable")
+      return
+    }
+    context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { success, error in
+      DispatchQueue.main.async {
+        if success {
+          result("authenticated")
+          return
+        }
+        guard let laError = error as? LAError else {
+          result("failed")
+          return
+        }
+        switch laError.code {
+        case .userCancel, .systemCancel, .userFallback, .appCancel:
+          result("cancelled")
+        case .biometryLockout:
+          result("lockedOut")
+        case .biometryNotAvailable, .biometryNotEnrolled:
+          result("notAvailable")
+        default:
+          result("failed")
+        }
       }
     }
   }
