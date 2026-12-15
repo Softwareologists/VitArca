@@ -29,6 +29,20 @@ class LayoutTemplateLearner {
     required IngestedPdfDocument document,
     required ParsedReportDraft confirmedDraft,
   }) async {
+    final result = await learnAllFromConfirmedDraft(
+      document: document,
+      confirmedDraft: confirmedDraft,
+    );
+    return result.when(
+      success: (templates) => Success(templates.first),
+      failure: Failure.new,
+    );
+  }
+
+  Future<Result<List<LearnedLayoutTemplate>>> learnAllFromConfirmedDraft({
+    required IngestedPdfDocument document,
+    required ParsedReportDraft confirmedDraft,
+  }) async {
     if (document.pages.isEmpty) {
       return const Failure(
         ValidationFailure('Cannot learn layout template from empty PDF.'),
@@ -42,8 +56,18 @@ class LayoutTemplateLearner {
       );
     }
 
-    final fingerprint = fingerprinter.fingerprint(document);
-    if (fingerprint == null) {
+    final pageFingerprints = fingerprinter.fingerprintPages(document);
+    final groupedPages = <String, List<IngestedPdfPage>>{};
+    final fingerprintByHash = <String, LayoutFingerprint>{};
+
+    for (final page in document.pages) {
+      final fp = pageFingerprints[page.pageNumber];
+      if (fp == null) continue;
+      groupedPages.putIfAbsent(fp.layoutHash, () => []).add(page);
+      fingerprintByHash.putIfAbsent(fp.layoutHash, () => fp);
+    }
+
+    if (groupedPages.isEmpty) {
       return Failure(
         ValidationFailure(
           'Could not fingerprint layout for ${document.fileName}.',
@@ -51,52 +75,82 @@ class LayoutTemplateLearner {
       );
     }
 
-    final mappingResult = _inferColumnMapping(
-      document: document,
-      fingerprint: fingerprint,
-      observations: confirmedDraft.observations,
-    );
-    if (mappingResult is Failure<TemplateColumnMapping>) {
-      return Failure(mappingResult.error);
-    }
-    final columnMapping =
-        (mappingResult as Success<TemplateColumnMapping>).value;
-
-    final labelRules = <String, LearnedLabelRule>{};
-    for (final obs in confirmedDraft.observations) {
-      final norm = LayoutFingerprinter.normalizeLabel(obs.rawLabel);
-      if (norm.isEmpty) continue;
-      labelRules[norm] = LearnedLabelRule(
-        normalizedRawLabel: norm,
-        canonicalCode: obs.canonicalCode,
-        canonicalName: obs.canonicalName,
-        defaultUnit: obs.unit,
-      );
-    }
-
     final vendorName = confirmedDraft.vendorName.trim().isNotEmpty
         ? confirmedDraft.vendorName.trim()
         : 'Unknown Lab';
+    final learnedTemplates = <LearnedLayoutTemplate>[];
+    AppFailure? lastFailure;
 
-    final template = LearnedLayoutTemplate(
-      id: 'tpl-${fingerprint.layoutHash.substring(0, 16)}',
-      vendorName: vendorName,
-      layoutHash: fingerprint.layoutHash,
-      delimiter: fingerprint.delimiter,
-      expectedColumnCount: fingerprint.columnCount,
-      headerColumns: fingerprint.headerColumns,
-      columnBuckets: fingerprint.columnBuckets,
-      columnMapping: columnMapping,
-      labelRules: labelRules,
-      confirmedCount: 1,
-      updatedAt: DateTime.now().toUtc(),
-    );
+    for (final entry in groupedPages.entries) {
+      final groupPages = entry.value;
+      final groupFp = fingerprintByHash[entry.key]!;
+      final groupPageNumbers = groupPages.map((p) => p.pageNumber).toSet();
+      final groupObservations = groupedPages.length == 1
+          ? confirmedDraft.observations
+          : confirmedDraft.observations
+                .where((o) => groupPageNumbers.contains(o.sourcePage))
+                .toList();
+      if (groupObservations.isEmpty) continue;
 
-    return repository.upsertConfirmedTemplate(template);
+      final mappingResult = _inferColumnMapping(
+        pages: groupPages,
+        fingerprint: groupFp,
+        observations: groupObservations,
+      );
+      if (mappingResult is Failure<TemplateColumnMapping>) {
+        lastFailure = mappingResult.error;
+        continue;
+      }
+      final columnMapping =
+          (mappingResult as Success<TemplateColumnMapping>).value;
+
+      final labelRules = <String, LearnedLabelRule>{};
+      for (final obs in groupObservations) {
+        final norm = LayoutFingerprinter.normalizeLabel(obs.rawLabel);
+        if (norm.isEmpty) continue;
+        labelRules[norm] = LearnedLabelRule(
+          normalizedRawLabel: norm,
+          canonicalCode: obs.canonicalCode,
+          canonicalName: obs.canonicalName,
+          defaultUnit: obs.unit,
+        );
+      }
+
+      final template = LearnedLayoutTemplate(
+        id: 'tpl-${groupFp.layoutHash.substring(0, 16)}',
+        vendorName: vendorName,
+        layoutHash: groupFp.layoutHash,
+        delimiter: groupFp.delimiter,
+        expectedColumnCount: groupFp.columnCount,
+        headerColumns: groupFp.headerColumns,
+        columnBuckets: groupFp.columnBuckets,
+        columnMapping: columnMapping,
+        labelRules: labelRules,
+        confirmedCount: 1,
+        updatedAt: DateTime.now().toUtc(),
+      );
+
+      final saved = await repository.upsertConfirmedTemplate(template);
+      if (saved is Failure<LearnedLayoutTemplate>) {
+        return Failure(saved.error);
+      }
+      learnedTemplates.add((saved as Success<LearnedLayoutTemplate>).value);
+    }
+
+    if (learnedTemplates.isEmpty) {
+      return Failure(
+        lastFailure ??
+            ValidationFailure(
+              'Could not learn any layout template from ${document.fileName}.',
+            ),
+      );
+    }
+
+    return Success(learnedTemplates);
   }
 
   Result<TemplateColumnMapping> _inferColumnMapping({
-    required IngestedPdfDocument document,
+    required List<IngestedPdfPage> pages,
     required LayoutFingerprint fingerprint,
     required List<ExtractedObservationDraft> observations,
   }) {
@@ -112,7 +166,7 @@ class LayoutTemplateLearner {
 
     final pageRows = <int, List<List<String>>>{};
     final allRows = <List<String>>[];
-    for (final page in document.pages) {
+    for (final page in pages) {
       final rows = <List<String>>[];
       for (final line in SpatialPageTextFormatter.formatPageLines(page)) {
         if (LayoutFingerprinter.isIgnoredNonDataLine(line) ||

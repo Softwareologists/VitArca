@@ -854,10 +854,500 @@ Creatinine | 0.6 - 1.3 | 0.95 | mg/dL
       equals(ExtractionStrategy.localLlm),
     );
   });
+
+  test('extracts vendor signature past panel titles printed above the lab or clinic name', () async {
+    const questCbc = IngestedPdfDocument(
+      fileName: 'quest_cbc.pdf',
+      sha256: 'hash-q-cbc',
+      sizeBytes: 800,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+COMPLETE BLOOD COUNT
+Quest Diagnostics
+Test | Result | Unit | Reference
+Hemoglobin | 14.0 | g/dL | 12.0 - 15.5
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+    const questThyroid = IngestedPdfDocument(
+      fileName: 'quest_thyroid.pdf',
+      sha256: 'hash-q-tsh',
+      sizeBytes: 800,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+THYROID PROFILE
+Quest Diagnostics
+Test | Result | Unit | Reference
+TSH | 2.1 | mIU/L | 0.4 - 4.0
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    final fpCbc = fingerprinter.fingerprint(questCbc)!;
+    final fpThyroid = fingerprinter.fingerprint(questThyroid)!;
+    expect(fpCbc.vendorSignature, equals('quest diagnostics'));
+    expect(fpThyroid.vendorSignature, equals('quest diagnostics'));
+    expect(fpCbc.layoutHash, equals(fpThyroid.layoutHash));
+
+    await learner.learnFromConfirmedDraft(
+      document: questCbc,
+      confirmedDraft: const ParsedReportDraft(
+        reportTitle: 'COMPLETE BLOOD COUNT',
+        vendorName: 'Quest Diagnostics',
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.94,
+        observations: [
+          ExtractedObservationDraft(
+            id: 'q1',
+            rawLabel: 'Hemoglobin',
+            canonicalCode: '718-7',
+            numericValue: 14.0,
+            unit: 'g/dL',
+            refLow: 12.0,
+            refHigh: 15.5,
+            confidence: 0.94,
+            sourcePage: 1,
+          ),
+        ],
+      ),
+    );
+
+    final thyroidRes = await pipeline.extract(questThyroid);
+    expect(llmRuntime.callCount, equals(0));
+    final thyroidDraft = (thyroidRes as Success<ParsedReportDraft>).value;
+    expect(
+      thyroidDraft.strategyUsed,
+      equals(ExtractionStrategy.learnedTemplate),
+    );
+    expect(thyroidDraft.observations.single.rawLabel, equals('TSH'));
+
+    // Boutique clinic without generic lab keyword still skips panel titles via Pass 2.
+    const boutiqueLipid = IngestedPdfDocument(
+      fileName: 'northstar_lipid.pdf',
+      sha256: 'hash-ns-lipid',
+      sizeBytes: 700,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+LIPID PANEL
+Northstar Care
+Test | Result | Unit | Reference
+Total Cholesterol | 185 | mg/dL | < 200
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+    const boutiqueLft = IngestedPdfDocument(
+      fileName: 'northstar_lft.pdf',
+      sha256: 'hash-ns-lft',
+      sizeBytes: 700,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+LIVER FUNCTION TEST
+Northstar Care
+Test | Result | Unit | Reference
+ALT | 24 | U/L | 7 - 56
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    final fpLipid = fingerprinter.fingerprint(boutiqueLipid)!;
+    final fpLft = fingerprinter.fingerprint(boutiqueLft)!;
+    expect(fpLipid.vendorSignature, equals('northstar care'));
+    expect(fpLft.vendorSignature, equals('northstar care'));
+    expect(fpLipid.layoutHash, equals(fpLft.layoutHash));
+
+    await learner.learnFromConfirmedDraft(
+      document: boutiqueLipid,
+      confirmedDraft: const ParsedReportDraft(
+        reportTitle: 'LIPID PANEL',
+        vendorName: 'Northstar Care',
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.93,
+        observations: [
+          ExtractedObservationDraft(
+            id: 'b1',
+            rawLabel: 'Total Cholesterol',
+            canonicalCode: '2093-3',
+            numericValue: 185,
+            unit: 'mg/dL',
+            refHigh: 200,
+            confidence: 0.93,
+            sourcePage: 1,
+          ),
+        ],
+      ),
+    );
+
+    final lftRes = await pipeline.extract(boutiqueLft);
+    expect(llmRuntime.callCount, equals(0));
+    expect(
+      (lftRes as Success<ParsedReportDraft>).value.strategyUsed,
+      equals(ExtractionStrategy.learnedTemplate),
+    );
+  });
+
+  test('fast-paths matching pages in mixed-layout PDFs, falls back only for unmatched pages, and learns all layouts', () async {
+    const chemBaseline = IngestedPdfDocument(
+      fileName: 'harmony_chem.pdf',
+      sha256: 'hash-harmony-1',
+      sizeBytes: 900,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+Harmony Diagnostics
+Test | Result | Unit | Reference
+Hemoglobin | 14.1 | g/dL | 12.0 - 15.5
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    await learner.learnFromConfirmedDraft(
+      document: chemBaseline,
+      confirmedDraft: const ParsedReportDraft(
+        reportTitle: 'Chemistry',
+        vendorName: 'Harmony Diagnostics',
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.94,
+        observations: [
+          ExtractedObservationDraft(
+            id: 'h1',
+            rawLabel: 'Hemoglobin',
+            canonicalCode: '718-7',
+            numericValue: 14.1,
+            unit: 'g/dL',
+            refLow: 12.0,
+            refHigh: 15.5,
+            confidence: 0.94,
+            sourcePage: 1,
+          ),
+        ],
+      ),
+    );
+
+    llmRuntime.responseBuilder = (prompt) => jsonEncode({
+      'vendorName': 'Harmony Diagnostics',
+      'reportTitle': 'Urinalysis',
+      'observations': [
+        {'label': 'Urine Ketones', 'textValue': 'Negative', 'sourcePage': 1},
+        {'label': 'Urine Glucose', 'textValue': 'Negative', 'sourcePage': 1},
+      ],
+    });
+
+    const mixedDoc1 = IngestedPdfDocument(
+      fileName: 'harmony_mixed_1.pdf',
+      sha256: 'hash-harmony-mix1',
+      sizeBytes: 1800,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+Harmony Diagnostics
+Test | Result | Unit | Reference
+Glucose | 94 | mg/dL | 70 - 99
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+        IngestedPdfPage(
+          pageNumber: 2,
+          width: 595,
+          height: 842,
+          fullText: 'Creatinine | 0.9 | mg/dL | 0.6 - 1.3',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+        IngestedPdfPage(
+          pageNumber: 3,
+          width: 595,
+          height: 842,
+          fullText: '''
+Parameter | Result
+Urine Ketones | Negative
+Urine Glucose | Negative
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    final mixedResult = await pipeline.extract(mixedDoc1);
+    expect(mixedResult, isA<Success<ParsedReportDraft>>());
+    final mixedDraft = (mixedResult as Success<ParsedReportDraft>).value;
+
+    expect(llmRuntime.callCount, equals(1));
+    expect(llmRuntime.recordedPrompts.single, contains('Urine Ketones'));
+    expect(llmRuntime.recordedPrompts.single, isNot(contains('Glucose | 94')));
+    expect(llmRuntime.recordedPrompts.single, isNot(contains('Creatinine')));
+
+    expect(mixedDraft.observations, hasLength(4));
+    expect(
+      mixedDraft.observations.where((o) => o.sourcePage == 1),
+      hasLength(1),
+    );
+    expect(
+      mixedDraft.observations.where((o) => o.sourcePage == 2),
+      hasLength(1),
+    );
+    expect(
+      mixedDraft.observations.where((o) => o.sourcePage == 3),
+      hasLength(2),
+    );
+
+    // Confirming the mixed draft learns BOTH the 4-col and 2-col templates.
+    final learnedAll = await learner.learnAllFromConfirmedDraft(
+      document: mixedDoc1,
+      confirmedDraft: mixedDraft,
+    );
+    expect(learnedAll, isA<Success<List<LearnedLayoutTemplate>>>());
+    expect(
+      (learnedAll as Success<List<LearnedLayoutTemplate>>).value,
+      hasLength(2),
+    );
+    final stored =
+        (await repository.listAll() as Success<List<LearnedLayoutTemplate>>)
+            .value;
+    expect(stored, hasLength(2));
+
+    const mixedDoc2 = IngestedPdfDocument(
+      fileName: 'harmony_mixed_2.pdf',
+      sha256: 'hash-harmony-mix2',
+      sizeBytes: 1400,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+Harmony Diagnostics
+Test | Result | Unit | Reference
+TSH | 1.8 | mIU/L | 0.4 - 4.0
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+        IngestedPdfPage(
+          pageNumber: 2,
+          width: 595,
+          height: 842,
+          fullText: '''
+Parameter | Result
+Urine Ketones | Trace
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    final secondMixed = await pipeline.extract(mixedDoc2);
+    expect(llmRuntime.callCount, equals(1));
+    expect(secondMixed, isA<Success<ParsedReportDraft>>());
+    final secondDraft = (secondMixed as Success<ParsedReportDraft>).value;
+    expect(
+      secondDraft.strategyUsed,
+      equals(ExtractionStrategy.learnedTemplate),
+    );
+    expect(secondDraft.observations, hasLength(2));
+    expect(secondDraft.observations[0].sourcePage, equals(1));
+    expect(secondDraft.observations[1].sourcePage, equals(2));
+    expect(secondDraft.observations[1].textValue, equals('Trace'));
+  });
+
+  test('isolates silent body drift per page and handles unmatched cover pages gracefully', () async {
+    const baseline = IngestedPdfDocument(
+      fileName: 'zenith_base.pdf',
+      sha256: 'hash-zenith-1',
+      sizeBytes: 800,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+Zenith Clinical Labs
+Test | Result | Unit | Reference
+Hemoglobin | 14.0 | g/dL | 12.0 - 15.5
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    await learner.learnFromConfirmedDraft(
+      document: baseline,
+      confirmedDraft: const ParsedReportDraft(
+        reportTitle: 'CBC',
+        vendorName: 'Zenith Clinical Labs',
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.94,
+        observations: [
+          ExtractedObservationDraft(
+            id: 'z1',
+            rawLabel: 'Hemoglobin',
+            canonicalCode: '718-7',
+            numericValue: 14.0,
+            unit: 'g/dL',
+            refLow: 12.0,
+            refHigh: 15.5,
+            confidence: 0.94,
+            sourcePage: 1,
+          ),
+        ],
+      ),
+    );
+
+    // Page 1 has 4 valid rows; Page 2 swaps Result and Unit columns.
+    const partialDriftDoc = IngestedPdfDocument(
+      fileName: 'zenith_partial_drift.pdf',
+      sha256: 'hash-zenith-drift',
+      sizeBytes: 1500,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: '''
+Zenith Clinical Labs
+Test | Result | Unit | Reference
+Hemoglobin | 14.2 | g/dL | 12.0 - 15.5
+Glucose | 92 | mg/dL | 70 - 99
+Creatinine | 0.9 | mg/dL | 0.6 - 1.3
+TSH | 2.0 | mIU/L | 0.4 - 4.0
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+        IngestedPdfPage(
+          pageNumber: 2,
+          width: 595,
+          height: 842,
+          fullText: '''
+Test | Result | Unit | Reference
+Total Cholesterol | mg/dL | 188 | < 200
+Triglycerides | mg/dL | 135 | < 150
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    llmRuntime.responseBuilder = (prompt) => jsonEncode({
+      'vendorName': 'Zenith Clinical Labs',
+      'reportTitle': 'Lipids',
+      'observations': [
+        {
+          'label': 'Total Cholesterol',
+          'numericValue': 188,
+          'unit': 'mg/dL',
+          'refHigh': 200,
+        },
+        {
+          'label': 'Triglycerides',
+          'numericValue': 135,
+          'unit': 'mg/dL',
+          'refHigh': 150,
+        },
+      ],
+    });
+
+    final driftRes = await pipeline.extract(partialDriftDoc);
+    expect(driftRes, isA<Success<ParsedReportDraft>>());
+    final driftDraft = (driftRes as Success<ParsedReportDraft>).value;
+    expect(llmRuntime.callCount, equals(1));
+    expect(llmRuntime.recordedPrompts.single, contains('Total Cholesterol'));
+    expect(llmRuntime.recordedPrompts.single, isNot(contains('Hemoglobin')));
+    expect(driftDraft.observations, hasLength(6));
+    expect(
+      driftDraft.observations.where((o) => o.sourcePage == 2),
+      hasLength(2),
+    );
+
+    // Cover letter on Page 1 (LLM yields 0 observations) + matching Page 2 succeeds cleanly.
+    llmRuntime.responseBuilder = (_) => jsonEncode({
+      'vendorName': 'Zenith Clinical Labs',
+      'reportTitle': 'Cover',
+      'observations': <Object>[],
+    });
+
+    const coverPlusTemplateDoc = IngestedPdfDocument(
+      fileName: 'zenith_cover_plus_results.pdf',
+      sha256: 'hash-zenith-cover',
+      sizeBytes: 1100,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: 'Zenith Clinical Labs\nThank you for choosing our clinic.',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+        IngestedPdfPage(
+          pageNumber: 2,
+          width: 595,
+          height: 842,
+          fullText: '''
+Test | Result | Unit | Reference
+Hemoglobin | 14.4 | g/dL | 12.0 - 15.5
+''',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    final coverRes = await pipeline.extract(coverPlusTemplateDoc);
+    expect(coverRes, isA<Success<ParsedReportDraft>>());
+    final coverDraft = (coverRes as Success<ParsedReportDraft>).value;
+    expect(llmRuntime.callCount, equals(2));
+    expect(coverDraft.observations, hasLength(1));
+    expect(coverDraft.observations.single.sourcePage, equals(2));
+    expect(coverDraft.observations.single.numericValue, equals(14.4));
+  });
 }
 
 class _CountingLocalLlmRuntime implements LocalLlmRuntime {
   int callCount = 0;
+  final List<String> recordedPrompts = [];
+  String Function(String userPrompt)? responseBuilder;
 
   @override
   bool get isModelLoaded => true;
@@ -869,6 +1359,10 @@ class _CountingLocalLlmRuntime implements LocalLlmRuntime {
     required String jsonSchema,
   }) async {
     callCount++;
+    recordedPrompts.add(userPrompt);
+    if (responseBuilder != null) {
+      return Success(responseBuilder!(userPrompt));
+    }
     return Success(
       jsonEncode({
         'vendorName': 'Fallback Lab',

@@ -44,6 +44,23 @@ class LayoutFingerprinter {
     'method',
     'biological',
   };
+  static final RegExp _vendorHintRegex = RegExp(
+    r'\b(lab|labs|laboratory|laboratories|diagnostics|diagnostic|pathology|'
+    r'clinic|hospital|medical|health|healthcare|center|centre|institute|'
+    r'quest|labcorp|synlab|thyrocare|lal\s+pathlabs|metropolis|biolab|'
+    r'sonora|bioreference)\b',
+    caseSensitive: false,
+  );
+  static final RegExp _panelTitleRegex = RegExp(
+    r'\b(panel|profile|complete\s+blood\s+count|cbc|bmp|cmp|lipid|metabolic|'
+    r'thyroid|liver\s+function|lft|kidney|renal|kft|urinalysis|'
+    r'urine\s+routine|hematology|haematology|biochemistry|chemistry|'
+    r'microbiology|serology|immunology|endocrinology|cytology|'
+    r'histopathology|radiology|ultrasound|ecg|ekg|blood\s+test|'
+    r'test\s+report|lab\s+report|laboratory\s+report|final\s+report|'
+    r'diagnostic\s+report|patient\s+report)\b',
+    caseSensitive: false,
+  );
   static final RegExp _pureDateOrNumberRegex = RegExp(r'^[\d\s/\-.:,]+$');
   static final RegExp _numericValueRegex = RegExp(r'^[+-]?\d+(?:\.\d+)?$');
   static final RegExp _rangePatternRegex = RegExp(
@@ -99,6 +116,7 @@ class LayoutFingerprinter {
   }
 
   static String extractVendorSignature(List<String> firstPageLines) {
+    final candidates = <String>[];
     for (final line in firstPageLines.take(10)) {
       final trimmed = line.trim();
       if (isIgnoredNonDataLine(trimmed)) continue;
@@ -106,118 +124,170 @@ class LayoutFingerprinter {
       if (_pureDateOrNumberRegex.hasMatch(trimmed)) continue;
       if (detectTabularDelimiter(trimmed) != null) continue;
       if (!RegExp(r'[A-Za-z]').hasMatch(trimmed)) continue;
+      candidates.add(trimmed);
+    }
 
-      final normalized = trimmed
-          .toLowerCase()
-          .replaceAll(RegExp(r'[^a-z\s]+'), ' ')
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .trim();
-      if (normalized.isNotEmpty) {
-        return normalized;
+    for (final candidate in candidates) {
+      if (_vendorHintRegex.hasMatch(candidate)) {
+        final normalized = _normalizeVendorLine(candidate);
+        if (normalized.isNotEmpty) return normalized;
       }
     }
+
+    for (final candidate in candidates) {
+      if (!_panelTitleRegex.hasMatch(candidate)) {
+        final normalized = _normalizeVendorLine(candidate);
+        if (normalized.isNotEmpty) return normalized;
+      }
+    }
+
+    for (final candidate in candidates) {
+      final normalized = _normalizeVendorLine(candidate);
+      if (normalized.isNotEmpty) return normalized;
+    }
+
     return 'generic_lab';
   }
 
-  LayoutFingerprint? fingerprint(IngestedPdfDocument document) {
-    if (document.pages.isEmpty) return null;
+  static String _normalizeVendorLine(String raw) {
+    return raw
+        .replaceFirst(
+          RegExp(
+            r'\s+(?:laboratory|lab|test|diagnostic)?\s*report$',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z\s]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
 
-    final pageLinesByPage = <int, List<String>>{};
+  LayoutFingerprint? fingerprint(IngestedPdfDocument document) {
+    final byPage = fingerprintPages(document);
+    for (final fp in byPage.values) {
+      if (fp != null) return fp;
+    }
+    return null;
+  }
+
+  Map<int, LayoutFingerprint?> fingerprintPages(IngestedPdfDocument document) {
+    if (document.pages.isEmpty) return const {};
+
+    List<String>? firstNonEmptyLines;
     for (final page in document.pages) {
       final lines = SpatialPageTextFormatter.formatPageLines(page);
       if (lines.isNotEmpty) {
-        pageLinesByPage[page.pageNumber] = lines;
+        firstNonEmptyLines = lines;
+        break;
       }
     }
-    if (pageLinesByPage.isEmpty) return null;
+    if (firstNonEmptyLines == null) return const {};
 
-    final firstPage = document.pages.first;
-    final firstPageLines =
-        pageLinesByPage[firstPage.pageNumber] ?? pageLinesByPage.values.first;
-    final vendorSignature = extractVendorSignature(firstPageLines);
+    final vendorSignature = extractVendorSignature(firstNonEmptyLines);
+    final result = <int, LayoutFingerprint?>{};
+    LayoutFingerprint? lastMatched;
 
-    final scanPageCount = min(3, document.pages.length);
-    for (var i = 0; i < scanPageCount; i++) {
-      final page = document.pages[i];
-      final lines = pageLinesByPage[page.pageNumber] ?? const <String>[];
-      for (final line in lines) {
-        if (!isTableHeaderLine(line)) continue;
-        final delimiter = detectTabularDelimiter(line);
-        if (delimiter == null) continue;
-        final rawCells = splitRowCells(line, delimiter);
-        if (rawCells.length < 2) continue;
+    for (final page in document.pages) {
+      final fp = fingerprintPage(
+        page: page,
+        vendorSignature: vendorSignature,
+        previousPageFingerprint: lastMatched,
+      );
+      result[page.pageNumber] = fp;
+      if (fp != null) {
+        lastMatched = fp;
+      }
+    }
 
-        final headerColumns = rawCells.map(normalizeLabel).toList();
-        final columnCount = headerColumns.length;
-        final buckets = _extractColumnBuckets(page, headerLine: line);
-        final rowShape = 'H:${headerColumns.join('|')}';
+    return result;
+  }
 
-        return LayoutFingerprint(
-          layoutHash: _computeHash(
-            vendorSignature: vendorSignature,
-            delimiter: delimiter,
-            columnCount: columnCount,
-            headerColumns: headerColumns,
-            columnBuckets: buckets,
-            rowShapeSignature: rowShape,
-          ),
+  LayoutFingerprint? fingerprintPage({
+    required IngestedPdfPage page,
+    required String vendorSignature,
+    LayoutFingerprint? previousPageFingerprint,
+  }) {
+    final lines = SpatialPageTextFormatter.formatPageLines(page);
+    if (lines.isEmpty) return null;
+
+    for (final line in lines) {
+      if (!isTableHeaderLine(line)) continue;
+      final delimiter = detectTabularDelimiter(line);
+      if (delimiter == null) continue;
+      final rawCells = splitRowCells(line, delimiter);
+      if (rawCells.length < 2) continue;
+
+      final headerColumns = rawCells.map(normalizeLabel).toList();
+      final columnCount = headerColumns.length;
+      final buckets = _extractColumnBuckets(page, headerLine: line);
+      final rowShape = 'H:${headerColumns.join('|')}';
+
+      return LayoutFingerprint(
+        layoutHash: _computeHash(
           vendorSignature: vendorSignature,
           delimiter: delimiter,
           columnCount: columnCount,
           headerColumns: headerColumns,
           columnBuckets: buckets,
           rowShapeSignature: rowShape,
-        );
-      }
+        ),
+        vendorSignature: vendorSignature,
+        delimiter: delimiter,
+        columnCount: columnCount,
+        headerColumns: headerColumns,
+        columnBuckets: buckets,
+        rowShapeSignature: rowShape,
+      );
     }
 
-    // Headerless fallback across first 3 pages.
+    final nonIgnoredLines = lines.where((line) {
+      final trimmed = line.trim();
+      if (isIgnoredNonDataLine(trimmed) || isTableHeaderLine(trimmed)) {
+        return false;
+      }
+      if (_normalizeVendorLine(trimmed) == vendorSignature) return false;
+      return true;
+    }).toList();
+
+    if (nonIgnoredLines.isEmpty) return null;
+
+    if (previousPageFingerprint != null) {
+      final inherited = _matchContinuationFingerprint(
+        nonIgnoredLines: nonIgnoredLines,
+        previous: previousPageFingerprint,
+      );
+      if (inherited != null) return inherited;
+    }
+
     final delimiterVotes = <TemplateDelimiter, int>{};
     final samplesByDelimiter =
         <
           TemplateDelimiter,
-          List<({int colCount, String shape, int pageNum, String line})>
+          List<({int colCount, String shape, String line})>
         >{};
 
-    for (var i = 0; i < scanPageCount; i++) {
-      final page = document.pages[i];
-      final lines = pageLinesByPage[page.pageNumber] ?? const <String>[];
-      for (final line in lines) {
-        if (isIgnoredNonDataLine(line) || isTableHeaderLine(line)) continue;
-        final tabDelim = detectTabularDelimiter(line);
-        if (tabDelim != null) {
-          final cells = splitRowCells(line, tabDelim);
-          if (cells.length >= 2) {
-            delimiterVotes[tabDelim] = (delimiterVotes[tabDelim] ?? 0) + 1;
-            samplesByDelimiter.putIfAbsent(tabDelim, () => []).add((
-              colCount: cells.length,
-              shape: _classifyRowShape(cells),
-              pageNum: page.pageNumber,
-              line: line,
-            ));
-            continue;
-          }
+    for (final line in nonIgnoredLines) {
+      final tabDelim = detectTabularDelimiter(line);
+      if (tabDelim != null) {
+        final cells = splitRowCells(line, tabDelim);
+        if (cells.length >= 2) {
+          delimiterVotes[tabDelim] = (delimiterVotes[tabDelim] ?? 0) + 1;
+          samplesByDelimiter.putIfAbsent(tabDelim, () => []).add((
+            colCount: cells.length,
+            shape: _classifyRowShape(cells),
+            line: line,
+          ));
+          continue;
         }
-        final colonIdx = line.indexOf(':');
-        if (colonIdx > 0) {
-          final before = line.substring(0, colonIdx).trim();
-          final after = line.substring(colonIdx + 1).trim();
-          if (before.length >= 2 &&
-              before.length <= 80 &&
-              RegExp(r'[A-Za-z]').hasMatch(before) &&
-              after.isNotEmpty) {
-            delimiterVotes[TemplateDelimiter.colonKeyValue] =
-                (delimiterVotes[TemplateDelimiter.colonKeyValue] ?? 0) + 1;
-            samplesByDelimiter
-                .putIfAbsent(TemplateDelimiter.colonKeyValue, () => [])
-                .add((
-                  colCount: 2,
-                  shape: 'KV',
-                  pageNum: page.pageNumber,
-                  line: line,
-                ));
-          }
-        }
+      }
+      if (_isValidColonKeyValueLine(line)) {
+        delimiterVotes[TemplateDelimiter.colonKeyValue] =
+            (delimiterVotes[TemplateDelimiter.colonKeyValue] ?? 0) + 1;
+        samplesByDelimiter
+            .putIfAbsent(TemplateDelimiter.colonKeyValue, () => [])
+            .add((colCount: 2, shape: 'KV', line: line));
       }
     }
 
@@ -248,13 +318,9 @@ class LayoutFingerprinter {
       (s) => s.colCount == modalColCount,
       orElse: () => samples.first,
     );
-    final bucketPage = document.pages.firstWhere(
-      (p) => p.pageNumber == sampleForBuckets.pageNum,
-      orElse: () => firstPage,
-    );
     final buckets = dominantDelimiter == TemplateDelimiter.colonKeyValue
         ? const <int>[]
-        : _extractColumnBuckets(bucketPage, headerLine: sampleForBuckets.line);
+        : _extractColumnBuckets(page, headerLine: sampleForBuckets.line);
 
     return LayoutFingerprint(
       layoutHash: _computeHash(
@@ -272,6 +338,68 @@ class LayoutFingerprinter {
       columnBuckets: buckets,
       rowShapeSignature: modalShape,
     );
+  }
+
+  static LayoutFingerprint? _matchContinuationFingerprint({
+    required List<String> nonIgnoredLines,
+    required LayoutFingerprint previous,
+  }) {
+    final tabCounts = <TemplateDelimiter, int>{};
+    var colonCount = 0;
+    var matchingPrevTabularRows = 0;
+
+    for (final line in nonIgnoredLines) {
+      final tabDelim = detectTabularDelimiter(line);
+      if (tabDelim != null) {
+        final cells = splitRowCells(line, tabDelim);
+        if (cells.length >= 2) {
+          tabCounts[tabDelim] = (tabCounts[tabDelim] ?? 0) + 1;
+          if (tabDelim == previous.delimiter &&
+              cells.length >= 2 &&
+              cells.length <= previous.columnCount + 1) {
+            matchingPrevTabularRows++;
+          }
+          continue;
+        }
+      }
+      if (_isValidColonKeyValueLine(line)) {
+        colonCount++;
+      }
+    }
+
+    if (previous.delimiter == TemplateDelimiter.colonKeyValue) {
+      final totalTabular = tabCounts.values.fold<int>(0, (a, b) => a + b);
+      if (colonCount > 0 && colonCount >= totalTabular) {
+        return previous;
+      }
+      return null;
+    }
+
+    final prevDelimCount = tabCounts[previous.delimiter] ?? 0;
+    var otherMaxCount = 0;
+    for (final entry in tabCounts.entries) {
+      if (entry.key != previous.delimiter && entry.value > otherMaxCount) {
+        otherMaxCount = entry.value;
+      }
+    }
+
+    if (matchingPrevTabularRows > 0 &&
+        prevDelimCount >= otherMaxCount &&
+        prevDelimCount >= colonCount) {
+      return previous;
+    }
+    return null;
+  }
+
+  static bool _isValidColonKeyValueLine(String line) {
+    final colonIdx = line.indexOf(':');
+    if (colonIdx <= 0) return false;
+    final before = line.substring(0, colonIdx).trim();
+    final after = line.substring(colonIdx + 1).trim();
+    return before.length >= 2 &&
+        before.length <= 80 &&
+        RegExp(r'[A-Za-z]').hasMatch(before) &&
+        after.isNotEmpty;
   }
 
   static String _classifyRowShape(List<String> cells) {

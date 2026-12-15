@@ -11,7 +11,7 @@ import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
 import 'package:open_health/features/parsing/domain/report_extractor.dart';
 import 'package:open_health/features/parsing/domain/spatial_page_text_formatter.dart';
 
-class LearnedTemplateExtractor implements ReportExtractor {
+class LearnedTemplateExtractor implements PartialPageExtractor {
   const LearnedTemplateExtractor({
     required this.fingerprinter,
     required this.repository,
@@ -53,56 +53,92 @@ class LearnedTemplateExtractor implements ReportExtractor {
   Future<Result<ParsedReportDraft>> extract(
     IngestedPdfDocument document,
   ) async {
+    final partialResult = await extractPartial(document);
+    if (partialResult is Failure<PartialExtractionResult>) {
+      return Failure(partialResult.error);
+    }
+
+    final partial = (partialResult as Success<PartialExtractionResult>).value;
+    final matchedDraft = partial.matchedDraft;
+    if (matchedDraft == null || matchedDraft.observations.isEmpty) {
+      return Failure(
+        ParsingFailure(
+          partial.warnings.isNotEmpty
+              ? partial.warnings.join(' | ')
+              : 'No learned layout template matched ${document.fileName}.',
+        ),
+      );
+    }
+
+    if (partial.remainingPageNumbers.isNotEmpty) {
+      return Failure(
+        ParsingFailure(
+          'Template matched partial document; pages '
+          '${partial.remainingPageNumbers.join(', ')} require fallback extraction.',
+        ),
+      );
+    }
+
+    return Success(matchedDraft);
+  }
+
+  @override
+  Future<Result<PartialExtractionResult>> extractPartial(
+    IngestedPdfDocument document,
+  ) async {
     if (document.pages.isEmpty) {
       return const Failure(
         ParsingFailure('Cannot extract report from empty PDF document.'),
       );
     }
 
-    final fingerprint = fingerprinter.fingerprint(document);
-    if (fingerprint == null) {
-      return Failure(
-        ParsingFailure(
-          'Could not fingerprint layout for ${document.fileName}.',
-        ),
-      );
-    }
-
-    final templateResult = await repository.findByHash(fingerprint.layoutHash);
-    if (templateResult is Failure<LearnedLayoutTemplate?>) {
-      return Failure(templateResult.error);
-    }
-    final template = (templateResult as Success<LearnedLayoutTemplate?>).value;
-    if (template == null) {
-      return Failure(
-        ParsingFailure(
-          'No learned layout template matched ${document.fileName}.',
-        ),
-      );
-    }
-
-    if (template.delimiter != fingerprint.delimiter ||
-        (template.delimiter != TemplateDelimiter.colonKeyValue &&
-            template.expectedColumnCount != fingerprint.columnCount) ||
-        !_listsEqual(template.headerColumns, fingerprint.headerColumns)) {
-      return const Failure(
-        ParsingFailure(
-          'Learned layout template structural signature mismatch.',
-        ),
-      );
-    }
-
-    final observations = <ExtractedObservationDraft>[];
-    final topLines = <String>[];
-    var candidateDataRows = 0;
-    var parsedRows = 0;
+    final pageFingerprints = fingerprinter.fingerprintPages(document);
+    final templateCache = <String, LearnedLayoutTemplate?>{};
+    final matchedObservations = <ExtractedObservationDraft>[];
+    final remainingPageNumbers = <int>[];
+    final warnings = <String>[];
+    final firstPageTopLines = <String>[];
+    final matchedPageTopLines = <String>[];
+    String? matchedVendorName;
 
     for (final page in document.pages) {
       final lines = SpatialPageTextFormatter.formatPageLines(page);
       if (page.pageNumber == 1) {
-        topLines.addAll(lines.take(25));
+        firstPageTopLines.addAll(lines.take(25));
       }
       if (lines.isEmpty) continue;
+
+      final fp = pageFingerprints[page.pageNumber];
+      if (fp == null) {
+        remainingPageNumbers.add(page.pageNumber);
+        continue;
+      }
+
+      if (!templateCache.containsKey(fp.layoutHash)) {
+        final lookup = await repository.findByHash(fp.layoutHash);
+        if (lookup is Failure<LearnedLayoutTemplate?>) {
+          return Failure(lookup.error);
+        }
+        templateCache[fp.layoutHash] =
+            (lookup as Success<LearnedLayoutTemplate?>).value;
+      }
+
+      final template = templateCache[fp.layoutHash];
+      if (template == null) {
+        remainingPageNumbers.add(page.pageNumber);
+        continue;
+      }
+
+      if (template.delimiter != fp.delimiter ||
+          (template.delimiter != TemplateDelimiter.colonKeyValue &&
+              template.expectedColumnCount != fp.columnCount) ||
+          !_listsEqual(template.headerColumns, fp.headerColumns)) {
+        remainingPageNumbers.add(page.pageNumber);
+        continue;
+      }
+
+      final pageObservations = <ExtractedObservationDraft>[];
+      var pageCandidateRows = 0;
 
       var startIndex = 0;
       if (template.headerColumns.isNotEmpty) {
@@ -120,8 +156,7 @@ class LearnedTemplateExtractor implements ReportExtractor {
             LayoutFingerprinter.isTableHeaderLine(line)) {
           continue;
         }
-        if (LayoutFingerprinter.normalizeLabel(line) ==
-            fingerprint.vendorSignature) {
+        if (LayoutFingerprinter.normalizeLabel(line) == fp.vendorSignature) {
           continue;
         }
 
@@ -129,16 +164,15 @@ class LearnedTemplateExtractor implements ReportExtractor {
             template.columnMapping.isKeyValueFormat) {
           final colonIdx = line.indexOf(':');
           if (colonIdx <= 0) continue;
-          candidateDataRows++;
+          pageCandidateRows++;
           final parsed = _parseKeyValueLine(
             line: line,
             pageNumber: page.pageNumber,
-            index: observations.length + 1,
+            index: matchedObservations.length + pageObservations.length + 1,
             template: template,
           );
           if (parsed != null) {
-            observations.add(parsed);
-            parsedRows++;
+            pageObservations.add(parsed);
           }
           continue;
         }
@@ -148,55 +182,73 @@ class LearnedTemplateExtractor implements ReportExtractor {
           template.delimiter,
         );
         if (cells.length < 2) continue;
-        candidateDataRows++;
+        pageCandidateRows++;
 
         final parsed = _parseTabularCells(
           cells: cells,
           rawLine: line,
           pageNumber: page.pageNumber,
-          index: observations.length + 1,
+          index: matchedObservations.length + pageObservations.length + 1,
           template: template,
         );
         if (parsed != null) {
-          observations.add(parsed);
-          parsedRows++;
+          pageObservations.add(parsed);
         }
+      }
+
+      final pageParsedRows = pageObservations.length;
+      final matchRatio = pageCandidateRows == 0
+          ? 1.0
+          : pageParsedRows / pageCandidateRows;
+      if (pageParsedRows == 0 ||
+          (pageCandidateRows >= 2 && matchRatio < 0.60)) {
+        warnings.add(
+          'Page ${page.pageNumber}: structural drift detected '
+          '($pageParsedRows/$pageCandidateRows rows matched template "${template.vendorName}").',
+        );
+        remainingPageNumbers.add(page.pageNumber);
+        continue;
+      }
+
+      matchedObservations.addAll(pageObservations);
+      matchedVendorName ??= template.vendorName;
+      if (matchedPageTopLines.isEmpty) {
+        matchedPageTopLines.addAll(lines.take(25));
       }
     }
 
-    if (parsedRows == 0) {
-      return Failure(
-        ParsingFailure(
-          'Learned layout template "${template.vendorName}" extracted zero observations (structural drift).',
+    if (matchedObservations.isEmpty) {
+      return Success(
+        PartialExtractionResult(
+          matchedDraft: null,
+          remainingPageNumbers: remainingPageNumbers,
+          warnings: warnings,
         ),
       );
     }
 
-    final matchRatio = candidateDataRows == 0
-        ? 1.0
-        : parsedRows / candidateDataRows;
-    if (candidateDataRows >= 2 && matchRatio < 0.60) {
-      return Failure(
-        ParsingFailure(
-          'Structural drift detected: only $parsedRows of $candidateDataRows rows matched template "${template.vendorName}".',
-        ),
-      );
-    }
-
+    final topLines = firstPageTopLines.isNotEmpty
+        ? firstPageTopLines
+        : matchedPageTopLines;
     final reportDate = _extractReportDate(topLines);
     final reportTitle = _extractReportTitle(topLines, document.fileName);
     final avgConfidence =
-        observations.fold<double>(0, (sum, o) => sum + o.confidence) /
-        observations.length;
+        matchedObservations.fold<double>(0, (sum, o) => sum + o.confidence) /
+        matchedObservations.length;
 
     return Success(
-      ParsedReportDraft(
-        reportTitle: reportTitle,
-        vendorName: template.vendorName,
-        reportDate: reportDate,
-        observations: observations,
-        strategyUsed: ExtractionStrategy.learnedTemplate,
-        overallConfidence: double.parse(avgConfidence.toStringAsFixed(3)),
+      PartialExtractionResult(
+        matchedDraft: ParsedReportDraft(
+          reportTitle: reportTitle,
+          vendorName: matchedVendorName ?? 'Unknown Lab',
+          reportDate: reportDate,
+          observations: matchedObservations,
+          strategyUsed: ExtractionStrategy.learnedTemplate,
+          overallConfidence: double.parse(avgConfidence.toStringAsFixed(3)),
+          warnings: warnings,
+        ),
+        remainingPageNumbers: remainingPageNumbers,
+        warnings: warnings,
       ),
     );
   }
