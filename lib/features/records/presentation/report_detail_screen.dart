@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
 import 'package:open_health/core/errors/app_failure.dart';
 import 'package:open_health/core/fhir/fhir_record_repository.dart';
+import 'package:open_health/core/normalization/metric_display_formatter.dart';
+import 'package:open_health/core/normalization/unit_preferences.dart';
+import 'package:open_health/core/normalization/unit_preferences_providers.dart';
 import 'package:open_health/core/widgets/clinical_status_badge.dart';
 import 'package:open_health/core/widgets/profile_avatar.dart';
 import 'package:open_health/features/records/domain/records_models.dart';
@@ -58,6 +61,8 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     final args = (profileId: widget.profileId, reportId: widget.reportId);
     final detailAsync = ref.watch(reportDetailProvider(args));
     final service = ref.watch(recordsServiceProvider);
+    final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
+    final formatter = ref.watch(metricDisplayFormatterProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -201,6 +206,8 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                     ),
                     expandedObservationIds: _expandedObservationIds,
                     clinical: clinical,
+                    unitPreferences: unitPreferences,
+                    formatter: formatter,
                     onTogglePanel: () =>
                         _togglePanel(filteredPanels[i].panelName),
                     onToggleObservation: _toggleObservation,
@@ -387,6 +394,8 @@ class _PanelCard extends StatelessWidget {
     required this.collapsed,
     required this.expandedObservationIds,
     required this.clinical,
+    required this.unitPreferences,
+    required this.formatter,
     required this.onTogglePanel,
     required this.onToggleObservation,
   });
@@ -396,6 +405,8 @@ class _PanelCard extends StatelessWidget {
   final bool collapsed;
   final Set<String> expandedObservationIds;
   final AppClinicalColors clinical;
+  final UnitPreferences unitPreferences;
+  final MetricDisplayFormatter formatter;
   final VoidCallback onTogglePanel;
   final ValueChanged<String> onToggleObservation;
 
@@ -475,6 +486,8 @@ class _PanelCard extends StatelessWidget {
                   panel.observations[i].observation.id,
                 ),
                 clinical: clinical,
+                unitPreferences: unitPreferences,
+                formatter: formatter,
                 onTap: () =>
                     onToggleObservation(panel.observations[i].observation.id),
               ),
@@ -491,6 +504,8 @@ class _ObservationRow extends StatelessWidget {
     required this.detail,
     required this.expanded,
     required this.clinical,
+    required this.unitPreferences,
+    required this.formatter,
     required this.onTap,
   });
 
@@ -498,6 +513,8 @@ class _ObservationRow extends StatelessWidget {
   final ReportDetailData detail;
   final bool expanded;
   final AppClinicalColors clinical;
+  final UnitPreferences unitPreferences;
+  final MetricDisplayFormatter formatter;
   final VoidCallback onTap;
 
   @override
@@ -514,12 +531,15 @@ class _ObservationRow extends StatelessWidget {
         rawLabel.toLowerCase() != item.canonicalDisplayName.toLowerCase();
 
     final abnormal = isAbnormalInterpretation(item.interpretation);
-    final valueDisplay = formatIndexedObservationValue(item);
+    final formatted = formatter.formatIndexedObservation(
+      item,
+      preferences: unitPreferences,
+    );
+    final valueDisplay = formatted.formattedValueWithUnit;
 
-    final rangeBounds = _resolveDisplayBounds(item);
     final hasRangeBar =
-        rangeBounds.numericValue != null &&
-        (rangeBounds.low != null || rangeBounds.high != null);
+        formatted.displayValue != null &&
+        (formatted.displayRefLow != null || formatted.displayRefHigh != null);
     final qualitativeRefText = obs.referenceRange.isNotEmpty
         ? obs.referenceRange.first.text?.trim()
         : null;
@@ -586,16 +606,26 @@ class _ObservationRow extends StatelessWidget {
                   ),
               ],
             ),
+            if (formatted.wasConverted &&
+                formatted.reportedDisplay != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                'Reported: ${formatted.reportedDisplay}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
             if (hasRangeBar) ...[
               const SizedBox(height: 10),
               _ObservationRangeBar(
                 key: ValueKey('range_bar_${obs.id}'),
-                value: rangeBounds.numericValue!,
-                low: rangeBounds.low,
-                high: rangeBounds.high,
-                unit: rangeBounds.unit,
+                value: formatted.displayValue!,
+                low: formatted.displayRefLow,
+                high: formatted.displayRefHigh,
+                unit: formatted.displayUnit ?? '',
                 abnormal: abnormal,
-                rawRefText: qualitativeRefText,
+                rawRefText: formatted.wasConverted ? null : qualitativeRefText,
                 clinical: clinical,
               ),
             ],
@@ -611,41 +641,6 @@ class _ObservationRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-
-  static ({double? numericValue, double? low, double? high, String unit})
-  _resolveDisplayBounds(IndexedObservation item) {
-    final obs = item.observation;
-    final origQty = obs.valueQuantity;
-    if (origQty != null && obs.referenceRange.isNotEmpty) {
-      final primary = obs.referenceRange.first;
-      final origUnit = origQty.unit.trim();
-      final lowMatchesUnit =
-          primary.low == null ||
-          primary.low!.unit.trim().isEmpty ||
-          primary.low!.unit.trim() == origUnit;
-      final highMatchesUnit =
-          primary.high == null ||
-          primary.high!.unit.trim().isEmpty ||
-          primary.high!.unit.trim() == origUnit;
-      if ((primary.low != null || primary.high != null) &&
-          lowMatchesUnit &&
-          highMatchesUnit) {
-        return (
-          numericValue: origQty.value,
-          low: primary.low?.value,
-          high: primary.high?.value,
-          unit: origUnit,
-        );
-      }
-    }
-
-    return (
-      numericValue: item.normalizedValue ?? origQty?.value,
-      low: item.normalizedRefLow,
-      high: item.normalizedRefHigh,
-      unit: (item.normalizedUnit ?? origQty?.unit ?? '').trim(),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
+import 'package:open_health/core/normalization/unit_preferences.dart';
 import 'package:open_health/features/ingestion/domain/pdf_retention_policy.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -8,6 +9,9 @@ class SettingsScreen extends StatelessWidget {
     super.key,
     required this.profileCount,
     required this.retentionModeAsync,
+    required this.unitPreferences,
+    required this.onUnitSystemChanged,
+    required this.onClearUnitOverrides,
     required this.onManageProfiles,
     required this.onOpenCloudBackup,
     required this.onOpenLearnedTemplates,
@@ -17,6 +21,9 @@ class SettingsScreen extends StatelessWidget {
 
   final int profileCount;
   final AsyncValue<PdfRetentionMode?> retentionModeAsync;
+  final UnitPreferences unitPreferences;
+  final ValueChanged<UnitSystem> onUnitSystemChanged;
+  final VoidCallback onClearUnitOverrides;
   final VoidCallback onManageProfiles;
   final VoidCallback onOpenCloudBackup;
   final VoidCallback onOpenLearnedTemplates;
@@ -120,6 +127,66 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
+          const _SectionHeader(title: 'Display & Units'),
+          Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Preferred Unit System',
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Applies to Overview, Report Detail, and Trend Charts',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 12),
+                      SegmentedButton<UnitSystem>(
+                        key: const ValueKey('settings_unit_system_segmented'),
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment<UnitSystem>(
+                            value: UnitSystem.conventional,
+                            label: Text('Conventional (US)'),
+                          ),
+                          ButtonSegment<UnitSystem>(
+                            value: UnitSystem.si,
+                            label: Text('SI (International)'),
+                          ),
+                        ],
+                        selected: {unitPreferences.defaultSystem},
+                        onSelectionChanged: (selection) {
+                          if (selection.isNotEmpty) {
+                            onUnitSystemChanged(selection.first);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                if (unitPreferences.metricUnitOverrides.isNotEmpty) ...[
+                  Divider(height: 1, color: colors.outlineVariant),
+                  _SettingsRow(
+                    key: const ValueKey('settings_reset_custom_units'),
+                    icon: Icons.restart_alt_rounded,
+                    title:
+                        'Reset custom units (${unitPreferences.metricUnitOverrides.length})',
+                    subtitle: 'Use preferred unit system for all metrics',
+                    onTap: onClearUnitOverrides,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
           const _SectionHeader(title: 'Sharing & Data'),
           Card(
             child: _SettingsRow(
@@ -158,6 +225,7 @@ class _SectionHeader extends StatelessWidget {
 
 class _SettingsRow extends StatelessWidget {
   const _SettingsRow({
+    super.key,
     required this.icon,
     required this.title,
     required this.subtitle,

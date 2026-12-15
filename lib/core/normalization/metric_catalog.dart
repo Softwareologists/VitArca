@@ -1,3 +1,5 @@
+import 'package:open_health/core/normalization/unit_preferences.dart';
+
 typedef UnitConverter = double Function(double value);
 
 class MetricDefinition {
@@ -10,6 +12,11 @@ class MetricDefinition {
     this.panelName = 'Other Results',
     this.defaultRefLow,
     this.defaultRefHigh,
+    this.conventionalUnit,
+    this.siUnit,
+    this.displayDecimals = const {},
+    this.plausibleCanonicalMin,
+    this.plausibleCanonicalMax,
     this.toCanonicalConverters = const {},
     this.fromCanonicalConverters = const {},
   });
@@ -22,8 +29,31 @@ class MetricDefinition {
   final String panelName;
   final double? defaultRefLow;
   final double? defaultRefHigh;
+  final String? conventionalUnit;
+  final String? siUnit;
+  final Map<String, int> displayDecimals;
+  final double? plausibleCanonicalMin;
+  final double? plausibleCanonicalMax;
   final Map<String, UnitConverter> toCanonicalConverters;
   final Map<String, UnitConverter> fromCanonicalConverters;
+
+  String unitForSystem(UnitSystem system) {
+    return switch (system) {
+      UnitSystem.conventional => conventionalUnit ?? canonicalUnit,
+      UnitSystem.si => siUnit ?? canonicalUnit,
+    };
+  }
+
+  List<String> get supportedUnits {
+    if (fromCanonicalConverters.isEmpty) {
+      return [canonicalUnit];
+    }
+    return List<String>.unmodifiable(fromCanonicalConverters.keys.toList());
+  }
+
+  bool get hasAlternateUnits => supportedUnits.length > 1;
+
+  int? decimalsForUnit(String unit) => displayDecimals[unit];
 }
 
 class MetricCatalog {
@@ -48,6 +78,11 @@ class MetricCatalog {
       ],
       defaultRefLow: 70,
       defaultRefHigh: 99,
+      conventionalUnit: 'mg/dL',
+      siUnit: 'mmol/L',
+      displayDecimals: const {'mg/dL': 0, 'mmol/L': 1},
+      plausibleCanonicalMin: 20,
+      plausibleCanonicalMax: 900,
       toCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v * 18.0182},
       fromCanonicalConverters: {
         'mg/dL': _identity,
@@ -63,6 +98,11 @@ class MetricCatalog {
       aliases: const ['hba1c', 'hemoglobin a1c', 'glycated hemoglobin', 'a1c'],
       defaultRefLow: 4.0,
       defaultRefHigh: 5.6,
+      conventionalUnit: '%',
+      siUnit: 'mmol/mol',
+      displayDecimals: const {'%': 1, 'mmol/mol': 0},
+      plausibleCanonicalMin: 3.0,
+      plausibleCanonicalMax: 20.0,
       toCanonicalConverters: {
         '%': _identity,
         'mmol/mol': (v) => (v * 0.09148) + 2.152,
@@ -81,6 +121,11 @@ class MetricCatalog {
       aliases: const ['total cholesterol', 'cholesterol total', 'cholesterol'],
       defaultRefLow: 0,
       defaultRefHigh: 199,
+      conventionalUnit: 'mg/dL',
+      siUnit: 'mmol/L',
+      displayDecimals: const {'mg/dL': 0, 'mmol/L': 1},
+      plausibleCanonicalMin: 5,
+      plausibleCanonicalMax: 600,
       toCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v * 38.67},
       fromCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v / 38.67},
     ),
@@ -98,6 +143,11 @@ class MetricCatalog {
       ],
       defaultRefLow: 0,
       defaultRefHigh: 99,
+      conventionalUnit: 'mg/dL',
+      siUnit: 'mmol/L',
+      displayDecimals: const {'mg/dL': 0, 'mmol/L': 1},
+      plausibleCanonicalMin: 5,
+      plausibleCanonicalMax: 600,
       toCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v * 38.67},
       fromCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v / 38.67},
     ),
@@ -115,6 +165,11 @@ class MetricCatalog {
       ],
       defaultRefLow: 40,
       defaultRefHigh: 100,
+      conventionalUnit: 'mg/dL',
+      siUnit: 'mmol/L',
+      displayDecimals: const {'mg/dL': 0, 'mmol/L': 1},
+      plausibleCanonicalMin: 5,
+      plausibleCanonicalMax: 200,
       toCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v * 38.67},
       fromCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v / 38.67},
     ),
@@ -127,6 +182,11 @@ class MetricCatalog {
       aliases: const ['triglycerides', 'triglyceride', 'tg'],
       defaultRefLow: 0,
       defaultRefHigh: 149,
+      conventionalUnit: 'mg/dL',
+      siUnit: 'mmol/L',
+      displayDecimals: const {'mg/dL': 0, 'mmol/L': 1},
+      plausibleCanonicalMin: 15,
+      plausibleCanonicalMax: 2500,
       toCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v * 88.57},
       fromCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v / 88.57},
     ),
@@ -139,6 +199,11 @@ class MetricCatalog {
       aliases: const ['hemoglobin', 'hb', 'hgb'],
       defaultRefLow: 12.0,
       defaultRefHigh: 17.5,
+      conventionalUnit: 'g/dL',
+      siUnit: 'g/L',
+      displayDecimals: const {'g/dL': 1, 'g/L': 0},
+      plausibleCanonicalMin: 3.0,
+      plausibleCanonicalMax: 25.0,
       toCanonicalConverters: {'g/dL': _identity, 'g/L': (v) => v / 10.0},
       fromCanonicalConverters: {'g/dL': _identity, 'g/L': (v) => v * 10.0},
     ),
@@ -156,6 +221,11 @@ class MetricCatalog {
       ],
       defaultRefLow: 4.0,
       defaultRefHigh: 11.0,
+      conventionalUnit: '10*3/uL',
+      siUnit: '10*9/L',
+      displayDecimals: const {'10*3/uL': 1, '10*9/L': 1, '/uL': 0},
+      plausibleCanonicalMin: 0.2,
+      plausibleCanonicalMax: 200.0,
       toCanonicalConverters: {
         '10*3/uL': _identity,
         '10*9/L': _identity,
@@ -176,6 +246,11 @@ class MetricCatalog {
       aliases: const ['platelets', 'platelet count', 'plt', 'thrombocytes'],
       defaultRefLow: 150,
       defaultRefHigh: 450,
+      conventionalUnit: '10*3/uL',
+      siUnit: '10*9/L',
+      displayDecimals: const {'10*3/uL': 0, '10*9/L': 0, '/uL': 0},
+      plausibleCanonicalMin: 5,
+      plausibleCanonicalMax: 2000,
       toCanonicalConverters: {
         '10*3/uL': _identity,
         '10*9/L': _identity,
@@ -196,6 +271,11 @@ class MetricCatalog {
       aliases: const ['creatinine', 'serum creatinine', 'creat'],
       defaultRefLow: 0.6,
       defaultRefHigh: 1.3,
+      conventionalUnit: 'mg/dL',
+      siUnit: 'umol/L',
+      displayDecimals: const {'mg/dL': 2, 'umol/L': 0},
+      plausibleCanonicalMin: 0.1,
+      plausibleCanonicalMax: 25.0,
       toCanonicalConverters: {'mg/dL': _identity, 'umol/L': (v) => v / 88.4},
       fromCanonicalConverters: {'mg/dL': _identity, 'umol/L': (v) => v * 88.4},
     ),
@@ -208,6 +288,9 @@ class MetricCatalog {
       aliases: ['egfr', 'estimated gfr', 'gfr'],
       defaultRefLow: 60,
       defaultRefHigh: 150,
+      conventionalUnit: 'mL/min/1.73m2',
+      siUnit: 'mL/min/1.73m2',
+      displayDecimals: {'mL/min/1.73m2': 0},
       toCanonicalConverters: {'mL/min/1.73m2': _identity},
       fromCanonicalConverters: {'mL/min/1.73m2': _identity},
     ),
@@ -220,6 +303,9 @@ class MetricCatalog {
       aliases: ['tsh', 'thyroid stimulating hormone', 'thyrotropin'],
       defaultRefLow: 0.4,
       defaultRefHigh: 4.0,
+      conventionalUnit: 'uIU/mL',
+      siUnit: 'mIU/L',
+      displayDecimals: {'uIU/mL': 2, 'mIU/L': 2},
       toCanonicalConverters: {'uIU/mL': _identity, 'mIU/L': _identity},
       fromCanonicalConverters: {'uIU/mL': _identity, 'mIU/L': _identity},
     ),
@@ -232,6 +318,11 @@ class MetricCatalog {
       aliases: const ['free t4', 'ft4', 'thyroxine free'],
       defaultRefLow: 0.8,
       defaultRefHigh: 1.8,
+      conventionalUnit: 'ng/dL',
+      siUnit: 'pmol/L',
+      displayDecimals: const {'ng/dL': 2, 'pmol/L': 1},
+      plausibleCanonicalMin: 0.1,
+      plausibleCanonicalMax: 10.0,
       toCanonicalConverters: {'ng/dL': _identity, 'pmol/L': (v) => v / 12.87},
       fromCanonicalConverters: {'ng/dL': _identity, 'pmol/L': (v) => v * 12.87},
     ),
@@ -244,6 +335,9 @@ class MetricCatalog {
       aliases: ['alt', 'sgpt', 'alanine aminotransferase'],
       defaultRefLow: 7,
       defaultRefHigh: 55,
+      conventionalUnit: 'U/L',
+      siUnit: 'U/L',
+      displayDecimals: {'U/L': 0},
       toCanonicalConverters: {'U/L': _identity},
       fromCanonicalConverters: {'U/L': _identity},
     ),
@@ -256,6 +350,9 @@ class MetricCatalog {
       aliases: ['ast', 'sgot', 'aspartate aminotransferase'],
       defaultRefLow: 8,
       defaultRefHigh: 48,
+      conventionalUnit: 'U/L',
+      siUnit: 'U/L',
+      displayDecimals: {'U/L': 0},
       toCanonicalConverters: {'U/L': _identity},
       fromCanonicalConverters: {'U/L': _identity},
     ),
@@ -268,6 +365,11 @@ class MetricCatalog {
       aliases: const ['total bilirubin', 'bilirubin total', 'bilirubin'],
       defaultRefLow: 0.1,
       defaultRefHigh: 1.2,
+      conventionalUnit: 'mg/dL',
+      siUnit: 'umol/L',
+      displayDecimals: const {'mg/dL': 1, 'umol/L': 1},
+      plausibleCanonicalMin: 0.05,
+      plausibleCanonicalMax: 40.0,
       toCanonicalConverters: {'mg/dL': _identity, 'umol/L': (v) => v / 17.1},
       fromCanonicalConverters: {'mg/dL': _identity, 'umol/L': (v) => v * 17.1},
     ),
@@ -280,6 +382,9 @@ class MetricCatalog {
       aliases: ['systolic blood pressure', 'systolic bp', 'sbp'],
       defaultRefLow: 90,
       defaultRefHigh: 120,
+      conventionalUnit: 'mm[Hg]',
+      siUnit: 'mm[Hg]',
+      displayDecimals: {'mm[Hg]': 0},
       toCanonicalConverters: {'mm[Hg]': _identity},
       fromCanonicalConverters: {'mm[Hg]': _identity},
     ),
@@ -292,6 +397,9 @@ class MetricCatalog {
       aliases: ['diastolic blood pressure', 'diastolic bp', 'dbp'],
       defaultRefLow: 60,
       defaultRefHigh: 80,
+      conventionalUnit: 'mm[Hg]',
+      siUnit: 'mm[Hg]',
+      displayDecimals: {'mm[Hg]': 0},
       toCanonicalConverters: {'mm[Hg]': _identity},
       fromCanonicalConverters: {'mm[Hg]': _identity},
     ),
@@ -304,6 +412,9 @@ class MetricCatalog {
       aliases: ['heart rate', 'pulse', 'pulse rate', 'hr'],
       defaultRefLow: 60,
       defaultRefHigh: 100,
+      conventionalUnit: '/min',
+      siUnit: '/min',
+      displayDecimals: {'/min': 0},
       toCanonicalConverters: {'/min': _identity},
       fromCanonicalConverters: {'/min': _identity},
     ),
@@ -314,6 +425,11 @@ class MetricCatalog {
       category: 'vital-signs',
       panelName: 'Vitals & Cardiovascular',
       aliases: const ['body weight', 'weight'],
+      conventionalUnit: 'lb',
+      siUnit: 'kg',
+      displayDecimals: const {'kg': 1, 'lb': 1},
+      plausibleCanonicalMin: 1.0,
+      plausibleCanonicalMax: 350.0,
       toCanonicalConverters: {'kg': _identity, 'lb': (v) => v * 0.45359237},
       fromCanonicalConverters: {'kg': _identity, 'lb': (v) => v / 0.45359237},
     ),
@@ -324,6 +440,9 @@ class MetricCatalog {
       category: 'activity',
       panelName: 'Activity',
       aliases: ['step count', 'steps', 'daily steps'],
+      conventionalUnit: 'steps',
+      siUnit: 'steps',
+      displayDecimals: {'steps': 0},
       toCanonicalConverters: {'steps': _identity},
       fromCanonicalConverters: {'steps': _identity},
     ),

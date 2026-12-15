@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/app_shell.dart';
+import 'package:open_health/core/normalization/unit_preferences_providers.dart';
 import 'package:open_health/core/utils/result.dart';
 import 'package:open_health/features/import/domain/import_review_models.dart';
 import 'package:open_health/features/import/presentation/pdf_import_review_screen.dart';
@@ -362,10 +363,32 @@ class _SettingsTab extends ConsumerWidget {
     final snapshot = ref.watch(profilesControllerProvider).valueOrNull;
     final activeProfile = snapshot?.activeProfile;
     final retentionAsync = ref.watch(pdfRetentionModeControllerProvider);
+    final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
 
     return SettingsScreen(
       profileCount: snapshot?.profiles.length ?? 0,
       retentionModeAsync: retentionAsync,
+      unitPreferences: unitPreferences,
+      onUnitSystemChanged: (system) async {
+        final result = await ref
+            .read(unitPreferencesControllerProvider.notifier)
+            .setDefaultSystem(system);
+        if (!context.mounted) return;
+        if (result is Failure<void>) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(result.error.message)));
+        }
+      },
+      onClearUnitOverrides: () async {
+        final result = await ref
+            .read(unitPreferencesControllerProvider.notifier)
+            .clearAllOverrides();
+        if (!context.mounted) return;
+        if (result is Failure<void>) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(result.error.message)));
+        }
+      },
       onManageProfiles: () => context.push('/profiles'),
       onOpenCloudBackup: () => _showComingSoonMessage(
         context,

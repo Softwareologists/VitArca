@@ -58,6 +58,10 @@ class ObservationsIndex extends Table {
   RealColumn get valueNumeric => real().nullable()();
   TextColumn get valueText => text().nullable()();
   TextColumn get unit => text().nullable()();
+  RealColumn get originalValue => real().nullable()();
+  TextColumn get originalUnit => text().nullable()();
+  TextColumn get normalizationStatus =>
+      text().withDefault(const Constant('normalized'))();
   RealColumn get refLow => real().nullable()();
   RealColumn get refHigh => real().nullable()();
   TextColumn get interpretation => text().nullable()();

@@ -1643,6 +1643,40 @@ class $ObservationsIndexTable extends ObservationsIndex
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _originalValueMeta = const VerificationMeta(
+    'originalValue',
+  );
+  @override
+  late final GeneratedColumn<double> originalValue = GeneratedColumn<double>(
+    'original_value',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _originalUnitMeta = const VerificationMeta(
+    'originalUnit',
+  );
+  @override
+  late final GeneratedColumn<String> originalUnit = GeneratedColumn<String>(
+    'original_unit',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _normalizationStatusMeta =
+      const VerificationMeta('normalizationStatus');
+  @override
+  late final GeneratedColumn<String> normalizationStatus =
+      GeneratedColumn<String>(
+        'normalization_status',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('normalized'),
+      );
   static const VerificationMeta _refLowMeta = const VerificationMeta('refLow');
   @override
   late final GeneratedColumn<double> refLow = GeneratedColumn<double>(
@@ -1740,6 +1774,9 @@ class $ObservationsIndexTable extends ObservationsIndex
     valueNumeric,
     valueText,
     unit,
+    originalValue,
+    originalUnit,
+    normalizationStatus,
     refLow,
     refHigh,
     interpretation,
@@ -1821,6 +1858,33 @@ class $ObservationsIndexTable extends ObservationsIndex
       context.handle(
         _unitMeta,
         unit.isAcceptableOrUnknown(data['unit']!, _unitMeta),
+      );
+    }
+    if (data.containsKey('original_value')) {
+      context.handle(
+        _originalValueMeta,
+        originalValue.isAcceptableOrUnknown(
+          data['original_value']!,
+          _originalValueMeta,
+        ),
+      );
+    }
+    if (data.containsKey('original_unit')) {
+      context.handle(
+        _originalUnitMeta,
+        originalUnit.isAcceptableOrUnknown(
+          data['original_unit']!,
+          _originalUnitMeta,
+        ),
+      );
+    }
+    if (data.containsKey('normalization_status')) {
+      context.handle(
+        _normalizationStatusMeta,
+        normalizationStatus.isAcceptableOrUnknown(
+          data['normalization_status']!,
+          _normalizationStatusMeta,
+        ),
       );
     }
     if (data.containsKey('ref_low')) {
@@ -1931,6 +1995,18 @@ class $ObservationsIndexTable extends ObservationsIndex
         DriftSqlType.string,
         data['${effectivePrefix}unit'],
       ),
+      originalValue: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}original_value'],
+      ),
+      originalUnit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}original_unit'],
+      ),
+      normalizationStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}normalization_status'],
+      )!,
       refLow: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}ref_low'],
@@ -1982,6 +2058,9 @@ class ObservationsIndexData extends DataClass
   final double? valueNumeric;
   final String? valueText;
   final String? unit;
+  final double? originalValue;
+  final String? originalUnit;
+  final String normalizationStatus;
   final double? refLow;
   final double? refHigh;
   final String? interpretation;
@@ -1999,6 +2078,9 @@ class ObservationsIndexData extends DataClass
     this.valueNumeric,
     this.valueText,
     this.unit,
+    this.originalValue,
+    this.originalUnit,
+    required this.normalizationStatus,
     this.refLow,
     this.refHigh,
     this.interpretation,
@@ -2027,6 +2109,13 @@ class ObservationsIndexData extends DataClass
     if (!nullToAbsent || unit != null) {
       map['unit'] = Variable<String>(unit);
     }
+    if (!nullToAbsent || originalValue != null) {
+      map['original_value'] = Variable<double>(originalValue);
+    }
+    if (!nullToAbsent || originalUnit != null) {
+      map['original_unit'] = Variable<String>(originalUnit);
+    }
+    map['normalization_status'] = Variable<String>(normalizationStatus);
     if (!nullToAbsent || refLow != null) {
       map['ref_low'] = Variable<double>(refLow);
     }
@@ -2060,6 +2149,13 @@ class ObservationsIndexData extends DataClass
           ? const Value.absent()
           : Value(valueText),
       unit: unit == null && nullToAbsent ? const Value.absent() : Value(unit),
+      originalValue: originalValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(originalValue),
+      originalUnit: originalUnit == null && nullToAbsent
+          ? const Value.absent()
+          : Value(originalUnit),
+      normalizationStatus: Value(normalizationStatus),
       refLow: refLow == null && nullToAbsent
           ? const Value.absent()
           : Value(refLow),
@@ -2091,6 +2187,11 @@ class ObservationsIndexData extends DataClass
       valueNumeric: serializer.fromJson<double?>(json['valueNumeric']),
       valueText: serializer.fromJson<String?>(json['valueText']),
       unit: serializer.fromJson<String?>(json['unit']),
+      originalValue: serializer.fromJson<double?>(json['originalValue']),
+      originalUnit: serializer.fromJson<String?>(json['originalUnit']),
+      normalizationStatus: serializer.fromJson<String>(
+        json['normalizationStatus'],
+      ),
       refLow: serializer.fromJson<double?>(json['refLow']),
       refHigh: serializer.fromJson<double?>(json['refHigh']),
       interpretation: serializer.fromJson<String?>(json['interpretation']),
@@ -2113,6 +2214,9 @@ class ObservationsIndexData extends DataClass
       'valueNumeric': serializer.toJson<double?>(valueNumeric),
       'valueText': serializer.toJson<String?>(valueText),
       'unit': serializer.toJson<String?>(unit),
+      'originalValue': serializer.toJson<double?>(originalValue),
+      'originalUnit': serializer.toJson<String?>(originalUnit),
+      'normalizationStatus': serializer.toJson<String>(normalizationStatus),
       'refLow': serializer.toJson<double?>(refLow),
       'refHigh': serializer.toJson<double?>(refHigh),
       'interpretation': serializer.toJson<String?>(interpretation),
@@ -2133,6 +2237,9 @@ class ObservationsIndexData extends DataClass
     Value<double?> valueNumeric = const Value.absent(),
     Value<String?> valueText = const Value.absent(),
     Value<String?> unit = const Value.absent(),
+    Value<double?> originalValue = const Value.absent(),
+    Value<String?> originalUnit = const Value.absent(),
+    String? normalizationStatus,
     Value<double?> refLow = const Value.absent(),
     Value<double?> refHigh = const Value.absent(),
     Value<String?> interpretation = const Value.absent(),
@@ -2150,6 +2257,11 @@ class ObservationsIndexData extends DataClass
     valueNumeric: valueNumeric.present ? valueNumeric.value : this.valueNumeric,
     valueText: valueText.present ? valueText.value : this.valueText,
     unit: unit.present ? unit.value : this.unit,
+    originalValue: originalValue.present
+        ? originalValue.value
+        : this.originalValue,
+    originalUnit: originalUnit.present ? originalUnit.value : this.originalUnit,
+    normalizationStatus: normalizationStatus ?? this.normalizationStatus,
     refLow: refLow.present ? refLow.value : this.refLow,
     refHigh: refHigh.present ? refHigh.value : this.refHigh,
     interpretation: interpretation.present
@@ -2177,6 +2289,15 @@ class ObservationsIndexData extends DataClass
           : this.valueNumeric,
       valueText: data.valueText.present ? data.valueText.value : this.valueText,
       unit: data.unit.present ? data.unit.value : this.unit,
+      originalValue: data.originalValue.present
+          ? data.originalValue.value
+          : this.originalValue,
+      originalUnit: data.originalUnit.present
+          ? data.originalUnit.value
+          : this.originalUnit,
+      normalizationStatus: data.normalizationStatus.present
+          ? data.normalizationStatus.value
+          : this.normalizationStatus,
       refLow: data.refLow.present ? data.refLow.value : this.refLow,
       refHigh: data.refHigh.present ? data.refHigh.value : this.refHigh,
       interpretation: data.interpretation.present
@@ -2209,6 +2330,9 @@ class ObservationsIndexData extends DataClass
           ..write('valueNumeric: $valueNumeric, ')
           ..write('valueText: $valueText, ')
           ..write('unit: $unit, ')
+          ..write('originalValue: $originalValue, ')
+          ..write('originalUnit: $originalUnit, ')
+          ..write('normalizationStatus: $normalizationStatus, ')
           ..write('refLow: $refLow, ')
           ..write('refHigh: $refHigh, ')
           ..write('interpretation: $interpretation, ')
@@ -2231,6 +2355,9 @@ class ObservationsIndexData extends DataClass
     valueNumeric,
     valueText,
     unit,
+    originalValue,
+    originalUnit,
+    normalizationStatus,
     refLow,
     refHigh,
     interpretation,
@@ -2252,6 +2379,9 @@ class ObservationsIndexData extends DataClass
           other.valueNumeric == this.valueNumeric &&
           other.valueText == this.valueText &&
           other.unit == this.unit &&
+          other.originalValue == this.originalValue &&
+          other.originalUnit == this.originalUnit &&
+          other.normalizationStatus == this.normalizationStatus &&
           other.refLow == this.refLow &&
           other.refHigh == this.refHigh &&
           other.interpretation == this.interpretation &&
@@ -2272,6 +2402,9 @@ class ObservationsIndexCompanion
   final Value<double?> valueNumeric;
   final Value<String?> valueText;
   final Value<String?> unit;
+  final Value<double?> originalValue;
+  final Value<String?> originalUnit;
+  final Value<String> normalizationStatus;
   final Value<double?> refLow;
   final Value<double?> refHigh;
   final Value<String?> interpretation;
@@ -2290,6 +2423,9 @@ class ObservationsIndexCompanion
     this.valueNumeric = const Value.absent(),
     this.valueText = const Value.absent(),
     this.unit = const Value.absent(),
+    this.originalValue = const Value.absent(),
+    this.originalUnit = const Value.absent(),
+    this.normalizationStatus = const Value.absent(),
     this.refLow = const Value.absent(),
     this.refHigh = const Value.absent(),
     this.interpretation = const Value.absent(),
@@ -2309,6 +2445,9 @@ class ObservationsIndexCompanion
     this.valueNumeric = const Value.absent(),
     this.valueText = const Value.absent(),
     this.unit = const Value.absent(),
+    this.originalValue = const Value.absent(),
+    this.originalUnit = const Value.absent(),
+    this.normalizationStatus = const Value.absent(),
     this.refLow = const Value.absent(),
     this.refHigh = const Value.absent(),
     this.interpretation = const Value.absent(),
@@ -2336,6 +2475,9 @@ class ObservationsIndexCompanion
     Expression<double>? valueNumeric,
     Expression<String>? valueText,
     Expression<String>? unit,
+    Expression<double>? originalValue,
+    Expression<String>? originalUnit,
+    Expression<String>? normalizationStatus,
     Expression<double>? refLow,
     Expression<double>? refHigh,
     Expression<String>? interpretation,
@@ -2355,6 +2497,10 @@ class ObservationsIndexCompanion
       if (valueNumeric != null) 'value_numeric': valueNumeric,
       if (valueText != null) 'value_text': valueText,
       if (unit != null) 'unit': unit,
+      if (originalValue != null) 'original_value': originalValue,
+      if (originalUnit != null) 'original_unit': originalUnit,
+      if (normalizationStatus != null)
+        'normalization_status': normalizationStatus,
       if (refLow != null) 'ref_low': refLow,
       if (refHigh != null) 'ref_high': refHigh,
       if (interpretation != null) 'interpretation': interpretation,
@@ -2376,6 +2522,9 @@ class ObservationsIndexCompanion
     Value<double?>? valueNumeric,
     Value<String?>? valueText,
     Value<String?>? unit,
+    Value<double?>? originalValue,
+    Value<String?>? originalUnit,
+    Value<String>? normalizationStatus,
     Value<double?>? refLow,
     Value<double?>? refHigh,
     Value<String?>? interpretation,
@@ -2395,6 +2544,9 @@ class ObservationsIndexCompanion
       valueNumeric: valueNumeric ?? this.valueNumeric,
       valueText: valueText ?? this.valueText,
       unit: unit ?? this.unit,
+      originalValue: originalValue ?? this.originalValue,
+      originalUnit: originalUnit ?? this.originalUnit,
+      normalizationStatus: normalizationStatus ?? this.normalizationStatus,
       refLow: refLow ?? this.refLow,
       refHigh: refHigh ?? this.refHigh,
       interpretation: interpretation ?? this.interpretation,
@@ -2433,6 +2585,15 @@ class ObservationsIndexCompanion
     }
     if (unit.present) {
       map['unit'] = Variable<String>(unit.value);
+    }
+    if (originalValue.present) {
+      map['original_value'] = Variable<double>(originalValue.value);
+    }
+    if (originalUnit.present) {
+      map['original_unit'] = Variable<String>(originalUnit.value);
+    }
+    if (normalizationStatus.present) {
+      map['normalization_status'] = Variable<String>(normalizationStatus.value);
     }
     if (refLow.present) {
       map['ref_low'] = Variable<double>(refLow.value);
@@ -2475,6 +2636,9 @@ class ObservationsIndexCompanion
           ..write('valueNumeric: $valueNumeric, ')
           ..write('valueText: $valueText, ')
           ..write('unit: $unit, ')
+          ..write('originalValue: $originalValue, ')
+          ..write('originalUnit: $originalUnit, ')
+          ..write('normalizationStatus: $normalizationStatus, ')
           ..write('refLow: $refLow, ')
           ..write('refHigh: $refHigh, ')
           ..write('interpretation: $interpretation, ')
@@ -4652,6 +4816,9 @@ typedef $$ObservationsIndexTableCreateCompanionBuilder =
       Value<double?> valueNumeric,
       Value<String?> valueText,
       Value<String?> unit,
+      Value<double?> originalValue,
+      Value<String?> originalUnit,
+      Value<String> normalizationStatus,
       Value<double?> refLow,
       Value<double?> refHigh,
       Value<String?> interpretation,
@@ -4672,6 +4839,9 @@ typedef $$ObservationsIndexTableUpdateCompanionBuilder =
       Value<double?> valueNumeric,
       Value<String?> valueText,
       Value<String?> unit,
+      Value<double?> originalValue,
+      Value<String?> originalUnit,
+      Value<String> normalizationStatus,
       Value<double?> refLow,
       Value<double?> refHigh,
       Value<String?> interpretation,
@@ -4771,6 +4941,21 @@ class $$ObservationsIndexTableFilterComposer
 
   ColumnFilters<String> get unit => $composableBuilder(
     column: $table.unit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get originalValue => $composableBuilder(
+    column: $table.originalValue,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get originalUnit => $composableBuilder(
+    column: $table.originalUnit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get normalizationStatus => $composableBuilder(
+    column: $table.normalizationStatus,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4900,6 +5085,21 @@ class $$ObservationsIndexTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<double> get originalValue => $composableBuilder(
+    column: $table.originalValue,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get originalUnit => $composableBuilder(
+    column: $table.originalUnit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get normalizationStatus => $composableBuilder(
+    column: $table.normalizationStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<double> get refLow => $composableBuilder(
     column: $table.refLow,
     builder: (column) => ColumnOrderings(column),
@@ -5019,6 +5219,21 @@ class $$ObservationsIndexTableAnnotationComposer
 
   GeneratedColumn<String> get unit =>
       $composableBuilder(column: $table.unit, builder: (column) => column);
+
+  GeneratedColumn<double> get originalValue => $composableBuilder(
+    column: $table.originalValue,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get originalUnit => $composableBuilder(
+    column: $table.originalUnit,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get normalizationStatus => $composableBuilder(
+    column: $table.normalizationStatus,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<double> get refLow =>
       $composableBuilder(column: $table.refLow, builder: (column) => column);
@@ -5142,6 +5357,9 @@ class $$ObservationsIndexTableTableManager
                 Value<double?> valueNumeric = const Value.absent(),
                 Value<String?> valueText = const Value.absent(),
                 Value<String?> unit = const Value.absent(),
+                Value<double?> originalValue = const Value.absent(),
+                Value<String?> originalUnit = const Value.absent(),
+                Value<String> normalizationStatus = const Value.absent(),
                 Value<double?> refLow = const Value.absent(),
                 Value<double?> refHigh = const Value.absent(),
                 Value<String?> interpretation = const Value.absent(),
@@ -5160,6 +5378,9 @@ class $$ObservationsIndexTableTableManager
                 valueNumeric: valueNumeric,
                 valueText: valueText,
                 unit: unit,
+                originalValue: originalValue,
+                originalUnit: originalUnit,
+                normalizationStatus: normalizationStatus,
                 refLow: refLow,
                 refHigh: refHigh,
                 interpretation: interpretation,
@@ -5180,6 +5401,9 @@ class $$ObservationsIndexTableTableManager
                 Value<double?> valueNumeric = const Value.absent(),
                 Value<String?> valueText = const Value.absent(),
                 Value<String?> unit = const Value.absent(),
+                Value<double?> originalValue = const Value.absent(),
+                Value<String?> originalUnit = const Value.absent(),
+                Value<String> normalizationStatus = const Value.absent(),
                 Value<double?> refLow = const Value.absent(),
                 Value<double?> refHigh = const Value.absent(),
                 Value<String?> interpretation = const Value.absent(),
@@ -5198,6 +5422,9 @@ class $$ObservationsIndexTableTableManager
                 valueNumeric: valueNumeric,
                 valueText: valueText,
                 unit: unit,
+                originalValue: originalValue,
+                originalUnit: originalUnit,
+                normalizationStatus: normalizationStatus,
                 refLow: refLow,
                 refHigh: refHigh,
                 interpretation: interpretation,

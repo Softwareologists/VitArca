@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_health/core/errors/app_failure.dart';
@@ -13,6 +14,7 @@ import 'package:open_health/core/storage/database/app_database.dart';
 import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
 import 'package:open_health/core/utils/result.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
@@ -220,5 +222,196 @@ void main() {
     expect((result as Failure<void>).error, isA<StorageFailure>());
     expect(await db.select(db.reports).get(), isEmpty);
     expect(await db.select(db.observationsIndex).get(), isEmpty);
+  });
+
+  test('upgrades v1 schema to v2 and backfills index from FHIR blobs to quarantine legacy unconvertible rows', () async {
+    final legacyFile = File(p.join(tempDir.path, 'legacy_v1.db'));
+    final codec = HostZstdCompressionCodec();
+    final payloadCodec = CompressedPayloadCodec(codec);
+    const provenance = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'City Lab',
+    );
+
+    final legacyPatient = const FhirPatient(
+      id: 'p-v1',
+      displayName: 'Legacy User',
+      provenance: provenance,
+    );
+    final legacyGlucoseSi = FhirObservation(
+      id: 'obs-v1-si',
+      patientId: 'p-v1',
+      code: const FhirCodeableConcept(text: 'Fasting Glucose'),
+      effectiveDateTime: DateTime.utc(2025, 1, 10),
+      valueQuantity: const FhirQuantity(value: 5.8, unit: 'mmol/L'),
+      provenance: provenance,
+    );
+    final legacyUnconv = FhirObservation(
+      id: 'obs-v1-bad',
+      patientId: 'p-v1',
+      code: const FhirCodeableConcept(text: 'Fasting Glucose'),
+      effectiveDateTime: DateTime.utc(2025, 2, 10),
+      valueQuantity: const FhirQuantity(value: 104, unit: 'mg%'),
+      provenance: provenance,
+    );
+
+    final patientBlob = (await payloadCodec.encodeJson(
+      legacyPatient.toJson(),
+    ) as Success<Uint8List>).value;
+    final siBlob = (await payloadCodec.encodeJson(
+      legacyGlucoseSi.toJson(),
+    ) as Success<Uint8List>).value;
+    final badBlob = (await payloadCodec.encodeJson(
+      legacyUnconv.toJson(),
+    ) as Success<Uint8List>).value;
+
+    final rawDb = sqlite.sqlite3.open(legacyFile.path);
+    try {
+      rawDb.execute("PRAGMA key = 'v1-upgrade-passphrase';");
+      rawDb.execute('''
+        CREATE TABLE profiles (
+          id TEXT NOT NULL PRIMARY KEY,
+          display_name TEXT NOT NULL,
+          birth_date TEXT NULL,
+          fhir_payload BLOB NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE attachments (
+          sha256 TEXT NOT NULL PRIMARY KEY,
+          mime_type TEXT NOT NULL,
+          original_size_bytes INTEGER NOT NULL,
+          compressed_size_bytes INTEGER NOT NULL,
+          compression_algo TEXT NOT NULL,
+          compressed_data BLOB NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE reports (
+          id TEXT NOT NULL PRIMARY KEY,
+          profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          report_date INTEGER NOT NULL,
+          source_type TEXT NOT NULL,
+          source_name TEXT NOT NULL,
+          attachment_sha256 TEXT NULL REFERENCES attachments(sha256) ON DELETE SET NULL,
+          fhir_payload BLOB NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE observations_index (
+          id TEXT NOT NULL PRIMARY KEY,
+          profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+          report_id TEXT NULL REFERENCES reports(id) ON DELETE CASCADE,
+          canonical_code TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          value_numeric REAL NULL,
+          value_text TEXT NULL,
+          unit TEXT NULL,
+          ref_low REAL NULL,
+          ref_high REAL NULL,
+          interpretation TEXT NULL,
+          effective_date INTEGER NOT NULL,
+          source_type TEXT NOT NULL,
+          source_name TEXT NOT NULL,
+          fhir_payload BLOB NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE layout_templates (
+          id TEXT NOT NULL PRIMARY KEY,
+          vendor_name TEXT NOT NULL,
+          layout_hash TEXT NOT NULL UNIQUE,
+          template_payload BLOB NOT NULL,
+          confirmed_count INTEGER NOT NULL DEFAULT 1,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE sync_state (
+          key TEXT NOT NULL PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        PRAGMA user_version = 1;
+      ''');
+
+      rawDb.execute(
+        'INSERT INTO profiles (id, display_name, fhir_payload, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+        ['p-v1', 'Legacy User', patientBlob, 1000, 1000],
+      );
+      rawDb.execute(
+        'INSERT INTO observations_index (id, profile_id, canonical_code, display_name, value_numeric, unit, effective_date, source_type, source_name, fhir_payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          'obs-v1-si',
+          'p-v1',
+          '2345-7',
+          'Fasting Glucose',
+          104.5,
+          'mg/dL',
+          legacyGlucoseSi.effectiveDateTime.millisecondsSinceEpoch,
+          'lab_pdf',
+          'City Lab',
+          siBlob,
+          1000,
+        ],
+      );
+      // Legacy unconvertible row erroneously stored 104 mg% in value_numeric.
+      rawDb.execute(
+        'INSERT INTO observations_index (id, profile_id, canonical_code, display_name, value_numeric, unit, effective_date, source_type, source_name, fhir_payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          'obs-v1-bad',
+          'p-v1',
+          '2345-7',
+          'Fasting Glucose',
+          104.0,
+          'mg%',
+          legacyUnconv.effectiveDateTime.millisecondsSinceEpoch,
+          'lab_pdf',
+          'City Lab',
+          badBlob,
+          1000,
+        ],
+      );
+    } finally {
+      rawDb.dispose();
+    }
+
+    final upgradedDb = AppDatabase(
+      await openEncryptedExecutor(
+        file: legacyFile,
+        passphrase: 'v1-upgrade-passphrase',
+        runInBackground: false,
+      ),
+    );
+    addTearDown(upgradedDb.close);
+
+    final upgradedRepo = DriftFhirRecordRepository(
+      db: upgradedDb,
+      payloadCodec: payloadCodec,
+      normalizer: MetricNormalizer(),
+    );
+
+    final series = (await upgradedRepo.getObservationsByCanonicalCode(
+      profileId: 'p-v1',
+      canonicalCode: '2345-7',
+    ) as Success<List<IndexedObservation>>).value;
+    expect(series, hasLength(2));
+
+    final siItem = series.firstWhere((o) => o.observation.id == 'obs-v1-si');
+    expect(
+      siItem.normalizationStatus,
+      equals(ValueNormalizationStatus.normalized),
+    );
+    expect(siItem.normalizedValue, closeTo(104.5, 0.1));
+    expect(siItem.normalizedUnit, equals('mg/dL'));
+    expect(siItem.originalValue, equals(5.8));
+    expect(siItem.originalUnit, equals('mmol/L'));
+
+    final badItem = series.firstWhere((o) => o.observation.id == 'obs-v1-bad');
+    expect(
+      badItem.normalizationStatus,
+      equals(ValueNormalizationStatus.unconvertible),
+    );
+    expect(badItem.normalizedValue, isNull);
+    expect(badItem.normalizedUnit, isNull);
+    expect(badItem.originalValue, equals(104));
+    expect(badItem.originalUnit, equals('mg%'));
   });
 }

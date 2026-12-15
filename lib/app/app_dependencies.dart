@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_health/core/fhir/fhir_providers.dart';
+import 'package:open_health/core/normalization/drift_unit_preferences_repository.dart';
+import 'package:open_health/core/normalization/unit_preferences_providers.dart';
 import 'package:open_health/core/security/method_channel_secure_key_store.dart';
 import 'package:open_health/core/storage/database/app_database.dart';
 import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
@@ -45,6 +47,12 @@ Future<List<Override>> createAppOverrides() async {
     ),
     pdfRetentionRepositoryPortProvider.overrideWith(
       (ref) => ref.watch(pdfRetentionSettingsRepositoryProvider),
+    ),
+    unitPreferencesRepositoryPortProvider.overrideWith(
+      (ref) => DriftUnitPreferencesRepository(
+        ref.watch(appDatabaseProvider),
+        fallbackSystem: ref.watch(deviceDefaultUnitSystemProvider),
+      ),
     ),
     pdfFilePickerPortProvider.overrideWith(
       (ref) => ref.watch(pdfFilePickerProvider),

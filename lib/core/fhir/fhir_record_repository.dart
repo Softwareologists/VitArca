@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:open_health/core/fhir/fhir_resources.dart';
 import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:open_health/core/normalization/metric_normalizer.dart';
 import 'package:open_health/core/utils/result.dart';
 
 class IndexedObservation extends Equatable {
@@ -10,6 +11,9 @@ class IndexedObservation extends Equatable {
     required this.canonicalDisplayName,
     this.normalizedValue,
     this.normalizedUnit,
+    this.originalValue,
+    this.originalUnit,
+    this.normalizationStatus = ValueNormalizationStatus.normalized,
     this.normalizedRefLow,
     this.normalizedRefHigh,
     this.interpretation,
@@ -20,6 +24,9 @@ class IndexedObservation extends Equatable {
   final String canonicalDisplayName;
   final double? normalizedValue;
   final String? normalizedUnit;
+  final double? originalValue;
+  final String? originalUnit;
+  final ValueNormalizationStatus normalizationStatus;
   final double? normalizedRefLow;
   final double? normalizedRefHigh;
   final ObservationInterpretation? interpretation;
@@ -31,6 +38,9 @@ class IndexedObservation extends Equatable {
     canonicalDisplayName,
     normalizedValue,
     normalizedUnit,
+    originalValue,
+    originalUnit,
+    normalizationStatus,
     normalizedRefLow,
     normalizedRefHigh,
     interpretation,
@@ -59,6 +69,9 @@ class ProfileMetricOverview extends Equatable {
     this.latestValue,
     this.latestValueText,
     this.unit,
+    this.latestOriginalValue,
+    this.latestOriginalUnit,
+    this.latestNormalizationStatus = ValueNormalizationStatus.normalized,
     this.interpretation,
   });
 
@@ -67,6 +80,9 @@ class ProfileMetricOverview extends Equatable {
   final double? latestValue;
   final String? latestValueText;
   final String? unit;
+  final double? latestOriginalValue;
+  final String? latestOriginalUnit;
+  final ValueNormalizationStatus latestNormalizationStatus;
   final ObservationInterpretation? interpretation;
   final int observationCount;
   final DateTime latestDate;
@@ -78,6 +94,9 @@ class ProfileMetricOverview extends Equatable {
     latestValue,
     latestValueText,
     unit,
+    latestOriginalValue,
+    latestOriginalUnit,
+    latestNormalizationStatus,
     interpretation,
     observationCount,
     latestDate,

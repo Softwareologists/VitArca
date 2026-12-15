@@ -89,11 +89,105 @@ class ReportImportWorkflowService {
       return Failure(extracted.error);
     }
     final rawDraft = (extracted as Success<ParsedReportDraft>).value;
+    final auditedDraft = _auditDraftUnits(rawDraft);
     final draft = ocrWarnings.isEmpty
-        ? rawDraft
-        : rawDraft.copyWith(warnings: [...ocrWarnings, ...rawDraft.warnings]);
+        ? auditedDraft
+        : auditedDraft.copyWith(
+            warnings: [...ocrWarnings, ...auditedDraft.warnings],
+          );
 
     return Success((document: effectiveDocument, draft: draft));
+  }
+
+  ParsedReportDraft _auditDraftUnits(ParsedReportDraft draft) {
+    var changed = false;
+    final updatedObservations = <ExtractedObservationDraft>[];
+
+    for (final obs in draft.observations) {
+      if (obs.numericValue == null) {
+        updatedObservations.add(obs);
+        continue;
+      }
+
+      final def =
+          (obs.canonicalCode != null
+              ? metricNormalizer.definitionForCode(obs.canonicalCode!)
+              : null) ??
+          metricNormalizer.resolveMetric(obs.rawLabel);
+      if (def == null) {
+        updatedObservations.add(obs);
+        continue;
+      }
+
+      final rawUnit = obs.unit?.trim() ?? '';
+      if (rawUnit.isEmpty) {
+        final inferred = metricNormalizer.inferMissingUnit(
+          definition: def,
+          value: obs.numericValue!,
+          refLow: obs.refLow,
+          refHigh: obs.refHigh,
+        );
+        final reasons = List<String>.from(obs.reviewReasons);
+        if (!inferred.ambiguous && inferred.inferredUnit != null) {
+          final reason =
+              'Unit inferred as ${inferred.inferredUnit} — please verify';
+          if (!reasons.contains(reason)) {
+            reasons.add(reason);
+          }
+          updatedObservations.add(
+            obs.copyWith(
+              unit: inferred.inferredUnit,
+              needsReview: true,
+              reviewReasons: reasons,
+            ),
+          );
+          changed = true;
+        } else {
+          final hasMissingUnitReason = reasons.any(
+            (r) => r.toLowerCase().contains('missing unit'),
+          );
+          if (!hasMissingUnitReason) {
+            reasons.add(
+              'Missing unit — choose ${inferred.candidateUnits.join(' or ')}',
+            );
+          }
+          updatedObservations.add(
+            obs.copyWith(
+              clearUnit: true,
+              needsReview: true,
+              reviewReasons: reasons,
+            ),
+          );
+          changed = true;
+        }
+        continue;
+      }
+
+      final conversion = metricNormalizer.convertValue(
+        loincCode: def.loincCode,
+        value: obs.numericValue!,
+        fromUnit: rawUnit,
+        toUnit: def.canonicalUnit,
+      );
+      if (conversion is Failure<double>) {
+        final reasons = List<String>.from(obs.reviewReasons);
+        final reason =
+            'Unrecognized unit "$rawUnit" — won\'t plot on trend charts';
+        if (!reasons.contains(reason)) {
+          reasons.add(reason);
+        }
+        updatedObservations.add(
+          obs.copyWith(needsReview: true, reviewReasons: reasons),
+        );
+        changed = true;
+        continue;
+      }
+
+      updatedObservations.add(obs);
+    }
+
+    if (!changed) return draft;
+    return draft.copyWith(observations: updatedObservations);
   }
 
   Future<Result<PreparedPdfImport>> extractFromPdf({

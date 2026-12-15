@@ -47,7 +47,7 @@ class DraftToFhirMapper {
           ),
       ];
 
-      final unit = item.unit ?? resolved?.canonicalUnit ?? '';
+      final unit = item.unit?.trim() ?? '';
       final quantity = item.numericValue != null
           ? FhirQuantity(value: item.numericValue!, unit: unit)
           : null;

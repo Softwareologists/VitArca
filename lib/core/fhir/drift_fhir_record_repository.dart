@@ -18,6 +18,89 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
   final AppDatabase _db;
   final CompressedPayloadCodec _payloadCodec;
   final MetricNormalizer _normalizer;
+  Future<void>? _backfillFuture;
+
+  static const String _backfillPendingKey =
+      'observations_index_backfill_v2_pending';
+
+  Future<void> _ensureBackfillCompleted() {
+    return _backfillFuture ??= _runPendingBackfill();
+  }
+
+  Future<void> _runPendingBackfill() async {
+    try {
+      final row = await (_db.select(
+        _db.syncState,
+      )..where((s) => s.key.equals(_backfillPendingKey))).getSingleOrNull();
+      if (row == null || row.value != 'true') return;
+      final result = await reindexObservationsFromFhirBlobs();
+      if (result is Failure<int>) {
+        _backfillFuture = null;
+      }
+    } catch (_) {
+      _backfillFuture = null;
+    }
+  }
+
+  Future<Result<int>> reindexObservationsFromFhirBlobs() async {
+    try {
+      final rows = await _db.select(_db.observationsIndex).get();
+      final updates = <(String, ObservationsIndexCompanion)>[];
+
+      for (final row in rows) {
+        final decoded = await _payloadCodec.decodeJson(row.fhirPayload);
+        if (decoded is Failure<Map<String, Object?>>) {
+          return Failure(decoded.error);
+        }
+        final observation = FhirObservation.fromJson(
+          (decoded as Success<Map<String, Object?>>).value,
+        );
+        final normalized = _normalizer.normalizeObservation(observation);
+        final reEncoded = await _payloadCodec.encodeJson(
+          normalized.observation.toJson(),
+        );
+        if (reEncoded is Failure<Uint8List>) {
+          return Failure(reEncoded.error);
+        }
+        final blob = (reEncoded as Success<Uint8List>).value;
+        final companion = ObservationsIndexCompanion(
+          canonicalCode: Value(normalized.canonicalCode),
+          displayName: Value(normalized.canonicalDisplayName),
+          valueNumeric: Value(normalized.normalizedValue),
+          valueText: Value(normalized.observation.valueString),
+          unit: Value(normalized.normalizedUnit),
+          originalValue: Value(normalized.originalValue),
+          originalUnit: Value(normalized.originalUnit),
+          normalizationStatus: Value(normalized.normalizationStatus.wireValue),
+          refLow: Value(normalized.normalizedRefLow),
+          refHigh: Value(normalized.normalizedRefHigh),
+          interpretation: Value(normalized.interpretation?.code),
+          fhirPayload: Value(blob),
+        );
+        updates.add((row.id, companion));
+      }
+
+      await _db.transaction(() async {
+        for (final (id, companion) in updates) {
+          await (_db.update(
+            _db.observationsIndex,
+          )..where((o) => o.id.equals(id))).write(companion);
+        }
+        await (_db.delete(
+          _db.syncState,
+        )..where((s) => s.key.equals(_backfillPendingKey))).go();
+      });
+
+      return Success(updates.length);
+    } catch (error) {
+      return Failure(
+        StorageFailure(
+          'Failed to backfill observations index: $error',
+          cause: error,
+        ),
+      );
+    }
+  }
 
   @override
   Future<Result<void>> savePatient(FhirPatient patient) async {
@@ -220,6 +303,7 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
     String profileId,
   ) async {
     try {
+      await _ensureBackfillCompleted();
       final rows =
           await (_db.select(_db.observationsIndex)
                 ..where((o) => o.profileId.equals(profileId))
@@ -245,6 +329,7 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
     String profileId,
   ) async {
     try {
+      await _ensureBackfillCompleted();
       final rows =
           await (_db.select(_db.observationsIndex)
                 ..where((o) => o.profileId.equals(profileId))
@@ -275,6 +360,11 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
           latestValue: latest.valueNumeric,
           latestValueText: latest.valueText,
           unit: latest.unit,
+          latestOriginalValue: latest.originalValue,
+          latestOriginalUnit: latest.originalUnit,
+          latestNormalizationStatus: ValueNormalizationStatus.fromWire(
+            latest.normalizationStatus,
+          ),
           interpretation: latest.interpretation != null
               ? ObservationInterpretation.fromCode(latest.interpretation!)
               : null,
@@ -303,6 +393,7 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
     String? profileId,
   }) async {
     try {
+      await _ensureBackfillCompleted();
       final query = _db.select(_db.reports)
         ..where((r) {
           final matchesReport = r.id.equals(reportId);
@@ -356,6 +447,7 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
     required String canonicalCode,
   }) async {
     try {
+      await _ensureBackfillCompleted();
       final rows =
           await (_db.select(_db.observationsIndex)
                 ..where(
@@ -459,6 +551,11 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
         canonicalDisplayName: row.displayName,
         normalizedValue: row.valueNumeric,
         normalizedUnit: row.unit,
+        originalValue: row.originalValue,
+        originalUnit: row.originalUnit,
+        normalizationStatus: ValueNormalizationStatus.fromWire(
+          row.normalizationStatus,
+        ),
         normalizedRefLow: row.refLow,
         normalizedRefHigh: row.refHigh,
         interpretation: row.interpretation != null
@@ -492,6 +589,9 @@ class _NormalizedRow {
       valueNumeric: Value(normalized.normalizedValue),
       valueText: Value(obs.valueString),
       unit: Value(normalized.normalizedUnit),
+      originalValue: Value(normalized.originalValue),
+      originalUnit: Value(normalized.originalUnit),
+      normalizationStatus: Value(normalized.normalizationStatus.wireValue),
       refLow: Value(normalized.normalizedRefLow),
       refHigh: Value(normalized.normalizedRefHigh),
       interpretation: Value(normalized.interpretation?.code),

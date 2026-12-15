@@ -142,4 +142,146 @@ void main() {
     expect(normalized.normalizedValue, equals(18.0));
     expect(normalized.interpretation, equals(ObservationInterpretation.low));
   });
+
+  test('marks unconvertible units as unconvertible and drops unconverted normalized values while keeping same-unit interpretation', () {
+    final obs = FhirObservation(
+      id: 'o-unconv',
+      patientId: 'p1',
+      code: const FhirCodeableConcept(text: 'Fasting Glucose'),
+      effectiveDateTime: DateTime.utc(2026, 3, 2),
+      valueQuantity: const FhirQuantity(value: 118, unit: 'mg%'),
+      referenceRange: const [
+        FhirReferenceRange(
+          low: FhirQuantity(value: 70, unit: 'mg%'),
+          high: FhirQuantity(value: 100, unit: 'mg%'),
+        ),
+      ],
+      provenance: provenance,
+    );
+
+    final normalized = normalizer.normalizeObservation(obs);
+    expect(
+      normalized.normalizationStatus,
+      equals(ValueNormalizationStatus.unconvertible),
+    );
+    expect(normalized.normalizedValue, isNull);
+    expect(normalized.normalizedUnit, isNull);
+    expect(normalized.originalValue, equals(118));
+    expect(normalized.originalUnit, equals('mg%'));
+    expect(normalized.interpretation, equals(ObservationInterpretation.high));
+  });
+
+  test('marks catalog observation with empty unit as missingUnit without assuming canonical unit', () {
+    final obs = FhirObservation(
+      id: 'o-missing-unit',
+      patientId: 'p1',
+      code: const FhirCodeableConcept(text: 'Fasting Glucose'),
+      effectiveDateTime: DateTime.utc(2026, 3, 3),
+      valueQuantity: const FhirQuantity(value: 5.8, unit: ''),
+      provenance: provenance,
+    );
+
+    final normalized = normalizer.normalizeObservation(obs);
+    expect(
+      normalized.normalizationStatus,
+      equals(ValueNormalizationStatus.missingUnit),
+    );
+    expect(normalized.normalizedValue, isNull);
+    expect(normalized.normalizedUnit, isNull);
+    expect(normalized.originalValue, equals(5.8));
+    expect(normalized.originalUnit, isNull);
+    expect(normalized.interpretation, isNull);
+  });
+
+  test('inherits observation unit for empty-unit range bounds and drops unconvertible range bounds', () {
+    final emptyRangeUnitObs = FhirObservation(
+      id: 'o-range-inherit',
+      patientId: 'p1',
+      code: const FhirCodeableConcept(text: 'Fasting Glucose'),
+      effectiveDateTime: DateTime.utc(2026, 3, 4),
+      valueQuantity: const FhirQuantity(value: 5.2, unit: 'mmol/L'),
+      referenceRange: const [
+        FhirReferenceRange(
+          low: FhirQuantity(value: 3.9, unit: ''),
+          high: FhirQuantity(value: 5.5, unit: ''),
+        ),
+      ],
+      provenance: provenance,
+    );
+
+    final inherited = normalizer.normalizeObservation(emptyRangeUnitObs);
+    expect(inherited.normalizedRefLow, closeTo(70.27, 0.1));
+    expect(inherited.normalizedRefHigh, closeTo(99.10, 0.1));
+    expect(inherited.interpretation, equals(ObservationInterpretation.normal));
+
+    final badRangeUnitObs = FhirObservation(
+      id: 'o-range-bad',
+      patientId: 'p1',
+      code: const FhirCodeableConcept(text: 'Fasting Glucose'),
+      effectiveDateTime: DateTime.utc(2026, 3, 5),
+      valueQuantity: const FhirQuantity(value: 95, unit: 'mg/dL'),
+      referenceRange: const [
+        FhirReferenceRange(
+          low: FhirQuantity(value: 3.9, unit: 'bogus_unit'),
+          high: FhirQuantity(value: 99, unit: 'mg/dL'),
+        ),
+      ],
+      provenance: provenance,
+    );
+
+    final dropped = normalizer.normalizeObservation(badRangeUnitObs);
+    expect(dropped.normalizedRefLow, isNull);
+    expect(dropped.normalizedRefHigh, closeTo(99, 0.01));
+    expect(dropped.interpretation, equals(ObservationInterpretation.normal));
+  });
+
+  test('infers missing units when plausible in a single scale and flags ambiguous values', () {
+    final glucoseDef = normalizer.definitionForCode('2345-7')!;
+    final hba1cDef = normalizer.definitionForCode('4548-4')!;
+    final creatinineDef = normalizer.definitionForCode('2160-0')!;
+    final weightDef = normalizer.definitionForCode('29463-7')!;
+
+    final gluSi = normalizer.inferMissingUnit(
+      definition: glucoseDef,
+      value: 5.8,
+    );
+    expect(gluSi.ambiguous, isFalse);
+    expect(gluSi.inferredUnit, equals('mmol/L'));
+
+    final gluConv = normalizer.inferMissingUnit(
+      definition: glucoseDef,
+      value: 95,
+    );
+    expect(gluConv.ambiguous, isFalse);
+    expect(gluConv.inferredUnit, equals('mg/dL'));
+
+    final a1cPct = normalizer.inferMissingUnit(
+      definition: hba1cDef,
+      value: 6.2,
+    );
+    expect(a1cPct.ambiguous, isFalse);
+    expect(a1cPct.inferredUnit, equals('%'));
+
+    final a1cMmol = normalizer.inferMissingUnit(
+      definition: hba1cDef,
+      value: 48,
+    );
+    expect(a1cMmol.ambiguous, isFalse);
+    expect(a1cMmol.inferredUnit, equals('mmol/mol'));
+
+    final creatSi = normalizer.inferMissingUnit(
+      definition: creatinineDef,
+      value: 88,
+    );
+    expect(creatSi.ambiguous, isFalse);
+    expect(creatSi.inferredUnit, equals('umol/L'));
+
+    final weightAmbiguous = normalizer.inferMissingUnit(
+      definition: weightDef,
+      value: 70,
+    );
+    expect(weightAmbiguous.ambiguous, isTrue);
+    expect(weightAmbiguous.inferredUnit, isNull);
+    expect(weightAmbiguous.candidateUnits, containsAll(['kg', 'lb']));
+  });
 }

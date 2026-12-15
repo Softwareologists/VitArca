@@ -1,20 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
 import 'package:open_health/core/fhir/fhir_record_repository.dart';
 import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:open_health/core/normalization/metric_display_formatter.dart';
+import 'package:open_health/core/normalization/unit_preferences.dart';
+import 'package:open_health/core/normalization/unit_preferences_providers.dart';
 
-class MetricsToWatchCard extends StatelessWidget {
+class MetricsToWatchCard extends ConsumerWidget {
   const MetricsToWatchCard({
     super.key,
     required this.metrics,
     required this.onSeeTrends,
+    this.onOpenMetric,
   });
 
   final List<ProfileMetricOverview> metrics;
   final VoidCallback onSeeTrends;
+  final ValueChanged<String>? onOpenMetric;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final watchItems = metrics.where(_isFlagged).take(3).toList();
     if (watchItems.isEmpty) {
       return const SizedBox.shrink();
@@ -24,6 +30,8 @@ class MetricsToWatchCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final clinical = context.clinicalColors;
     final layout = context.layoutTokens;
+    final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
+    final formatter = ref.watch(metricDisplayFormatterProvider);
 
     return Card(
       child: Padding(
@@ -60,7 +68,15 @@ class MetricsToWatchCard extends StatelessWidget {
                 Divider(height: 1, color: colors.outlineVariant),
                 const SizedBox(height: 10),
               ],
-              _WatchMetricRow(item: watchItems[i], clinical: clinical),
+              _WatchMetricRow(
+                item: watchItems[i],
+                clinical: clinical,
+                unitPreferences: unitPreferences,
+                formatter: formatter,
+                onTap: onOpenMetric != null
+                    ? () => onOpenMetric!(watchItems[i].canonicalCode)
+                    : null,
+              ),
             ],
           ],
         ),
@@ -77,84 +93,97 @@ class MetricsToWatchCard extends StatelessWidget {
 }
 
 class _WatchMetricRow extends StatelessWidget {
-  const _WatchMetricRow({required this.item, required this.clinical});
+  const _WatchMetricRow({
+    required this.item,
+    required this.clinical,
+    required this.unitPreferences,
+    required this.formatter,
+    this.onTap,
+  });
 
   final ProfileMetricOverview item;
   final AppClinicalColors clinical;
+  final UnitPreferences unitPreferences;
+  final MetricDisplayFormatter formatter;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final valueDisplay = item.latestValue != null
-        ? _formatNumber(item.latestValue!)
-        : (item.latestValueText ?? '—');
+    final formatted = formatter.formatMetricOverview(
+      item,
+      preferences: unitPreferences,
+    );
+    final valueDisplay = formatted.formattedValue;
+    final unitDisplay = formatted.displayUnit;
 
     final isLow =
         item.interpretation == ObservationInterpretation.low ||
         item.interpretation == ObservationInterpretation.criticalLow;
     final statusLabel = isLow ? 'Below range' : 'Above range';
 
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                item.displayName,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                item.observationCount == 1
-                    ? '1 reading'
-                    : '${item.observationCount} readings',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
+    return InkWell(
+      key: ValueKey('watch_metric_row_${item.canonicalCode}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
           children: [
-            RichText(
-              text: TextSpan(
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextSpan(text: valueDisplay),
-                  if (item.unit != null && item.unit!.isNotEmpty)
-                    TextSpan(
-                      text: ' ${item.unit}',
-                      style: theme.textTheme.bodySmall,
+                  Text(
+                    item.displayName,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    item.observationCount == 1
+                        ? '1 reading'
+                        : '${item.observationCount} readings',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              statusLabel,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: clinical.alertFg,
-              ),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                RichText(
+                  text: TextSpan(
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    children: [
+                      TextSpan(text: valueDisplay),
+                      if (unitDisplay != null && unitDisplay.isNotEmpty)
+                        TextSpan(
+                          text: ' $unitDisplay',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  statusLabel,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: clinical.alertFg,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
-      ],
+      ),
     );
-  }
-
-  static String _formatNumber(double value) {
-    if (value == value.roundToDouble()) {
-      return value.toInt().toString();
-    }
-    return value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
   }
 }

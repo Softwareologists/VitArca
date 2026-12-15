@@ -5,6 +5,39 @@ import 'package:open_health/core/fhir/fhir_types.dart';
 import 'package:open_health/core/normalization/metric_catalog.dart';
 import 'package:open_health/core/utils/result.dart';
 
+enum ValueNormalizationStatus {
+  normalized('normalized'),
+  qualitative('qualitative'),
+  unconvertible('unconvertible'),
+  missingUnit('missing_unit');
+
+  const ValueNormalizationStatus(this.wireValue);
+
+  final String wireValue;
+
+  static ValueNormalizationStatus fromWire(String raw) {
+    for (final value in ValueNormalizationStatus.values) {
+      if (value.wireValue == raw) return value;
+    }
+    return ValueNormalizationStatus.normalized;
+  }
+}
+
+class UnitInferenceResult extends Equatable {
+  const UnitInferenceResult({
+    this.inferredUnit,
+    required this.ambiguous,
+    required this.candidateUnits,
+  });
+
+  final String? inferredUnit;
+  final bool ambiguous;
+  final List<String> candidateUnits;
+
+  @override
+  List<Object?> get props => [inferredUnit, ambiguous, candidateUnits];
+}
+
 class UnitNormalizer {
   static const Map<String, String> _unitAliases = {
     'mg/dl': 'mg/dL',
@@ -68,6 +101,9 @@ class NormalizedObservation extends Equatable {
     this.normalizedRefLow,
     this.normalizedRefHigh,
     this.interpretation,
+    this.originalValue,
+    this.originalUnit,
+    this.normalizationStatus = ValueNormalizationStatus.normalized,
   });
 
   final FhirObservation observation;
@@ -78,6 +114,9 @@ class NormalizedObservation extends Equatable {
   final double? normalizedRefLow;
   final double? normalizedRefHigh;
   final ObservationInterpretation? interpretation;
+  final double? originalValue;
+  final String? originalUnit;
+  final ValueNormalizationStatus normalizationStatus;
 
   @override
   List<Object?> get props => [
@@ -89,6 +128,9 @@ class NormalizedObservation extends Equatable {
     normalizedRefLow,
     normalizedRefHigh,
     interpretation,
+    originalValue,
+    originalUnit,
+    normalizationStatus,
   ];
 }
 
@@ -144,6 +186,10 @@ class MetricNormalizer {
   }
 
   MetricDefinition? resolveMetric(String rawLabel) {
+    final trimmedLower = rawLabel.trim().toLowerCase();
+    if (trimmedLower.isEmpty) return null;
+    final byExactLoinc = _byLoinc[trimmedLower];
+    if (byExactLoinc != null) return byExactLoinc;
     final normalized = _normalizeLabel(rawLabel);
     if (normalized.isEmpty) return null;
     return _byLoinc[normalized] ?? _byAlias[normalized];
@@ -242,42 +288,97 @@ class MetricNormalizer {
     final canonicalName = definition?.canonicalName ?? fallbackLabel;
 
     final quantity = observation.valueQuantity;
-    double? normValue = quantity?.value;
-    String? normUnit = quantity != null
-        ? UnitNormalizer.canonicalize(quantity.unit)
-        : null;
+    final double? originalValue = quantity?.value;
+    final rawUnit = quantity?.unit.trim() ?? '';
+    final String? originalUnit = rawUnit.isEmpty ? null : rawUnit;
 
-    if (definition != null && quantity != null) {
-      final converted = convertValue(
-        loincCode: definition.loincCode,
-        value: quantity.value,
-        fromUnit: quantity.unit,
-        toUnit: definition.canonicalUnit,
-      );
-      if (converted is Success<double>) {
-        normValue = converted.value;
-        normUnit = definition.canonicalUnit;
-      }
-    }
-
+    double? normValue;
+    String? normUnit;
     double? refLow;
     double? refHigh;
-    if (observation.referenceRange.isNotEmpty) {
-      final primaryRange = observation.referenceRange.first;
-      refLow = _convertRangeBound(primaryRange.low, definition);
-      refHigh = _convertRangeBound(primaryRange.high, definition);
-    } else if (definition != null) {
-      refLow = definition.defaultRefLow;
-      refHigh = definition.defaultRefHigh;
-    }
-
+    var normalizationStatus = ValueNormalizationStatus.normalized;
     var interpretation = observation.interpretation;
-    if (normValue != null && (refLow != null || refHigh != null)) {
-      interpretation = evaluateInterpretation(
-        value: normValue,
-        refLow: refLow,
-        refHigh: refHigh,
-      );
+
+    if (quantity == null) {
+      normalizationStatus = ValueNormalizationStatus.qualitative;
+    } else if (definition != null) {
+      if (rawUnit.isEmpty) {
+        normalizationStatus = ValueNormalizationStatus.missingUnit;
+      } else {
+        final converted = convertValue(
+          loincCode: definition.loincCode,
+          value: quantity.value,
+          fromUnit: rawUnit,
+          toUnit: definition.canonicalUnit,
+        );
+        if (converted is Success<double>) {
+          normalizationStatus = ValueNormalizationStatus.normalized;
+          normValue = converted.value;
+          normUnit = definition.canonicalUnit;
+
+          if (observation.referenceRange.isNotEmpty) {
+            final primaryRange = observation.referenceRange.first;
+            refLow = _convertRangeBoundStrict(
+              primaryRange.low,
+              definition,
+              fallbackUnit: rawUnit,
+            );
+            refHigh = _convertRangeBoundStrict(
+              primaryRange.high,
+              definition,
+              fallbackUnit: rawUnit,
+            );
+          } else {
+            refLow = definition.defaultRefLow;
+            refHigh = definition.defaultRefHigh;
+          }
+
+          if (refLow != null || refHigh != null) {
+            interpretation = evaluateInterpretation(
+              value: normValue,
+              refLow: refLow,
+              refHigh: refHigh,
+            );
+          }
+        } else {
+          normalizationStatus = ValueNormalizationStatus.unconvertible;
+          if (observation.referenceRange.isNotEmpty) {
+            final primaryRange = observation.referenceRange.first;
+            final rawCanonical = UnitNormalizer.canonicalize(rawUnit);
+            final sameUnitLow = _matchingUnitBoundValue(
+              primaryRange.low,
+              rawCanonical,
+            );
+            final sameUnitHigh = _matchingUnitBoundValue(
+              primaryRange.high,
+              rawCanonical,
+            );
+            if (sameUnitLow != null || sameUnitHigh != null) {
+              interpretation = evaluateInterpretation(
+                value: quantity.value,
+                refLow: sameUnitLow,
+                refHigh: sameUnitHigh,
+              );
+            }
+          }
+        }
+      }
+    } else {
+      normalizationStatus = ValueNormalizationStatus.normalized;
+      normValue = quantity.value;
+      normUnit = rawUnit.isEmpty ? null : UnitNormalizer.canonicalize(rawUnit);
+      if (observation.referenceRange.isNotEmpty) {
+        final primaryRange = observation.referenceRange.first;
+        refLow = _matchingUnitBoundValue(primaryRange.low, normUnit);
+        refHigh = _matchingUnitBoundValue(primaryRange.high, normUnit);
+      }
+      if (refLow != null || refHigh != null) {
+        interpretation = evaluateInterpretation(
+          value: normValue,
+          refLow: refLow,
+          refHigh: refHigh,
+        );
+      }
     }
 
     var enrichedCode = observation.code;
@@ -312,22 +413,185 @@ class MetricNormalizer {
       normalizedRefLow: refLow,
       normalizedRefHigh: refHigh,
       interpretation: interpretation,
+      originalValue: originalValue,
+      originalUnit: originalUnit,
+      normalizationStatus: normalizationStatus,
     );
   }
 
-  double? _convertRangeBound(
-    FhirQuantity? bound,
-    MetricDefinition? definition,
+  UnitInferenceResult inferMissingUnit({
+    required MetricDefinition definition,
+    required double value,
+    double? refLow,
+    double? refHigh,
+  }) {
+    final supported = definition.supportedUnits;
+    if (supported.length <= 1) {
+      return UnitInferenceResult(
+        inferredUnit: definition.canonicalUnit,
+        ambiguous: false,
+        candidateUnits: [definition.canonicalUnit],
+      );
+    }
+
+    // Group supported units that share identical conversion factors (e.g. 10*3/uL and 10*9/L).
+    final distinctCandidates = <String>[];
+    final seenSignatures = <({double atZero, double atTen})>[];
+    final orderedUnits = <String>[
+      definition.canonicalUnit,
+      ...supported.where((u) => u != definition.canonicalUnit),
+    ];
+    for (final unit in orderedUnits) {
+      final converter = definition.toCanonicalConverters[unit];
+      if (converter == null) continue;
+      final sig = (atZero: converter(0.0), atTen: converter(10.0));
+      final alreadySeen = seenSignatures.any(
+        (existing) =>
+            (existing.atZero - sig.atZero).abs() < 1e-6 &&
+            (existing.atTen - sig.atTen).abs() < 1e-6,
+      );
+      if (!alreadySeen) {
+        seenSignatures.add(sig);
+        distinctCandidates.add(unit);
+      }
+    }
+
+    if (distinctCandidates.length <= 1) {
+      final sole = distinctCandidates.isNotEmpty
+          ? distinctCandidates.first
+          : definition.canonicalUnit;
+      return UnitInferenceResult(
+        inferredUnit: sole,
+        ambiguous: false,
+        candidateUnits: [sole],
+      );
+    }
+
+    final minPlausible =
+        definition.plausibleCanonicalMin ??
+        (definition.defaultRefLow != null
+            ? definition.defaultRefLow! * 0.1
+            : null);
+    final maxPlausible =
+        definition.plausibleCanonicalMax ??
+        (definition.defaultRefHigh != null
+            ? definition.defaultRefHigh! * 10.0
+            : null);
+
+    if (minPlausible == null && maxPlausible == null) {
+      return UnitInferenceResult(
+        ambiguous: true,
+        candidateUnits: distinctCandidates,
+      );
+    }
+
+    final plausibleUnits = <String>[];
+    for (final unit in distinctCandidates) {
+      final toCanonical = definition.toCanonicalConverters[unit];
+      if (toCanonical == null) continue;
+
+      final cValue = toCanonical(value);
+      if (!_inPlausibleBounds(cValue, minPlausible, maxPlausible)) {
+        continue;
+      }
+
+      if (refLow != null || refHigh != null) {
+        final cLow = refLow != null ? toCanonical(refLow) : null;
+        final cHigh = refHigh != null ? toCanonical(refHigh) : null;
+        if (cLow != null && cHigh != null && cLow > cHigh) {
+          continue;
+        }
+        if (cLow != null &&
+            !_rangeBoundPlausible(
+              cLow,
+              minPlausible: minPlausible,
+              maxPlausible: maxPlausible,
+              defaultLow: definition.defaultRefLow,
+              defaultHigh: definition.defaultRefHigh,
+            )) {
+          continue;
+        }
+        if (cHigh != null &&
+            !_rangeBoundPlausible(
+              cHigh,
+              minPlausible: minPlausible,
+              maxPlausible: maxPlausible,
+              defaultLow: definition.defaultRefLow,
+              defaultHigh: definition.defaultRefHigh,
+            )) {
+          continue;
+        }
+      }
+
+      plausibleUnits.add(unit);
+    }
+
+    if (plausibleUnits.length == 1) {
+      return UnitInferenceResult(
+        inferredUnit: plausibleUnits.first,
+        ambiguous: false,
+        candidateUnits: distinctCandidates,
+      );
+    }
+
+    return UnitInferenceResult(
+      ambiguous: true,
+      candidateUnits: distinctCandidates,
+    );
+  }
+
+  static bool _inPlausibleBounds(
+    double value,
+    double? minPlausible,
+    double? maxPlausible,
   ) {
+    if (minPlausible != null && value < minPlausible) return false;
+    if (maxPlausible != null && value > maxPlausible) return false;
+    return true;
+  }
+
+  static bool _rangeBoundPlausible(
+    double bound, {
+    double? minPlausible,
+    double? maxPlausible,
+    double? defaultLow,
+    double? defaultHigh,
+  }) {
+    if (!_inPlausibleBounds(bound, minPlausible, maxPlausible)) {
+      return false;
+    }
+    if (defaultLow != null && defaultHigh != null) {
+      final minEnv = defaultLow <= 0 ? 0.0 : defaultLow * 0.25;
+      final maxEnv = defaultHigh * 4.0;
+      if (bound < minEnv || bound > maxEnv) return false;
+    }
+    return true;
+  }
+
+  double? _convertRangeBoundStrict(
+    FhirQuantity? bound,
+    MetricDefinition definition, {
+    required String fallbackUnit,
+  }) {
     if (bound == null) return null;
-    if (definition == null) return bound.value;
+    final boundUnit = bound.unit.trim().isEmpty ? fallbackUnit : bound.unit;
     final converted = convertValue(
       loincCode: definition.loincCode,
       value: bound.value,
-      fromUnit: bound.unit,
+      fromUnit: boundUnit,
       toUnit: definition.canonicalUnit,
     );
-    return converted is Success<double> ? converted.value : bound.value;
+    return converted is Success<double> ? converted.value : null;
+  }
+
+  double? _matchingUnitBoundValue(FhirQuantity? bound, String? expectedUnit) {
+    if (bound == null) return null;
+    final rawBoundUnit = bound.unit.trim();
+    if (rawBoundUnit.isEmpty) return bound.value;
+    if (expectedUnit == null) return null;
+    return UnitNormalizer.canonicalize(rawBoundUnit) == expectedUnit
+        ? bound.value
+        : null;
   }
 
   static String _normalizeLabel(String label) {

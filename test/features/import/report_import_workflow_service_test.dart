@@ -327,6 +327,67 @@ void main() {
     expect(committed.templateLearned, isFalse);
     expect(committed.templateLearningWarning, isNotNull);
   });
+
+  test('audits missing or unrecognized units during extraction and never silently stamps canonical unit on empty draft unit', () async {
+    final pdfBytes = await _buildPipeLabPdf(
+      vendorHeader: 'Regional Clinic',
+      dateLine: 'Date: 2026-08-05',
+      rows: const [
+        'Test | Result | Unit | Reference Range',
+        'Fasting Glucose | 5.8 | | 3.9 - 5.5',
+        'Hemoglobin | 14.0 | mg/L | 12.0 - 16.0',
+      ],
+    );
+
+    final preparedResult = await workflow.extractFromPdf(
+      file: PickedPdfFile(fileName: 'regional.pdf', bytes: pdfBytes),
+    );
+    expect(preparedResult, isA<Success<PreparedPdfImport>>());
+    final draft =
+        (preparedResult as Success<PreparedPdfImport>).value.initialDraft;
+
+    final glucose = draft.observations.firstWhere(
+      (o) => o.canonicalCode == '2345-7',
+    );
+    expect(glucose.unit, equals('mmol/L'));
+    expect(glucose.needsReview, isTrue);
+    expect(
+      glucose.reviewReasons.any((r) => r.contains('Unit inferred as mmol/L')),
+      isTrue,
+    );
+
+    final hb = draft.observations.firstWhere((o) => o.canonicalCode == '718-7');
+    expect(hb.unit, equals('mg/L'));
+    expect(hb.needsReview, isTrue);
+    expect(
+      hb.reviewReasons.any((r) => r.contains('Unrecognized unit "mg/L"')),
+      isTrue,
+    );
+
+    final mapper = DraftToFhirMapper(normalizer);
+    final mapped = mapper.map(
+      draft: const ParsedReportDraft(
+        reportTitle: 'Missing Unit Check',
+        vendorName: 'Regional Clinic',
+        observations: [
+          ExtractedObservationDraft(
+            id: 'obs-no-unit',
+            rawLabel: 'Fasting Glucose',
+            canonicalCode: '2345-7',
+            numericValue: 5.8,
+            unit: null,
+            confidence: 0.9,
+            sourcePage: 1,
+          ),
+        ],
+        strategyUsed: ExtractionStrategy.heuristic,
+        overallConfidence: 0.9,
+      ),
+      patientId: 'p1',
+      reportId: 'rep-no-unit',
+    );
+    expect(mapped.observations.single.valueQuantity?.unit, equals(''));
+  });
 }
 
 Future<Uint8List> _buildPipeLabPdf({
