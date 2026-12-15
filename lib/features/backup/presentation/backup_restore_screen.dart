@@ -1,0 +1,601 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_health/app/design_tokens.dart';
+import 'package:open_health/core/errors/app_failure.dart';
+import 'package:open_health/core/fhir/fhir_resources.dart';
+import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/backup/domain/backup_file_port.dart';
+import 'package:open_health/features/backup/domain/backup_models.dart';
+import 'package:open_health/features/backup/presentation/backup_controller.dart';
+
+class BackupRestoreScreen extends ConsumerStatefulWidget {
+  const BackupRestoreScreen({
+    super.key,
+    this.activeProfileId,
+    this.onDataImported,
+  });
+
+  final String? activeProfileId;
+  final Future<void> Function()? onDataImported;
+
+  @override
+  ConsumerState<BackupRestoreScreen> createState() =>
+      _BackupRestoreScreenState();
+}
+
+class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
+  final _backupPassphraseController = TextEditingController();
+  final _confirmPassphraseController = TextEditingController();
+  final _restorePassphraseController = TextEditingController();
+
+  bool _includeAttachments = true;
+  bool _obscureBackupPassphrase = true;
+  bool _obscureRestorePassphrase = true;
+  BackupRestoreMode _restoreMode = BackupRestoreMode.mergeOverwrite;
+
+  bool _busy = false;
+  String? _statusMessage;
+  bool _statusIsError = false;
+
+  @override
+  void dispose() {
+    _backupPassphraseController.dispose();
+    _confirmPassphraseController.dispose();
+    _restorePassphraseController.dispose();
+    super.dispose();
+  }
+
+  void _setStatus(String message, {bool isError = false}) {
+    setState(() {
+      _busy = false;
+      _statusMessage = message;
+      _statusIsError = isError;
+    });
+  }
+
+  Future<void> _createBackup() async {
+    final passphrase = _backupPassphraseController.text;
+    final confirm = _confirmPassphraseController.text;
+    if (passphrase.length < 8) {
+      _setStatus(
+        'Choose a backup passphrase of at least 8 characters.',
+        isError: true,
+      );
+      return;
+    }
+    if (passphrase != confirm) {
+      _setStatus('Backup passphrases do not match.', isError: true);
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _statusMessage = null;
+      _statusIsError = false;
+    });
+
+    final backupService = ref.read(encryptedBackupServicePortProvider);
+    final result = await backupService.createEncryptedBackup(
+      passphrase: passphrase,
+      includeAttachments: _includeAttachments,
+    );
+    if (!mounted) return;
+
+    await result.when(
+      success: (created) async {
+        final filePort = ref.read(backupFilePortProvider);
+        final timestamp = DateTime.now().toIso8601String().split('T').first;
+        final suggestedName = 'openhealth-backup-$timestamp.ohbackup';
+
+        if (filePort != null) {
+          final saveResult = await filePort.saveFile(
+            suggestedFileName: suggestedName,
+            mimeType: 'application/octet-stream',
+            bytes: created.bytes,
+          );
+          if (!mounted) return;
+          saveResult.when(
+            success: (savedPath) {
+              if (savedPath == null) {
+                _setStatus('Backup creation cancelled.', isError: false);
+                return;
+              }
+              _backupPassphraseController.clear();
+              _confirmPassphraseController.clear();
+              _setStatus(
+                'Saved backup ($savedPath): ${created.profileCount} profiles, '
+                '${created.reportCount} reports, '
+                '${created.observationCount} metrics, '
+                '${created.attachmentCount} PDFs.',
+              );
+            },
+            failure: (error) => _setStatus(error.message, isError: true),
+          );
+          return;
+        }
+
+        _setStatus(
+          'Created backup (${created.bytes.length} bytes): '
+          '${created.profileCount} profiles, ${created.reportCount} reports, '
+          '${created.observationCount} metrics.',
+        );
+      },
+      failure: (error) async {
+        _setStatus(error.message, isError: true);
+      },
+    );
+  }
+
+  Future<void> _restoreBackup() async {
+    final passphrase = _restorePassphraseController.text;
+    if (passphrase.isEmpty) {
+      _setStatus('Enter your backup passphrase first.', isError: true);
+      return;
+    }
+
+    final filePort = ref.read(backupFilePortProvider);
+    if (filePort == null) {
+      _setStatus(
+        'Backup file picker is unavailable on this platform.',
+        isError: true,
+      );
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _statusMessage = null;
+      _statusIsError = false;
+    });
+
+    final pickedResult = await filePort.pickFile(
+      allowedExtensions: const ['ohbackup'],
+    );
+    if (!mounted) return;
+
+    final PickedBackupFile? picked = switch (pickedResult) {
+      Success(:final value) => value,
+      Failure(:final error) => () {
+        _setStatus(error.message, isError: true);
+        return null;
+      }(),
+    };
+    if (pickedResult is Failure<PickedBackupFile?>) return;
+    if (picked == null) {
+      _setStatus('Restore cancelled.');
+      return;
+    }
+
+    final backupService = ref.read(encryptedBackupServicePortProvider);
+    final restoreResult = await backupService.restoreEncryptedBackup(
+      archiveBytes: picked.bytes,
+      passphrase: passphrase,
+      mode: _restoreMode,
+    );
+    if (!mounted) return;
+
+    await restoreResult.when(
+      success: (summary) async {
+        await widget.onDataImported?.call();
+        if (!mounted) return;
+        _restorePassphraseController.clear();
+        _setStatus(
+          'Restored ${picked.fileName}: '
+          '${summary.profilesImported} profiles, '
+          '${summary.reportsImported} reports, '
+          '${summary.observationsImported} metrics, '
+          '${summary.attachmentsRestored} PDFs.',
+        );
+      },
+      failure: (error) async {
+        _setStatus(error.message, isError: true);
+      },
+    );
+  }
+
+  Future<void> _exportFhirBundle() async {
+    setState(() {
+      _busy = true;
+      _statusMessage = null;
+      _statusIsError = false;
+    });
+
+    final activeProfileId = widget.activeProfileId;
+    final bundleService = ref.read(fhirBundleServicePortProvider);
+    final bundleResult = activeProfileId != null
+        ? await bundleService.exportProfileBundle(
+            profileId: activeProfileId,
+            scope: ExportScope.allRecords,
+          )
+        : await bundleService.exportAllProfilesBundle();
+    if (!mounted) return;
+
+    await bundleResult.when(
+      success: (bundle) async {
+        final jsonText = bundleService.encodeBundleJson(bundle);
+        final filePort = ref.read(backupFilePortProvider);
+        final reportCount = bundle.entries
+            .whereType<FhirDiagnosticReport>()
+            .length;
+        final obsCount = bundle.entries.whereType<FhirObservation>().length;
+
+        if (filePort != null) {
+          final bytes = Uint8List.fromList(utf8.encode(jsonText));
+          final saveResult = await filePort.saveFile(
+            suggestedFileName: 'openhealth-fhir-bundle.json',
+            mimeType: 'application/json',
+            bytes: bytes,
+          );
+          if (!mounted) return;
+          final handled = await saveResult.when(
+            success: (path) async {
+              if (path != null) {
+                _setStatus(
+                  'Exported FHIR R4 file ($path): '
+                  '$reportCount reports, $obsCount metrics.',
+                );
+              } else {
+                _setStatus('FHIR export cancelled.');
+              }
+              return true;
+            },
+            failure: (_) async => false,
+          );
+          if (handled) return;
+        }
+
+        await Clipboard.setData(ClipboardData(text: jsonText));
+        if (!mounted) return;
+        _setStatus(
+          'Copied FHIR R4 file ($reportCount reports, $obsCount metrics) to clipboard.',
+        );
+      },
+      failure: (error) async {
+        _setStatus(error.message, isError: true);
+      },
+    );
+  }
+
+  Future<void> _importFhirBundle() async {
+    final filePort = ref.read(backupFilePortProvider);
+    String? rawJson;
+
+    if (filePort != null) {
+      setState(() {
+        _busy = true;
+        _statusMessage = null;
+        _statusIsError = false;
+      });
+      final picked = await filePort.pickFile(
+        allowedExtensions: const ['json', 'fhir'],
+      );
+      if (!mounted) return;
+      if (picked is Success<PickedBackupFile?>) {
+        if (picked.value != null) {
+          rawJson = utf8.decode(picked.value!.bytes, allowMalformed: false);
+        } else {
+          _setStatus('Import cancelled.');
+          return;
+        }
+      } else if (picked is Failure<PickedBackupFile?> &&
+          picked.error is! PlatformFailure) {
+        _setStatus(picked.error.message, isError: true);
+        return;
+      }
+      setState(() => _busy = false);
+    }
+
+    rawJson ??= await _promptPasteFhirJson();
+    if (!mounted || rawJson == null || rawJson.trim().isEmpty) {
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _statusMessage = null;
+      _statusIsError = false;
+    });
+
+    final bundleService = ref.read(fhirBundleServicePortProvider);
+    final decoded = bundleService.decodeBundleJson(rawJson);
+    if (decoded is Failure<FhirBundle>) {
+      _setStatus(decoded.error.message, isError: true);
+      return;
+    }
+    final bundle = (decoded as Success<FhirBundle>).value;
+    final importResult = await bundleService.importBundle(
+      bundle,
+      mode: BackupRestoreMode.mergeKeepExisting,
+      targetProfileId: widget.activeProfileId,
+    );
+    if (!mounted) return;
+
+    await importResult.when(
+      success: (summary) async {
+        await widget.onDataImported?.call();
+        if (!mounted) return;
+        _setStatus(
+          'Imported FHIR records: '
+          '${summary.profilesImported} profiles, '
+          '${summary.reportsImported} reports, '
+          '${summary.observationsImported} metrics '
+          '(${summary.reportsSkipped + summary.observationsSkipped} existing skipped).',
+        );
+      },
+      failure: (error) async => _setStatus(error.message, isError: true),
+    );
+  }
+
+  Future<String?> _promptPasteFhirJson() async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Import FHIR R4 JSON'),
+        content: TextField(
+          key: const ValueKey('fhir_paste_json_field'),
+          controller: controller,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            hintText: 'Paste a FHIR R4 Bundle JSON document',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final clinical = context.clinicalColors;
+    final layout = context.layoutTokens;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Local Backup & Restore')),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          layout.pageHorizontalPadding,
+          12,
+          layout.pageHorizontalPadding,
+          32,
+        ),
+        children: [
+          if (_statusMessage != null) ...[
+            Container(
+              key: const ValueKey('backup_status_banner'),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _statusIsError
+                    ? colors.errorContainer
+                    : clinical.normalBg,
+                borderRadius: BorderRadius.circular(layout.cardRadius),
+                border: Border.all(
+                  color: _statusIsError ? colors.error : colors.outlineVariant,
+                ),
+              ),
+              child: Text(
+                _statusMessage!,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: _statusIsError
+                      ? colors.onErrorContainer
+                      : clinical.normalFg,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Card(
+            child: Padding(
+              padding: EdgeInsets.all(layout.cardPadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Create Encrypted Backup',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Save all family profiles, reports, and lab results in a '
+                    'passphrase-protected backup file.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Include original PDFs'),
+                    subtitle: const Text(
+                      'Keep PDF attachments inside the backup file',
+                    ),
+                    value: _includeAttachments,
+                    onChanged: _busy
+                        ? null
+                        : (v) => setState(() => _includeAttachments = v),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const ValueKey('backup_create_passphrase_field'),
+                    controller: _backupPassphraseController,
+                    obscureText: _obscureBackupPassphrase,
+                    enabled: !_busy,
+                    decoration: InputDecoration(
+                      labelText: 'Backup passphrase',
+                      helperText: 'At least 8 characters',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        onPressed: () => setState(
+                          () => _obscureBackupPassphrase =
+                              !_obscureBackupPassphrase,
+                        ),
+                        icon: Icon(
+                          _obscureBackupPassphrase
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const ValueKey('backup_confirm_passphrase_field'),
+                    controller: _confirmPassphraseController,
+                    obscureText: _obscureBackupPassphrase,
+                    enabled: !_busy,
+                    decoration: const InputDecoration(
+                      labelText: 'Confirm passphrase',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    key: const ValueKey('backup_create_button'),
+                    onPressed: _busy ? null : _createBackup,
+                    icon: const Icon(Icons.lock_outlined),
+                    label: const Text('Create Backup File'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: EdgeInsets.all(layout.cardPadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Restore from Backup',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Choose how restored records combine with data already on '
+                    'this device.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  SegmentedButton<BackupRestoreMode>(
+                    key: const ValueKey('backup_restore_mode_segmented'),
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(
+                        value: BackupRestoreMode.mergeKeepExisting,
+                        label: Text('Merge'),
+                      ),
+                      ButtonSegment(
+                        value: BackupRestoreMode.mergeOverwrite,
+                        label: Text('Overwrite'),
+                      ),
+                      ButtonSegment(
+                        value: BackupRestoreMode.replaceAll,
+                        label: Text('Replace All'),
+                      ),
+                    ],
+                    selected: {_restoreMode},
+                    onSelectionChanged: _busy
+                        ? null
+                        : (selection) {
+                            if (selection.isNotEmpty) {
+                              setState(() => _restoreMode = selection.first);
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const ValueKey('backup_restore_passphrase_field'),
+                    controller: _restorePassphraseController,
+                    obscureText: _obscureRestorePassphrase,
+                    enabled: !_busy,
+                    decoration: InputDecoration(
+                      labelText: 'Backup passphrase',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        onPressed: () => setState(
+                          () => _obscureRestorePassphrase =
+                              !_obscureRestorePassphrase,
+                        ),
+                        icon: Icon(
+                          _obscureRestorePassphrase
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(
+                    key: const ValueKey('backup_restore_button'),
+                    onPressed: _busy ? null : _restoreBackup,
+                    icon: const Icon(Icons.restore_rounded),
+                    label: const Text('Select Backup File'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: EdgeInsets.all(layout.cardPadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'FHIR R4 Health Records',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Export or import standard HL7 FHIR R4 bundles for '
+                    'interoperability with clinics and other apps.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('fhir_export_button'),
+                          onPressed: _busy ? null : _exportFhirBundle,
+                          icon: const Icon(Icons.file_upload_outlined),
+                          label: const Text('Export FHIR'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('fhir_import_button'),
+                          onPressed: _busy ? null : _importFhirBundle,
+                          icon: const Icon(Icons.file_download_outlined),
+                          label: const Text('Import FHIR'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -5,35 +5,57 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
 import 'package:open_health/core/fhir/fhir_resources.dart';
+import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/backup/domain/backup_file_port.dart';
+import 'package:open_health/features/backup/domain/backup_models.dart';
 import 'package:open_health/features/profiles/domain/profile_models.dart';
 import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
 
-enum ExportScope {
-  latestSummary('Latest Summary'),
-  last12Months('Last 12 Months'),
-  allRecords('All Records');
-
-  const ExportScope(this.label);
-  final String label;
-}
+export 'package:open_health/features/backup/domain/backup_models.dart'
+    show ExportScope;
 
 Future<void> showExportShareSheet(
   BuildContext context, {
   required ProfileSummary profile,
+  ValueChanged<ExportScope>? onShareViaDynamicQr,
+  VoidCallback? onScanQrToReceive,
+  VoidCallback? onOpenLocalBackup,
+  BackupFilePort? filePort,
+  Future<Result<FhirBundle>> Function(ExportScope scope)? onExportScopedBundle,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (sheetContext) => _ExportShareSheet(profile: profile),
+    builder: (sheetContext) => _ExportShareSheet(
+      profile: profile,
+      onShareViaDynamicQr: onShareViaDynamicQr,
+      onScanQrToReceive: onScanQrToReceive,
+      onOpenLocalBackup: onOpenLocalBackup,
+      filePort: filePort,
+      onExportScopedBundle: onExportScopedBundle,
+    ),
   );
 }
 
 class _ExportShareSheet extends ConsumerStatefulWidget {
-  const _ExportShareSheet({required this.profile});
+  const _ExportShareSheet({
+    required this.profile,
+    this.onShareViaDynamicQr,
+    this.onScanQrToReceive,
+    this.onOpenLocalBackup,
+    this.filePort,
+    this.onExportScopedBundle,
+  });
 
   final ProfileSummary profile;
+  final ValueChanged<ExportScope>? onShareViaDynamicQr;
+  final VoidCallback? onScanQrToReceive;
+  final VoidCallback? onOpenLocalBackup;
+  final BackupFilePort? filePort;
+  final Future<Result<FhirBundle>> Function(ExportScope scope)?
+  onExportScopedBundle;
 
   @override
   ConsumerState<_ExportShareSheet> createState() => _ExportShareSheetState();
@@ -50,20 +72,56 @@ class _ExportShareSheetState extends ConsumerState<_ExportShareSheet> {
       _statusMessage = null;
     });
 
-    final repo = ref.read(fhirRecordRepositoryPortProvider);
-    final result = await repo.exportProfileBundle(widget.profile.id);
+    final Result<FhirBundle> result;
+    if (widget.onExportScopedBundle != null) {
+      result = await widget.onExportScopedBundle!(_scope);
+    } else {
+      final repo = ref.read(fhirRecordRepositoryPortProvider);
+      result = await repo.exportProfileBundle(widget.profile.id);
+    }
     if (!mounted) return;
 
     await result.when(
       success: (bundle) async {
         final formatted = const JsonEncoder.withIndent('  ')
             .convert(bundle.toJson());
-        await Clipboard.setData(ClipboardData(text: formatted));
-        if (!mounted) return;
         final reportCount = bundle.entries
             .whereType<FhirDiagnosticReport>()
             .length;
         final obsCount = bundle.entries.whereType<FhirObservation>().length;
+
+        final filePort = widget.filePort;
+        if (filePort != null) {
+          final saveResult = await filePort.saveFile(
+            suggestedFileName: '${widget.profile.displayName}-records.json',
+            mimeType: 'application/json',
+            bytes: Uint8List.fromList(utf8.encode(formatted)),
+          );
+          if (!mounted) return;
+          final saved = await saveResult.when(
+            success: (path) async {
+              if (path != null) {
+                setState(() {
+                  _exportingFile = false;
+                  _statusMessage =
+                      'Saved ${widget.profile.displayName}\'s health file '
+                      '($reportCount reports, $obsCount metrics) to $path.';
+                });
+              } else {
+                setState(() {
+                  _exportingFile = false;
+                  _statusMessage = 'Export cancelled.';
+                });
+              }
+              return true;
+            },
+            failure: (_) async => false,
+          );
+          if (saved) return;
+        }
+
+        await Clipboard.setData(ClipboardData(text: formatted));
+        if (!mounted) return;
         setState(() {
           _exportingFile = false;
           _statusMessage =
@@ -162,10 +220,18 @@ class _ExportShareSheetState extends ConsumerState<_ExportShareSheet> {
               badgeBg: clinical.normalBg,
               badgeFg: clinical.normalFg,
               highlighted: true,
-              onTap: () => _showComingSoon(
-                'Dynamic QR Transfer',
-                'the upcoming QR transfer update',
-              ),
+              onTap: () {
+                final callback = widget.onShareViaDynamicQr;
+                if (callback == null) {
+                  _showComingSoon(
+                    'Dynamic QR Transfer',
+                    'the upcoming QR transfer update',
+                  );
+                  return;
+                }
+                Navigator.of(context).pop();
+                callback(_scope);
+              },
             ),
             const SizedBox(height: 10),
             _ExportOptionCard(
@@ -182,20 +248,40 @@ class _ExportShareSheetState extends ConsumerState<_ExportShareSheet> {
               icon: Icons.file_download_outlined,
               title: 'Health Record File',
               subtitle:
-                  'Copy a portable health record file for ${widget.profile.displayName}.',
+                  'Save or copy a portable health record file for ${widget.profile.displayName}.',
               isLoading: _exportingFile,
               onTap: _exportingFile ? null : _exportHealthRecordFile,
             ),
+            if (widget.onOpenLocalBackup != null) ...[
+              const SizedBox(height: 10),
+              _ExportOptionCard(
+                icon: Icons.lock_reset_outlined,
+                title: 'Encrypted Local Backup',
+                subtitle: 'Back up or restore all profiles with a passphrase.',
+                onTap: () {
+                  Navigator.of(context).pop();
+                  widget.onOpenLocalBackup!();
+                },
+              ),
+            ],
             const SizedBox(height: 14),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 backgroundColor: clinical.tonalCard,
                 side: BorderSide(color: colors.outlineVariant),
               ),
-              onPressed: () => _showComingSoon(
-                'Scan QR to Receive Records',
-                'the upcoming QR transfer update',
-              ),
+              onPressed: () {
+                final callback = widget.onScanQrToReceive;
+                if (callback == null) {
+                  _showComingSoon(
+                    'Scan QR to Receive Records',
+                    'the upcoming QR transfer update',
+                  );
+                  return;
+                }
+                Navigator.of(context).pop();
+                callback();
+              },
               icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
               label: const Text('Scan QR to Receive Records'),
             ),

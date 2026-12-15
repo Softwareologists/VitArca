@@ -1,0 +1,481 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:open_health/core/errors/app_failure.dart';
+import 'package:open_health/core/fhir/fhir_resources.dart';
+import 'package:open_health/core/security/aes_256_gcm.dart';
+import 'package:open_health/core/security/pbkdf2.dart';
+import 'package:open_health/core/storage/attachment_store.dart';
+import 'package:open_health/core/storage/compression_codec.dart';
+import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/backup/domain/backup_models.dart';
+import 'package:open_health/features/backup/domain/fhir_bundle_service.dart';
+import 'package:open_health/features/profiles/domain/profile_models.dart';
+
+class EncryptedBackupService {
+  EncryptedBackupService({
+    required this._fhirBundleService,
+    required this._profileRepository,
+    required this._attachmentStore,
+    required this._compressionCodec,
+    Aes256Gcm? cipher,
+    this.pbkdf2Iterations = defaultPbkdf2Iterations,
+    Random? random,
+    DateTime Function()? nowProvider,
+  }) : _cipher = cipher ?? const Aes256Gcm(),
+       _random = random ?? Random.secure(),
+       _nowProvider = nowProvider ?? DateTime.now;
+
+  static const int defaultPbkdf2Iterations = 100000;
+  static const List<int> _magicBytes = [0x4f, 0x48, 0x42, 0x4b]; // OHBK
+  static const int _formatVersion = 1;
+  static const int _kdfPbkdf2Sha256 = 1;
+  static const int _cipherAes256Gcm = 1;
+  static const int _compressionZstd = 1;
+  static const int _saltLength = 16;
+  static const int _nonceLength = 12;
+  static const int _tagLength = 16;
+  static const int _headerLength = 45;
+  static const int _payloadSchemaVersion = 1;
+
+  final FhirBundleService _fhirBundleService;
+  final ProfileRepository _profileRepository;
+  final AttachmentStore _attachmentStore;
+  final CompressionCodec _compressionCodec;
+  final Aes256Gcm _cipher;
+  final int pbkdf2Iterations;
+  final Random _random;
+  final DateTime Function() _nowProvider;
+
+  Result<BackupArchiveHeader> inspectHeader(Uint8List archiveBytes) {
+    if (archiveBytes.length < _headerLength + _tagLength) {
+      return const Failure(
+        ValidationFailure('Backup file is incomplete or too small.'),
+      );
+    }
+    for (var i = 0; i < _magicBytes.length; i++) {
+      if (archiveBytes[i] != _magicBytes[i]) {
+        return const Failure(
+          ValidationFailure('Selected file is not a valid OpenHealth backup.'),
+        );
+      }
+    }
+
+    final headerBytes = Uint8List.fromList(
+      archiveBytes.sublist(0, _headerLength),
+    );
+    final view = ByteData.sublistView(headerBytes);
+    final formatVersion = view.getUint16(4, Endian.big);
+    if (formatVersion != _formatVersion) {
+      return Failure(
+        ValidationFailure('Unsupported backup format version: $formatVersion.'),
+      );
+    }
+
+    final kdfAlgorithm = headerBytes[6];
+    final cipherAlgorithm = headerBytes[7];
+    final compressionAlgorithm = headerBytes[8];
+    if (kdfAlgorithm != _kdfPbkdf2Sha256 ||
+        cipherAlgorithm != _cipherAes256Gcm ||
+        compressionAlgorithm != _compressionZstd) {
+      return const Failure(
+        ValidationFailure('Backup uses unsupported encryption parameters.'),
+      );
+    }
+
+    final flags = headerBytes[9];
+    final hasAttachments = (flags & 0x01) != 0;
+    final iterations = view.getUint32(10, Endian.big);
+    final saltLength = headerBytes[14];
+    final nonceLength = headerBytes[31];
+    final tagLength = headerBytes[44];
+    if (iterations <= 0 ||
+        saltLength != _saltLength ||
+        nonceLength != _nonceLength ||
+        tagLength != _tagLength) {
+      return const Failure(
+        ValidationFailure('Backup header contains invalid key parameters.'),
+      );
+    }
+
+    return Success(
+      BackupArchiveHeader(
+        formatVersion: formatVersion,
+        kdfAlgorithm: kdfAlgorithm,
+        cipherAlgorithm: cipherAlgorithm,
+        compressionAlgorithm: compressionAlgorithm,
+        hasAttachments: hasAttachments,
+        iterations: iterations,
+        salt: Uint8List.fromList(headerBytes.sublist(15, 31)),
+        nonce: Uint8List.fromList(headerBytes.sublist(32, 44)),
+        tagLength: tagLength,
+        headerBytes: headerBytes,
+      ),
+    );
+  }
+
+  Future<Result<BackupCreationResult>> createEncryptedBackup({
+    required String passphrase,
+    bool includeAttachments = true,
+    List<String>? profileIds,
+  }) async {
+    if (passphrase.isEmpty) {
+      return const Failure(
+        ValidationFailure('Backup passphrase cannot be empty.'),
+      );
+    }
+
+    final bundleResult = await _fhirBundleService.exportAllProfilesBundle(
+      includeDocumentReferences: includeAttachments,
+      profileIds: profileIds,
+    );
+    if (bundleResult is Failure<FhirBundle>) {
+      return Failure(bundleResult.error);
+    }
+    final bundle = (bundleResult as Success<FhirBundle>).value;
+
+    final activeResult = await _profileRepository.getActiveProfileId();
+    if (activeResult is Failure<String?>) {
+      return Failure(activeResult.error);
+    }
+    final activeProfileId = (activeResult as Success<String?>).value;
+
+    final attachments = <BackupAttachmentEntry>[];
+    if (includeAttachments) {
+      final seenShas = <String>{};
+      final candidateShas = <String>[];
+      for (final resource in bundle.entries) {
+        if (resource is FhirDiagnosticReport &&
+            resource.attachmentSha256 != null &&
+            resource.attachmentSha256!.isNotEmpty) {
+          if (seenShas.add(resource.attachmentSha256!)) {
+            candidateShas.add(resource.attachmentSha256!);
+          }
+        } else if (resource is FhirDocumentReference &&
+            resource.sha256.isNotEmpty) {
+          if (seenShas.add(resource.sha256)) {
+            candidateShas.add(resource.sha256);
+          }
+        }
+      }
+
+      for (final sha in candidateShas) {
+        final metaResult = await _attachmentStore.getMetadata(sha);
+        if (metaResult is Failure<StoredAttachmentMeta?>) {
+          return Failure(metaResult.error);
+        }
+        final meta = (metaResult as Success<StoredAttachmentMeta?>).value;
+        if (meta == null) continue;
+
+        final bytesResult = await _attachmentStore.get(sha);
+        if (bytesResult is Failure<Uint8List>) {
+          return Failure(bytesResult.error);
+        }
+        final rawBytes = (bytesResult as Success<Uint8List>).value;
+        attachments.add(
+          BackupAttachmentEntry(
+            sha256: sha,
+            mimeType: meta.mimeType,
+            originalSizeBytes: meta.originalSizeBytes,
+            dataBase64: base64Encode(rawBytes),
+          ),
+        );
+      }
+    }
+
+    final payloadMap = <String, Object?>{
+      'schemaVersion': _payloadSchemaVersion,
+      'createdAt': _nowProvider().toUtc().toIso8601String(),
+      'activeProfileId': ?activeProfileId,
+      'bundle': bundle.toJson(),
+      'attachments': attachments.map((a) => a.toJson()).toList(),
+    };
+    final payloadBytes = Uint8List.fromList(
+      utf8.encode(jsonEncode(payloadMap)),
+    );
+
+    final compressedResult = await _compressionCodec.compress(payloadBytes);
+    if (compressedResult is Failure<Uint8List>) {
+      return Failure(compressedResult.error);
+    }
+    final compressedPayload = (compressedResult as Success<Uint8List>).value;
+
+    final salt = _randomBytes(_saltLength);
+    final nonce = _randomBytes(_nonceLength);
+    final headerBytes = _encodeHeader(
+      hasAttachments: attachments.isNotEmpty,
+      iterations: pbkdf2Iterations,
+      salt: salt,
+      nonce: nonce,
+    );
+
+    final key = pbkdf2HmacSha256(
+      password: utf8.encode(passphrase),
+      salt: salt,
+      iterations: pbkdf2Iterations,
+      derivedKeyLength: Aes256Gcm.keyLengthBytes,
+    );
+    final encrypted = _cipher.encrypt(
+      key: key,
+      nonce: nonce,
+      plaintext: compressedPayload,
+      aad: headerBytes,
+    );
+
+    final archive = Uint8List(
+      headerBytes.length + encrypted.ciphertext.length + encrypted.tag.length,
+    );
+    archive.setRange(0, headerBytes.length, headerBytes);
+    archive.setRange(
+      headerBytes.length,
+      headerBytes.length + encrypted.ciphertext.length,
+      encrypted.ciphertext,
+    );
+    archive.setRange(
+      headerBytes.length + encrypted.ciphertext.length,
+      archive.length,
+      encrypted.tag,
+    );
+
+    final profileCount = bundle.entries.whereType<FhirPatient>().length;
+    final reportCount = bundle.entries.whereType<FhirDiagnosticReport>().length;
+    final observationCount = bundle.entries.whereType<FhirObservation>().length;
+
+    return Success(
+      BackupCreationResult(
+        bytes: archive,
+        profileCount: profileCount,
+        reportCount: reportCount,
+        observationCount: observationCount,
+        attachmentCount: attachments.length,
+        uncompressedSizeBytes: payloadBytes.length,
+      ),
+    );
+  }
+
+  Future<Result<BackupRestoreSummary>> restoreEncryptedBackup({
+    required Uint8List archiveBytes,
+    required String passphrase,
+    BackupRestoreMode mode = BackupRestoreMode.mergeOverwrite,
+  }) async {
+    if (passphrase.isEmpty) {
+      return const Failure(
+        ValidationFailure('Enter the backup passphrase to restore.'),
+      );
+    }
+
+    final headerResult = inspectHeader(archiveBytes);
+    if (headerResult is Failure<BackupArchiveHeader>) {
+      return Failure(headerResult.error);
+    }
+    final header = (headerResult as Success<BackupArchiveHeader>).value;
+
+    final tagStart = archiveBytes.length - header.tagLength;
+    final ciphertext = Uint8List.sublistView(
+      archiveBytes,
+      _headerLength,
+      tagStart,
+    );
+    final tag = Uint8List.sublistView(archiveBytes, tagStart);
+
+    final key = pbkdf2HmacSha256(
+      password: utf8.encode(passphrase),
+      salt: header.salt,
+      iterations: header.iterations,
+      derivedKeyLength: Aes256Gcm.keyLengthBytes,
+    );
+
+    final compressedPayload = _cipher.decrypt(
+      key: key,
+      nonce: header.nonce,
+      ciphertext: ciphertext,
+      tag: tag,
+      aad: header.headerBytes,
+    );
+    if (compressedPayload == null) {
+      return const Failure(
+        AuthFailure('Incorrect passphrase or corrupted backup file.'),
+      );
+    }
+
+    final decompressedResult = await _compressionCodec.decompress(
+      compressedPayload,
+    );
+    if (decompressedResult is Failure<Uint8List>) {
+      return Failure(decompressedResult.error);
+    }
+    final payloadBytes = (decompressedResult as Success<Uint8List>).value;
+
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(payloadBytes));
+    } on FormatException catch (error) {
+      return Failure(
+        ValidationFailure(
+          'Backup payload is corrupted: ${error.message}',
+          cause: error,
+        ),
+      );
+    }
+    if (decoded is! Map<String, Object?>) {
+      return const Failure(
+        ValidationFailure('Backup payload has unexpected structure.'),
+      );
+    }
+
+    final rawBundle = decoded['bundle'];
+    if (rawBundle is! Map<String, Object?>) {
+      return const Failure(
+        ValidationFailure('Backup payload is missing FHIR Bundle.'),
+      );
+    }
+    final bundleResult = FhirBundle.fromJson(rawBundle);
+    if (bundleResult is Failure<FhirBundle>) {
+      return Failure(bundleResult.error);
+    }
+    final bundle = (bundleResult as Success<FhirBundle>).value;
+
+    final parsedAttachments = <BackupAttachmentEntry>[];
+    final rawAttachments = decoded['attachments'];
+    if (rawAttachments is List) {
+      try {
+        for (final item in rawAttachments) {
+          if (item is! Map<String, Object?>) {
+            return const Failure(
+              ValidationFailure('Backup contains malformed attachment entry.'),
+            );
+          }
+          parsedAttachments.add(BackupAttachmentEntry.fromJson(item));
+        }
+      } on FormatException catch (error) {
+        return Failure(ValidationFailure(error.message, cause: error));
+      }
+    }
+
+    // Verify attachment digests before mutating existing data.
+    final decodedAttachments =
+        <({BackupAttachmentEntry meta, Uint8List bytes})>[];
+    for (final entry in parsedAttachments) {
+      final Uint8List bytes;
+      try {
+        bytes = base64Decode(entry.dataBase64);
+      } on FormatException catch (error) {
+        return Failure(
+          ValidationFailure(
+            'Corrupted attachment encoding in backup.',
+            cause: error,
+          ),
+        );
+      }
+      final digest = sha256.convert(bytes).toString();
+      if (digest != entry.sha256) {
+        return Failure(
+          ValidationFailure(
+            'Backup attachment failed integrity verification (${entry.sha256}).',
+          ),
+        );
+      }
+      decodedAttachments.add((meta: entry, bytes: bytes));
+    }
+
+    if (mode == BackupRestoreMode.replaceAll) {
+      final existingProfilesResult = await _profileRepository.listProfiles();
+      if (existingProfilesResult is Failure<List<ProfileSummary>>) {
+        return Failure(existingProfilesResult.error);
+      }
+      final existingProfiles =
+          (existingProfilesResult as Success<List<ProfileSummary>>).value;
+      for (final profile in existingProfiles) {
+        final deleteResult = await _profileRepository.deleteProfile(profile.id);
+        if (deleteResult is Failure<void>) {
+          return Failure(deleteResult.error);
+        }
+      }
+    }
+
+    // Store attachments before reports so SQLite FK constraints on reports.attachment_sha256 hold.
+    var attachmentsRestored = 0;
+    var attachmentsSkipped = 0;
+    for (final item in decodedAttachments) {
+      final putResult = await _attachmentStore.put(
+        bytes: item.bytes,
+        mimeType: item.meta.mimeType,
+      );
+      if (putResult is Failure<StoredAttachmentMeta>) {
+        return Failure(putResult.error);
+      }
+      final stored = (putResult as Success<StoredAttachmentMeta>).value;
+      if (stored.deduplicated) {
+        attachmentsSkipped += 1;
+      } else {
+        attachmentsRestored += 1;
+      }
+    }
+
+    final importResult = await _fhirBundleService.importBundle(
+      bundle,
+      mode: mode,
+    );
+    if (importResult is Failure<BackupRestoreSummary>) {
+      return Failure(importResult.error);
+    }
+    final summary = (importResult as Success<BackupRestoreSummary>).value;
+
+    final restoredActiveId = decoded['activeProfileId'];
+    if (restoredActiveId is String && restoredActiveId.isNotEmpty) {
+      final patientIdsInBundle = {
+        for (final entry in bundle.entries.whereType<FhirPatient>()) entry.id,
+      };
+      if (patientIdsInBundle.contains(restoredActiveId)) {
+        final existingActive = await _profileRepository.getActiveProfileId();
+        if (mode == BackupRestoreMode.replaceAll ||
+            (existingActive is Success<String?> &&
+                existingActive.value == null)) {
+          await _profileRepository.setActiveProfileId(restoredActiveId);
+        }
+      }
+    }
+
+    return Success(
+      BackupRestoreSummary(
+        profilesImported: summary.profilesImported,
+        profilesSkipped: summary.profilesSkipped,
+        reportsImported: summary.reportsImported,
+        reportsSkipped: summary.reportsSkipped,
+        observationsImported: summary.observationsImported,
+        observationsSkipped: summary.observationsSkipped,
+        attachmentsRestored: attachmentsRestored,
+        attachmentsSkipped: attachmentsSkipped,
+      ),
+    );
+  }
+
+  Uint8List _randomBytes(int length) => Uint8List.fromList(
+    List<int>.generate(length, (_) => _random.nextInt(256)),
+  );
+
+  Uint8List _encodeHeader({
+    required bool hasAttachments,
+    required int iterations,
+    required Uint8List salt,
+    required Uint8List nonce,
+  }) {
+    final header = Uint8List(_headerLength);
+    header.setRange(0, _magicBytes.length, _magicBytes);
+    final view = ByteData.sublistView(header);
+    view.setUint16(4, _formatVersion, Endian.big);
+    header[6] = _kdfPbkdf2Sha256;
+    header[7] = _cipherAes256Gcm;
+    header[8] = _compressionZstd;
+    header[9] = hasAttachments ? 0x01 : 0x00;
+    view.setUint32(10, iterations, Endian.big);
+    header[14] = _saltLength;
+    header.setRange(15, 31, salt);
+    header[31] = _nonceLength;
+    header.setRange(32, 44, nonce);
+    header[44] = _tagLength;
+    return header;
+  }
+}

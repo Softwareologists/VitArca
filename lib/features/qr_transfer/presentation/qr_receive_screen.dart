@@ -1,0 +1,420 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_health/app/design_tokens.dart';
+import 'package:open_health/core/fhir/fhir_resources.dart';
+import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/backup/domain/backup_models.dart';
+import 'package:open_health/features/qr_transfer/domain/qr_scanner_port.dart';
+import 'package:open_health/features/qr_transfer/domain/qr_transfer_codec.dart';
+import 'package:open_health/features/qr_transfer/domain/qr_transfer_models.dart';
+import 'package:open_health/features/qr_transfer/presentation/qr_transfer_controller.dart';
+
+class QrReceiveScreen extends ConsumerStatefulWidget {
+  const QrReceiveScreen({super.key, this.activeProfileId, this.onDataImported});
+
+  final String? activeProfileId;
+  final Future<void> Function()? onDataImported;
+
+  @override
+  ConsumerState<QrReceiveScreen> createState() => _QrReceiveScreenState();
+}
+
+class _QrReceiveScreenState extends ConsumerState<QrReceiveScreen> {
+  late QrTransferReassembler _reassembler;
+  QrScannerPort? _scanner;
+  StreamSubscription<String>? _scanSubscription;
+
+  bool _cameraAvailable = false;
+  QrReassemblyProgress? _progress;
+  String? _warningMessage;
+  FhirBundle? _decodedBundle;
+  bool _decoding = false;
+  bool _importing = false;
+  String? _importResultMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _reassembler = ref.read(qrTransferCodecPortProvider).createReassembler();
+    _scanner = ref.read(qrScannerPortProvider);
+    unawaited(_initScanner());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_scanSubscription?.cancel());
+    if (_scanner != null) {
+      unawaited(_scanner!.stopScanning());
+    }
+    super.dispose();
+  }
+
+  Future<void> _initScanner() async {
+    final scanner = _scanner;
+    if (scanner == null) return;
+
+    final availResult = await scanner.isCameraAvailable();
+    if (!mounted) return;
+    final available = availResult is Success<bool> && availResult.value;
+    setState(() => _cameraAvailable = available);
+
+    if (available) {
+      _scanSubscription = scanner.scanFrames().listen(
+        _handleScannedFrame,
+        onError: (Object error) {
+          if (!mounted) return;
+          setState(() => _warningMessage = 'Scanner error: $error');
+        },
+      );
+    }
+  }
+
+  void _handleScannedFrame(String raw) {
+    if (_decodedBundle != null || _decoding) return;
+    final progress = _reassembler.ingestFrame(raw);
+    if (!mounted) return;
+
+    setState(() {
+      _progress = progress;
+      _warningMessage = switch (progress.status) {
+        QrFrameIngestStatus.rejectedInvalidFormat ||
+        QrFrameIngestStatus.rejectedChecksumMismatch ||
+        QrFrameIngestStatus.rejectedSessionMismatch => progress.errorMessage,
+        QrFrameIngestStatus.accepted || QrFrameIngestStatus.duplicate => null,
+      };
+    });
+
+    if (progress.isComplete) {
+      unawaited(_decodeAssembledBundle());
+    }
+  }
+
+  Future<void> _decodeAssembledBundle() async {
+    setState(() => _decoding = true);
+    final result = await _reassembler.assembleAndDecode();
+    if (!mounted) return;
+    result.when(
+      success: (bundle) {
+        setState(() {
+          _decoding = false;
+          _decodedBundle = bundle;
+          _warningMessage = null;
+        });
+      },
+      failure: (error) {
+        setState(() {
+          _decoding = false;
+          _warningMessage = error.message;
+        });
+      },
+    );
+  }
+
+  Future<void> _importReceivedBundle() async {
+    final bundle = _decodedBundle;
+    if (bundle == null) return;
+
+    setState(() {
+      _importing = true;
+      _warningMessage = null;
+    });
+
+    final bundleService = ref.read(qrFhirBundleServicePortProvider);
+    final result = await bundleService.importBundle(
+      bundle,
+      mode: BackupRestoreMode.mergeKeepExisting,
+      targetProfileId: widget.activeProfileId,
+    );
+    if (!mounted) return;
+
+    await result.when(
+      success: (summary) async {
+        await widget.onDataImported?.call();
+        if (!mounted) return;
+        setState(() {
+          _importing = false;
+          _importResultMessage =
+              'Imported ${summary.profilesImported} profiles, '
+              '${summary.reportsImported} reports, '
+              '${summary.observationsImported} metrics.';
+        });
+      },
+      failure: (error) async {
+        setState(() {
+          _importing = false;
+          _warningMessage = error.message;
+        });
+      },
+    );
+  }
+
+  void _resetSession() {
+    _reassembler.reset();
+    setState(() {
+      _progress = null;
+      _warningMessage = null;
+      _decodedBundle = null;
+      _decoding = false;
+      _importResultMessage = null;
+    });
+  }
+
+  Future<void> _promptManualFramePaste() async {
+    final controller = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Paste QR Frame'),
+        content: TextField(
+          key: const ValueKey('qr_receive_paste_field'),
+          controller: controller,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            hintText: 'Paste one or more OHQR1 frame lines',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Ingest'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (raw == null || raw.trim().isEmpty) return;
+
+    for (final line in raw.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isNotEmpty) {
+        _handleScannedFrame(trimmed);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final clinical = context.clinicalColors;
+    final layout = context.layoutTokens;
+
+    final progress = _progress;
+    final received = progress?.receivedCount ?? 0;
+    final total = progress?.totalFrames ?? 0;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Receive via QR'),
+        actions: [
+          TextButton(onPressed: _resetSession, child: const Text('Reset')),
+        ],
+      ),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          layout.pageHorizontalPadding,
+          12,
+          layout.pageHorizontalPadding,
+          28,
+        ),
+        children: [
+          Card(
+            child: Padding(
+              padding: EdgeInsets.all(layout.cardPadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        _cameraAvailable
+                            ? Icons.qr_code_scanner_rounded
+                            : Icons.devices_other_rounded,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _cameraAvailable
+                              ? 'Camera scanner active — hold steady over the sender\'s QR screen'
+                              : 'Waiting for QR transfer frames',
+                          style: theme.textTheme.titleSmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    total > 0
+                        ? '$received of $total frames received'
+                        : 'No frames received yet',
+                    key: const ValueKey('qr_receive_progress_label'),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: total > 0 ? received / total : 0,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  if (total > 0) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (var i = 1; i <= total; i++)
+                          Container(
+                            width: 28,
+                            height: 28,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color:
+                                  (progress?.receivedIndices.contains(i) ??
+                                      false)
+                                  ? clinical.normalBg
+                                  : clinical.tonalCard,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: colors.outlineVariant),
+                            ),
+                            child: Text(
+                              '$i',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color:
+                                    (progress?.receivedIndices.contains(i) ??
+                                        false)
+                                    ? clinical.normalFg
+                                    : colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const ValueKey('qr_receive_paste_button'),
+                    onPressed: _promptManualFramePaste,
+                    icon: const Icon(Icons.paste_rounded, size: 18),
+                    label: const Text('Paste Frame Text'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_warningMessage != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              key: const ValueKey('qr_receive_warning_banner'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.errorContainer,
+                borderRadius: BorderRadius.circular(layout.cardRadius),
+              ),
+              child: Text(
+                _warningMessage!,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onErrorContainer,
+                ),
+              ),
+            ),
+          ],
+          if (_decoding) ...[
+            const SizedBox(height: 24),
+            const Center(child: CircularProgressIndicator()),
+          ],
+          if (_decodedBundle != null) ...[
+            const SizedBox(height: 16),
+            _ReceivedBundleSummaryCard(
+              bundle: _decodedBundle!,
+              importing: _importing,
+              importResultMessage: _importResultMessage,
+              onImport: _importReceivedBundle,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ReceivedBundleSummaryCard extends StatelessWidget {
+  const _ReceivedBundleSummaryCard({
+    required this.bundle,
+    required this.importing,
+    required this.importResultMessage,
+    required this.onImport,
+  });
+
+  final FhirBundle bundle;
+  final bool importing;
+  final String? importResultMessage;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final clinical = context.clinicalColors;
+    final layout = context.layoutTokens;
+
+    final patients = bundle.entries.whereType<FhirPatient>().toList();
+    final reports = bundle.entries.whereType<FhirDiagnosticReport>().toList();
+    final observations = bundle.entries.whereType<FhirObservation>().toList();
+
+    final patientNames = patients.isEmpty
+        ? 'Active profile'
+        : patients.map((p) => p.displayName).join(', ');
+
+    return Card(
+      key: const ValueKey('qr_receive_review_card'),
+      child: Padding(
+        padding: EdgeInsets.all(layout.cardPadding),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Ready to Import', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text('Profile: $patientNames', style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 4),
+            Text(
+              '${reports.length} reports · ${observations.length} lab metrics',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 14),
+            if (importResultMessage != null)
+              Container(
+                key: const ValueKey('qr_receive_import_success'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: clinical.normalBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  importResultMessage!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: clinical.normalFg,
+                  ),
+                ),
+              )
+            else
+              FilledButton.icon(
+                key: const ValueKey('qr_receive_import_button'),
+                onPressed: importing ? null : onImport,
+                icon: const Icon(Icons.download_done_rounded),
+                label: const Text('Import Records'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

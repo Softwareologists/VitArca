@@ -1,0 +1,623 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:open_health/core/errors/app_failure.dart';
+import 'package:open_health/core/fhir/fhir_provenance.dart';
+import 'package:open_health/core/fhir/fhir_record_repository.dart';
+import 'package:open_health/core/fhir/fhir_resources.dart';
+import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:open_health/core/fhir/drift_fhir_record_repository.dart';
+import 'package:open_health/core/normalization/metric_normalizer.dart';
+import 'package:open_health/core/security/aes_256_gcm.dart';
+import 'package:open_health/core/security/pbkdf2.dart';
+import 'package:open_health/core/storage/attachment_blob_store.dart';
+import 'package:open_health/core/storage/compressed_payload_codec.dart';
+import 'package:open_health/core/storage/database/app_database.dart';
+import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
+import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/backup/domain/backup_models.dart';
+import 'package:open_health/features/backup/domain/encrypted_backup_service.dart';
+import 'package:open_health/features/backup/domain/fhir_bundle_service.dart';
+import 'package:open_health/features/profiles/data/drift_profile_repository.dart';
+import 'package:path/path.dart' as p;
+
+import '../../support/host_sqlcipher.dart';
+import '../../support/host_zstd_codec.dart';
+
+class _VaultHarness {
+  _VaultHarness({
+    required this.tempDir,
+    required this.db,
+    required this.codec,
+    required this.attachmentStore,
+    required this.fhirRepo,
+    required this.profileRepo,
+    required this.bundleService,
+    required this.backupService,
+  });
+
+  final Directory tempDir;
+  final AppDatabase db;
+  final HostZstdCompressionCodec codec;
+  final AttachmentBlobStore attachmentStore;
+  final DriftFhirRecordRepository fhirRepo;
+  final DriftProfileRepository profileRepo;
+  final FhirBundleService bundleService;
+  final EncryptedBackupService backupService;
+
+  static Future<_VaultHarness> open({DateTime Function()? nowProvider}) async {
+    final tempDir = await Directory.systemTemp.createTemp('openhealth_t14_');
+    final db = AppDatabase(
+      await openEncryptedExecutor(
+        file: File(p.join(tempDir.path, 'vault.db')),
+        passphrase: 'test-vault-passphrase',
+        runInBackground: false,
+      ),
+    );
+    final codec = HostZstdCompressionCodec();
+    final payloadCodec = CompressedPayloadCodec(codec);
+    final attachmentStore = AttachmentBlobStore(db, codec);
+    final fhirRepo = DriftFhirRecordRepository(
+      db: db,
+      payloadCodec: payloadCodec,
+      normalizer: MetricNormalizer(),
+    );
+    final profileRepo = DriftProfileRepository(
+      db: db,
+      payloadCodec: payloadCodec,
+      attachmentStore: attachmentStore,
+    );
+    final bundleService = FhirBundleService(
+      fhirRepository: fhirRepo,
+      profileRepository: profileRepo,
+      attachmentStore: attachmentStore,
+      nowProvider: nowProvider,
+    );
+    final backupService = EncryptedBackupService(
+      fhirBundleService: bundleService,
+      profileRepository: profileRepo,
+      attachmentStore: attachmentStore,
+      compressionCodec: codec,
+      pbkdf2Iterations: 500,
+      nowProvider: nowProvider,
+    );
+    return _VaultHarness(
+      tempDir: tempDir,
+      db: db,
+      codec: codec,
+      attachmentStore: attachmentStore,
+      fhirRepo: fhirRepo,
+      profileRepo: profileRepo,
+      bundleService: bundleService,
+      backupService: backupService,
+    );
+  }
+
+  Future<void> dispose() async {
+    await db.close();
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  }
+}
+
+Future<({String pdfSha, Uint8List pdfBytes})> _seedSampleVault(
+  _VaultHarness vault,
+) async {
+  const patient1 = FhirPatient(
+    id: 'patient-priya',
+    displayName: 'Priya Sharma',
+    birthDate: '1990-03-14',
+    gender: 'female',
+    relationship: 'self',
+    provenance: SourceProvenance(
+      sourceType: RecordSourceType.manual,
+      sourceName: 'OpenHealth Profile',
+    ),
+  );
+  const patient2 = FhirPatient(
+    id: 'patient-aarav',
+    displayName: 'Aarav Sharma',
+    birthDate: '2016-09-21',
+    gender: 'male',
+    relationship: 'child',
+    provenance: SourceProvenance(
+      sourceType: RecordSourceType.manual,
+      sourceName: 'OpenHealth Profile',
+    ),
+  );
+  await vault.profileRepo.createProfile(patient1);
+  await vault.profileRepo.createProfile(patient2);
+  await vault.profileRepo.setActiveProfileId(patient2.id);
+
+  final pdfBytes = Uint8List.fromList(
+    utf8.encode('%PDF-1.4\n% Sample Quest Lab Report\n1 0 obj <<>> endobj\n'),
+  );
+  final storedMeta = (await vault.attachmentStore.put(
+    bytes: pdfBytes,
+    mimeType: 'application/pdf',
+  ) as Success<StoredAttachmentMeta>).value;
+
+  const labProv = SourceProvenance(
+    sourceType: RecordSourceType.labPdf,
+    sourceName: 'Quest Diagnostics',
+  );
+
+  final oldReport = FhirDiagnosticReport(
+    id: 'rep-old',
+    patientId: patient1.id,
+    title: 'Annual Metabolic 2024',
+    effectiveDateTime: DateTime.utc(2024, 6, 1, 9, 0),
+    observationIds: const ['obs-old-glu'],
+    provenance: labProv,
+  );
+  final oldObs = FhirObservation(
+    id: 'obs-old-glu',
+    patientId: patient1.id,
+    reportId: 'rep-old',
+    code: const FhirCodeableConcept(
+      coding: [FhirCoding(system: 'http://loinc.org', code: '2345-7')],
+      text: 'Glucose',
+    ),
+    effectiveDateTime: DateTime.utc(2024, 6, 1, 9, 0),
+    valueQuantity: const FhirQuantity(value: 92, unit: 'mg/dL'),
+    referenceRange: const [
+      FhirReferenceRange(
+        low: FhirQuantity(value: 70, unit: 'mg/dL'),
+        high: FhirQuantity(value: 99, unit: 'mg/dL'),
+      ),
+    ],
+    interpretation: ObservationInterpretation.normal,
+    provenance: labProv,
+  );
+  await vault.fhirRepo.saveDiagnosticReport(
+    report: oldReport,
+    observations: [oldObs],
+  );
+
+  final recentReport = FhirDiagnosticReport(
+    id: 'rep-recent',
+    patientId: patient1.id,
+    title: 'Lipid & Sugar Panel',
+    effectiveDateTime: DateTime.utc(2026, 10, 15, 8, 30),
+    observationIds: const ['obs-recent-glu', 'obs-recent-ldl'],
+    attachmentSha256: storedMeta.sha256,
+    provenance: labProv,
+  );
+  final recentGlu = FhirObservation(
+    id: 'obs-recent-glu',
+    patientId: patient1.id,
+    reportId: 'rep-recent',
+    code: const FhirCodeableConcept(
+      coding: [FhirCoding(system: 'http://loinc.org', code: '2345-7')],
+      text: 'Fasting Glucose',
+    ),
+    effectiveDateTime: DateTime.utc(2026, 10, 15, 8, 30),
+    valueQuantity: const FhirQuantity(value: 112, unit: 'mg/dL'),
+    referenceRange: const [
+      FhirReferenceRange(
+        low: FhirQuantity(value: 70, unit: 'mg/dL'),
+        high: FhirQuantity(value: 99, unit: 'mg/dL'),
+      ),
+    ],
+    interpretation: ObservationInterpretation.high,
+    provenance: labProv,
+  );
+  final recentLdl = FhirObservation(
+    id: 'obs-recent-ldl',
+    patientId: patient1.id,
+    reportId: 'rep-recent',
+    code: const FhirCodeableConcept(
+      coding: [FhirCoding(system: 'http://loinc.org', code: '2089-1')],
+      text: 'LDL Cholesterol',
+    ),
+    effectiveDateTime: DateTime.utc(2026, 10, 15, 8, 30),
+    valueQuantity: const FhirQuantity(value: 118, unit: 'mg/dL'),
+    interpretation: ObservationInterpretation.normal,
+    provenance: labProv,
+  );
+  await vault.fhirRepo.saveDiagnosticReport(
+    report: recentReport,
+    observations: [recentGlu, recentLdl],
+  );
+
+  final childReport = FhirDiagnosticReport(
+    id: 'rep-child',
+    patientId: patient2.id,
+    title: 'Pediatric CBC',
+    effectiveDateTime: DateTime.utc(2026, 11, 2, 10, 0),
+    observationIds: const ['obs-child-hb'],
+    provenance: labProv,
+  );
+  final childHb = FhirObservation(
+    id: 'obs-child-hb',
+    patientId: patient2.id,
+    reportId: 'rep-child',
+    code: const FhirCodeableConcept(
+      coding: [FhirCoding(system: 'http://loinc.org', code: '718-7')],
+      text: 'Hemoglobin',
+    ),
+    effectiveDateTime: DateTime.utc(2026, 11, 2, 10, 0),
+    valueQuantity: const FhirQuantity(value: 12.6, unit: 'g/dL'),
+    interpretation: ObservationInterpretation.normal,
+    provenance: labProv,
+  );
+  await vault.fhirRepo.saveDiagnosticReport(
+    report: childReport,
+    observations: [childHb],
+  );
+
+  return (pdfSha: storedMeta.sha256, pdfBytes: pdfBytes);
+}
+
+void main() {
+  setUpAll(() {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    registerHostSqlCipher();
+  });
+
+  group('FHIR R4 Bundle export and import', () {
+    test('exports valid FHIR R4 Bundle with scope filtering and DocumentReference metadata', () async {
+      final fixedNow = DateTime.utc(2026, 12, 1);
+      final vault = await _VaultHarness.open(nowProvider: () => fixedNow);
+      addTearDown(vault.dispose);
+
+      final seeded = await _seedSampleVault(vault);
+
+      final allResult = await vault.bundleService.exportProfileBundle(
+        profileId: 'patient-priya',
+        scope: ExportScope.allRecords,
+      );
+      expect(allResult, isA<Success<FhirBundle>>());
+      final allBundle = (allResult as Success<FhirBundle>).value;
+      final allJson = allBundle.toJson();
+      expect(allJson['resourceType'], 'Bundle');
+      expect(allJson['type'], 'collection');
+      expect(allBundle.entries.whereType<FhirPatient>(), hasLength(1));
+      expect(allBundle.entries.whereType<FhirDiagnosticReport>(), hasLength(2));
+      expect(allBundle.entries.whereType<FhirObservation>(), hasLength(3));
+      final docRefs = allBundle.entries
+          .whereType<FhirDocumentReference>()
+          .toList();
+      expect(docRefs, hasLength(1));
+      expect(docRefs.single.sha256, seeded.pdfSha);
+
+      final yearResult = await vault.bundleService.exportProfileBundle(
+        profileId: 'patient-priya',
+        scope: ExportScope.last12Months,
+      );
+      final yearBundle = (yearResult as Success<FhirBundle>).value;
+      expect(
+        yearBundle.entries.whereType<FhirDiagnosticReport>().map((r) => r.id),
+        ['rep-recent'],
+      );
+      expect(yearBundle.entries.whereType<FhirObservation>(), hasLength(2));
+
+      final latestResult = await vault.bundleService.exportProfileBundle(
+        profileId: 'patient-priya',
+        scope: ExportScope.latestSummary,
+      );
+      final latestBundle = (latestResult as Success<FhirBundle>).value;
+      expect(
+        latestBundle.entries.whereType<FhirDiagnosticReport>().map((r) => r.id),
+        ['rep-recent'],
+      );
+    });
+
+    test('imports external FHIR R4 Bundle without OpenHealth meta and skips duplicates in mergeKeepExisting', () async {
+      final vault = await _VaultHarness.open();
+      addTearDown(vault.dispose);
+
+      final externalJson = jsonEncode({
+        'resourceType': 'Bundle',
+        'id': 'external-clinic-bundle',
+        'type': 'collection',
+        'timestamp': '2026-12-10T10:00:00Z',
+        'entry': [
+          {
+            'resource': {
+              'resourceType': 'Patient',
+              'id': 'ext-patient-1',
+              'name': [
+                {'text': 'Meera Nair'},
+              ],
+              'birthDate': '1985-07-09',
+            },
+          },
+          {
+            'resource': {
+              'resourceType': 'DiagnosticReport',
+              'id': 'ext-report-1',
+              'status': 'final',
+              'code': {'text': 'Thyroid Panel'},
+              'subject': {'reference': 'Patient/ext-patient-1'},
+              'effectiveDateTime': '2026-12-09T09:00:00Z',
+              'result': [
+                {'reference': 'Observation/ext-obs-1'},
+              ],
+            },
+          },
+          {
+            'resource': {
+              'resourceType': 'Observation',
+              'id': 'ext-obs-1',
+              'status': 'final',
+              'code': {
+                'coding': [
+                  {'system': 'http://loinc.org', 'code': '3016-3'},
+                ],
+                'text': 'TSH',
+              },
+              'subject': {'reference': 'Patient/ext-patient-1'},
+              'effectiveDateTime': '2026-12-09T09:00:00Z',
+              'valueQuantity': {'value': 2.4, 'unit': 'mIU/L'},
+            },
+          },
+        ],
+      });
+
+      final decoded = vault.bundleService.decodeBundleJson(externalJson);
+      expect(decoded, isA<Success<FhirBundle>>());
+      final bundle = (decoded as Success<FhirBundle>).value;
+
+      final firstImport = await vault.bundleService.importBundle(
+        bundle,
+        mode: BackupRestoreMode.mergeKeepExisting,
+      );
+      expect(firstImport, isA<Success<BackupRestoreSummary>>());
+      final firstSummary = (firstImport as Success<BackupRestoreSummary>).value;
+      expect(firstSummary.profilesImported, 1);
+      expect(firstSummary.reportsImported, 1);
+      expect(firstSummary.observationsImported, 1);
+
+      final secondImport = await vault.bundleService.importBundle(
+        bundle,
+        mode: BackupRestoreMode.mergeKeepExisting,
+      );
+      final secondSummary =
+          (secondImport as Success<BackupRestoreSummary>).value;
+      expect(secondSummary.profilesSkipped, 1);
+      expect(secondSummary.reportsSkipped, 1);
+      expect(secondSummary.observationsSkipped, 1);
+    });
+  });
+
+  group('Encrypted .ohbackup archive', () {
+    test('wipe-and-restore preserves all profiles, observations, active profile, and PDF attachments', () async {
+      final source = await _VaultHarness.open();
+      addTearDown(source.dispose);
+      final seeded = await _seedSampleVault(source);
+
+      final backupResult = await source.backupService.createEncryptedBackup(
+        passphrase: 'correct-horse-battery',
+        includeAttachments: true,
+      );
+      expect(backupResult, isA<Success<BackupCreationResult>>());
+      final created = (backupResult as Success<BackupCreationResult>).value;
+      expect(created.profileCount, 2);
+      expect(created.reportCount, 3);
+      expect(created.observationCount, 4);
+      expect(created.attachmentCount, 1);
+
+      final header = source.backupService.inspectHeader(created.bytes);
+      expect(header, isA<Success<BackupArchiveHeader>>());
+      expect(
+        (header as Success<BackupArchiveHeader>).value.hasAttachments,
+        isTrue,
+      );
+
+      // Fresh wiped vault.
+      final target = await _VaultHarness.open();
+      addTearDown(target.dispose);
+
+      final restoreResult = await target.backupService.restoreEncryptedBackup(
+        archiveBytes: created.bytes,
+        passphrase: 'correct-horse-battery',
+        mode: BackupRestoreMode.replaceAll,
+      );
+      expect(restoreResult, isA<Success<BackupRestoreSummary>>());
+      final summary = (restoreResult as Success<BackupRestoreSummary>).value;
+      expect(summary.profilesImported, 2);
+      expect(summary.reportsImported, 3);
+      expect(summary.observationsImported, 4);
+      expect(summary.attachmentsRestored, 1);
+
+      final profiles =
+          (await target.profileRepo.listProfiles() as Success<List<dynamic>>)
+              .value;
+      expect(profiles, hasLength(2));
+      final activeId =
+          (await target.profileRepo.getActiveProfileId() as Success<String?>)
+              .value;
+      expect(activeId, 'patient-aarav');
+
+      final restoredPdf = await target.attachmentStore.get(seeded.pdfSha);
+      expect(restoredPdf, isA<Success<Uint8List>>());
+      expect(
+        (restoredPdf as Success<Uint8List>).value,
+        equals(seeded.pdfBytes),
+      );
+
+      final priyaObs = (await target.fhirRepo.listObservationsForProfile(
+        'patient-priya',
+      ) as Success<List<dynamic>>).value;
+      final aaravObs = (await target.fhirRepo.listObservationsForProfile(
+        'patient-aarav',
+      ) as Success<List<dynamic>>).value;
+      expect(priyaObs, hasLength(3));
+      expect(aaravObs, hasLength(1));
+    });
+
+    test(
+      'backup without attachments restores cleanly without SQLite FK errors',
+      () async {
+        final source = await _VaultHarness.open();
+        addTearDown(source.dispose);
+        await _seedSampleVault(source);
+
+        final backupResult = await source.backupService.createEncryptedBackup(
+          passphrase: 'no-pdf-passphrase',
+          includeAttachments: false,
+        );
+        final created = (backupResult as Success<BackupCreationResult>).value;
+        expect(created.attachmentCount, 0);
+
+        final target = await _VaultHarness.open();
+        addTearDown(target.dispose);
+
+        final restoreResult = await target.backupService.restoreEncryptedBackup(
+          archiveBytes: created.bytes,
+          passphrase: 'no-pdf-passphrase',
+          mode: BackupRestoreMode.replaceAll,
+        );
+        expect(restoreResult, isA<Success<BackupRestoreSummary>>());
+        final summary = (restoreResult as Success<BackupRestoreSummary>).value;
+        expect(summary.reportsImported, 3);
+        expect(summary.attachmentsRestored, 0);
+
+        final reportWithObs = await target.fhirRepo.getReportWithObservations(
+          'rep-recent',
+          profileId: 'patient-priya',
+        );
+        expect(reportWithObs, isA<Success<ReportWithObservations?>>());
+        final loaded =
+            (reportWithObs as Success<ReportWithObservations?>).value!;
+        expect(loaded.report.attachmentSha256, isNull);
+        expect(loaded.observations, hasLength(2));
+      },
+    );
+
+    test(
+      'rejects wrong passphrase and tampered archive bytes cleanly',
+      () async {
+        final vault = await _VaultHarness.open();
+        addTearDown(vault.dispose);
+        await _seedSampleVault(vault);
+
+        final created = (await vault.backupService.createEncryptedBackup(
+          passphrase: 'right-passphrase',
+        ) as Success<BackupCreationResult>).value;
+
+        final target = await _VaultHarness.open();
+        addTearDown(target.dispose);
+
+        final wrongPass = await target.backupService.restoreEncryptedBackup(
+          archiveBytes: created.bytes,
+          passphrase: 'wrong-passphrase',
+        );
+        expect(wrongPass, isA<Failure<BackupRestoreSummary>>());
+        expect((wrongPass as Failure).error, isA<AuthFailure>());
+
+        final tamperedBytes = Uint8List.fromList(created.bytes);
+        tamperedBytes[tamperedBytes.length - 1] ^= 0x01;
+        final tamperedRestore = await target.backupService
+            .restoreEncryptedBackup(
+              archiveBytes: tamperedBytes,
+              passphrase: 'right-passphrase',
+            );
+        expect(tamperedRestore, isA<Failure<BackupRestoreSummary>>());
+        expect((tamperedRestore as Failure).error, isA<AuthFailure>());
+
+        final badHeaderBytes = Uint8List.fromList(created.bytes)..[0] = 0x00;
+        final badHeaderRestore = await target.backupService
+            .restoreEncryptedBackup(
+              archiveBytes: badHeaderBytes,
+              passphrase: 'right-passphrase',
+            );
+        expect(badHeaderRestore, isA<Failure<BackupRestoreSummary>>());
+        expect((badHeaderRestore as Failure).error, isA<ValidationFailure>());
+      },
+    );
+
+    test(
+      'rejects backup with corrupted attachment SHA-256 without mutating vault',
+      () async {
+        final vault = await _VaultHarness.open();
+        addTearDown(vault.dispose);
+        await _seedSampleVault(vault);
+
+        final payload = jsonEncode({
+          'schemaVersion': 1,
+          'createdAt': '2026-12-15T00:00:00Z',
+          'bundle': FhirBundle(
+            id: 'b-corrupt-att',
+            timestamp: DateTime.utc(2026, 12, 15),
+            entries: const [
+              FhirPatient(
+                id: 'patient-corrupt',
+                displayName: 'Should Not Persist',
+                provenance: SourceProvenance(
+                  sourceType: RecordSourceType.manual,
+                  sourceName: 'OpenHealth Profile',
+                ),
+              ),
+            ],
+          ).toJson(),
+          'attachments': [
+            {
+              'sha256': '0' * 64,
+              'mimeType': 'application/pdf',
+              'originalSizeBytes': 4,
+              'dataBase64': base64Encode([1, 2, 3, 4]),
+            },
+          ],
+        });
+
+        final compressed = (await vault.codec.compress(
+          Uint8List.fromList(utf8.encode(payload)),
+        ) as Success<Uint8List>).value;
+
+        // Build a valid OHBK v1 header matching EncryptedBackupService.
+        final header = Uint8List(45);
+        header.setRange(0, 4, [0x4f, 0x48, 0x42, 0x4b]);
+        ByteData.sublistView(header)
+          ..setUint16(4, 1, Endian.big)
+          ..setUint32(10, 500, Endian.big);
+        header[6] = 1;
+        header[7] = 1;
+        header[8] = 1;
+        header[9] = 1;
+        header[14] = 16;
+        header[31] = 12;
+        header[44] = 16;
+
+        final salt = Uint8List.sublistView(header, 15, 31);
+        final nonce = Uint8List.sublistView(header, 32, 44);
+        final key = pbkdf2HmacSha256(
+          password: utf8.encode('vault-pass'),
+          salt: salt,
+          iterations: 500,
+          derivedKeyLength: 32,
+        );
+        final enc = const Aes256Gcm().encrypt(
+          key: key,
+          nonce: nonce,
+          plaintext: compressed,
+          aad: header,
+        );
+        final archive = Uint8List.fromList([
+          ...header,
+          ...enc.ciphertext,
+          ...enc.tag,
+        ]);
+
+        final restore = await vault.backupService.restoreEncryptedBackup(
+          archiveBytes: archive,
+          passphrase: 'vault-pass',
+          mode: BackupRestoreMode.replaceAll,
+        );
+        expect(restore, isA<Failure<BackupRestoreSummary>>());
+        expect((restore as Failure).error, isA<ValidationFailure>());
+
+        // Existing vault data remains untouched.
+        final profiles =
+            (await vault.profileRepo.listProfiles() as Success<List<dynamic>>)
+                .value;
+        expect(profiles, hasLength(2));
+      },
+    );
+  });
+}

@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/app_shell.dart';
 import 'package:open_health/core/normalization/unit_preferences_providers.dart';
 import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/backup/presentation/backup_controller.dart';
+import 'package:open_health/features/backup/presentation/backup_restore_screen.dart';
 import 'package:open_health/features/import/domain/import_review_models.dart';
 import 'package:open_health/features/import/presentation/pdf_import_review_screen.dart';
 import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
@@ -16,6 +18,8 @@ import 'package:open_health/features/profiles/presentation/manage_profiles_scree
 import 'package:open_health/features/profiles/presentation/onboarding_profile_screen.dart';
 import 'package:open_health/features/profiles/presentation/profile_switcher_sheet.dart';
 import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:open_health/features/qr_transfer/presentation/qr_receive_screen.dart';
+import 'package:open_health/features/qr_transfer/presentation/qr_send_screen.dart';
 import 'package:open_health/features/records/domain/records_models.dart';
 import 'package:open_health/features/records/presentation/overview_screen.dart';
 import 'package:open_health/features/records/presentation/records_controller.dart';
@@ -125,6 +129,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AppLockSettingsScreen(),
       ),
       GoRoute(
+        path: '/settings/backup',
+        builder: (context, state) => const _BackupRestoreRoute(),
+      ),
+      GoRoute(
+        path: '/qr/send',
+        builder: (context, state) => _QrSendRoute(args: state.extra),
+      ),
+      GoRoute(
+        path: '/qr/receive',
+        builder: (context, state) => const _QrReceiveRoute(),
+      ),
+      GoRoute(
         path: '/records/:reportId',
         builder: (context, state) =>
             _ReportDetailRoute(reportId: state.pathParameters['reportId']!),
@@ -156,6 +172,45 @@ final routerProvider = Provider<GoRouter>((ref) {
 
 void _showComingSoonMessage(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
+Future<void> _refreshAfterHealthDataImport(WidgetRef ref) async {
+  await ref.read(profilesControllerProvider.notifier).refresh();
+  ref.invalidate(activeProfileReportsProvider);
+  ref.invalidate(recordsTimelineEntriesProvider);
+  ref.invalidate(activeProfileMetricOverviewsProvider);
+  ref.invalidate(trendsOverviewProvider);
+  ref.invalidate(metricTrendDetailProvider);
+  ref.invalidate(learnedTemplatesControllerProvider);
+}
+
+void _openExportShareSheetForProfile(
+  BuildContext context,
+  WidgetRef ref,
+  ProfileSummary activeProfile,
+) {
+  showExportShareSheet(
+    context,
+    profile: activeProfile,
+    filePort: ref.read(backupFilePortProvider),
+    onExportScopedBundle: (scope) async {
+      try {
+        return await ref
+            .read(fhirBundleServicePortProvider)
+            .exportProfileBundle(profileId: activeProfile.id, scope: scope);
+      } on UnimplementedError {
+        return ref
+            .read(fhirRecordRepositoryPortProvider)
+            .exportProfileBundle(activeProfile.id);
+      }
+    },
+    onShareViaDynamicQr: (scope) => context.push(
+      '/qr/send',
+      extra: _QrSendRouteArgs(profile: activeProfile, scope: scope),
+    ),
+    onScanQrToReceive: () => context.push('/qr/receive'),
+    onOpenLocalBackup: () => context.push('/settings/backup'),
+  );
 }
 
 Future<void> _launchPdfImport(BuildContext context, WidgetRef ref) async {
@@ -264,7 +319,7 @@ class _OverviewTab extends ConsumerWidget {
       },
       onExport: () {
         if (activeProfile == null) return;
-        showExportShareSheet(context, profile: activeProfile);
+        _openExportShareSheetForProfile(context, ref, activeProfile);
       },
       onSeeAllRecords: () => context.go('/records'),
       onOpenLatestReport: activeProfile?.latestReportId != null
@@ -482,8 +537,69 @@ class _SettingsTab extends ConsumerWidget {
       },
       onOpenExport: () {
         if (activeProfile == null) return;
-        showExportShareSheet(context, profile: activeProfile);
+        _openExportShareSheetForProfile(context, ref, activeProfile);
       },
+      onOpenLocalBackup: () => context.push('/settings/backup'),
+    );
+  }
+}
+
+class _BackupRestoreRoute extends ConsumerWidget {
+  const _BackupRestoreRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    return BackupRestoreScreen(
+      activeProfileId: activeProfile?.id,
+      onDataImported: () => _refreshAfterHealthDataImport(ref),
+    );
+  }
+}
+
+class _QrReceiveRoute extends ConsumerWidget {
+  const _QrReceiveRoute();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    return QrReceiveScreen(
+      activeProfileId: activeProfile?.id,
+      onDataImported: () => _refreshAfterHealthDataImport(ref),
+    );
+  }
+}
+
+class _QrSendRouteArgs {
+  const _QrSendRouteArgs({required this.profile, required this.scope});
+
+  final ProfileSummary profile;
+  final ExportScope scope;
+}
+
+class _QrSendRoute extends ConsumerWidget {
+  const _QrSendRoute({this.args});
+
+  final Object? args;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final parsed = args is _QrSendRouteArgs ? args as _QrSendRouteArgs : null;
+    final profile = parsed?.profile ?? ref.watch(activeProfileProvider);
+    if (profile == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Dynamic QR Transfer')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Select a profile before sharing via QR.'),
+          ),
+        ),
+      );
+    }
+    return QrSendScreen(
+      profile: profile,
+      initialScope: parsed?.scope ?? ExportScope.latestSummary,
     );
   }
 }

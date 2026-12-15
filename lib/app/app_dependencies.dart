@@ -11,6 +11,8 @@ import 'package:open_health/core/storage/database/app_database.dart';
 import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
 import 'package:open_health/core/storage/storage_providers.dart';
 import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/backup/data/backup_providers.dart';
+import 'package:open_health/features/backup/presentation/backup_controller.dart';
 import 'package:open_health/features/import/domain/report_import_workflow_service.dart';
 import 'package:open_health/features/import/presentation/pdf_import_controller.dart';
 import 'package:open_health/features/ingestion/data/ingestion_providers.dart';
@@ -18,6 +20,8 @@ import 'package:open_health/features/parsing/data/parsing_providers.dart';
 import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
 import 'package:open_health/features/profiles/data/profile_providers.dart';
 import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:open_health/features/qr_transfer/data/qr_transfer_providers.dart';
+import 'package:open_health/features/qr_transfer/presentation/qr_transfer_controller.dart';
 import 'package:open_health/features/records/presentation/records_controller.dart';
 import 'package:open_health/features/security/data/security_feature_providers.dart';
 import 'package:open_health/features/security/presentation/app_lock_controller.dart';
@@ -77,6 +81,24 @@ Future<List<Override>> createAppOverrides() async {
       (ref) => ref.watch(attachmentBlobStoreProvider),
     ),
     pdfEnginePortProvider.overrideWith((ref) => ref.watch(pdfEngineProvider)),
+    backupFilePortProvider.overrideWith(
+      (ref) => ref.watch(backupFilePortConcreteProvider),
+    ),
+    fhirBundleServicePortProvider.overrideWith(
+      (ref) => ref.watch(fhirBundleServiceProvider),
+    ),
+    encryptedBackupServicePortProvider.overrideWith(
+      (ref) => ref.watch(encryptedBackupServiceProvider),
+    ),
+    qrFhirBundleServicePortProvider.overrideWith(
+      (ref) => ref.watch(fhirBundleServiceProvider),
+    ),
+    qrTransferCodecPortProvider.overrideWith(
+      (ref) => ref.watch(qrTransferCodecProvider),
+    ),
+    qrScannerPortProvider.overrideWith(
+      (ref) => ref.watch(qrScannerConcreteProvider),
+    ),
     reportImportWorkflowServicePortProvider.overrideWith(
       (ref) => ReportImportWorkflowService(
         pdfIngestionService: ref.watch(pdfIngestionServiceProvider),

@@ -17,6 +17,7 @@ class SettingsScreen extends StatelessWidget {
     required this.onOpenLearnedTemplates,
     required this.onToggleKeepPdfs,
     required this.onOpenExport,
+    this.onOpenLocalBackup,
     this.appLockEnabled = false,
     this.onOpenAppLock,
   });
@@ -31,6 +32,7 @@ class SettingsScreen extends StatelessWidget {
   final VoidCallback onOpenLearnedTemplates;
   final ValueChanged<bool> onToggleKeepPdfs;
   final VoidCallback onOpenExport;
+  final VoidCallback? onOpenLocalBackup;
   final bool appLockEnabled;
   final VoidCallback? onOpenAppLock;
 
@@ -193,11 +195,23 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 18),
           const _SectionHeader(title: 'Sharing & Data'),
           Card(
-            child: _SettingsRow(
-              icon: Icons.ios_share_rounded,
-              title: 'Export & Share',
-              subtitle: 'Doctor PDF, Dynamic QR, or Health File',
-              onTap: onOpenExport,
+            child: Column(
+              children: [
+                _SettingsRow(
+                  icon: Icons.ios_share_rounded,
+                  title: 'Export & Share',
+                  subtitle: 'Doctor PDF, Dynamic QR, or Health File',
+                  onTap: onOpenExport,
+                ),
+                Divider(height: 1, color: colors.outlineVariant),
+                _SettingsRow(
+                  key: const ValueKey('settings_local_backup_row'),
+                  icon: Icons.save_alt_rounded,
+                  title: 'Local Backup & Restore',
+                  subtitle: 'Encrypted backup files and FHIR R4 portability',
+                  onTap: onOpenLocalBackup ?? () {},
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 18),
