@@ -8,6 +8,12 @@ import 'package:sqlite3/sqlite3.dart';
 
 bool _sqlCipherInitialized = false;
 
+void _setupSqlCipherInBackgroundIsolate() {
+  if (Platform.isAndroid) {
+    open.overrideFor(OperatingSystem.android, openCipherOnAndroid);
+  }
+}
+
 Future<void> ensureSqlCipherLoaded() async {
   if (_sqlCipherInitialized) return;
 
@@ -43,7 +49,11 @@ Future<QueryExecutor> openEncryptedExecutor({
   }
 
   if (runInBackground) {
-    return NativeDatabase.createInBackground(file, setup: configureDatabase);
+    return NativeDatabase.createInBackground(
+      file,
+      setup: configureDatabase,
+      isolateSetup: _setupSqlCipherInBackgroundIsolate,
+    );
   }
   return NativeDatabase(file, setup: configureDatabase);
 }
