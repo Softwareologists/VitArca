@@ -2,21 +2,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
 import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_record_repository.dart';
 import 'package:open_health/core/widgets/clinical_status_badge.dart';
-import 'package:open_health/core/widgets/profile_avatar.dart';
 import 'package:open_health/features/profiles/domain/profile_models.dart';
+import 'package:open_health/features/trends/domain/trend_models.dart';
+import 'package:open_health/features/trends/presentation/trend_line_chart.dart';
 
 class TrendsScreen extends StatelessWidget {
   const TrendsScreen({
     super.key,
     required this.activeProfile,
-    required this.metricsAsync,
+    required this.overviewAsync,
+    required this.filter,
+    required this.onFilterChanged,
+    required this.onOpenMetric,
     required this.onRefresh,
   });
 
   final ProfileSummary? activeProfile;
-  final AsyncValue<List<ProfileMetricOverview>> metricsAsync;
+  final AsyncValue<TrendsOverviewData> overviewAsync;
+  final TrendFilterMode filter;
+  final ValueChanged<TrendFilterMode> onFilterChanged;
+  final ValueChanged<String> onOpenMetric;
   final VoidCallback onRefresh;
 
   @override
@@ -26,21 +32,27 @@ class TrendsScreen extends StatelessWidget {
     final clinical = context.clinicalColors;
     final layout = context.layoutTokens;
 
+    final overviewData = overviewAsync.valueOrNull;
+    final subtitleText = activeProfile == null
+        ? null
+        : (overviewData != null && overviewData.totalMetricCount > 0
+              ? '${activeProfile!.displayName} · '
+                    '${overviewData.totalMetricCount} '
+                    '${overviewData.totalMetricCount == 1 ? 'metric' : 'metrics'}'
+              : activeProfile!.displayName);
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Trends'),
-            if (activeProfile != null)
-              Text(
-                activeProfile!.displayName,
-                style: theme.textTheme.bodySmall,
-              ),
+            if (subtitleText != null)
+              Text(subtitleText, style: theme.textTheme.bodySmall),
           ],
         ),
       ),
-      body: metricsAsync.when(
+      body: overviewAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) {
           final message = error is AppFailure
@@ -63,8 +75,8 @@ class TrendsScreen extends StatelessWidget {
             ),
           );
         },
-        data: (metrics) {
-          if (metrics.isEmpty) {
+        data: (overview) {
+          if (overview.isEmpty) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(28),
@@ -96,93 +108,252 @@ class TrendsScreen extends StatelessWidget {
             );
           }
 
-          return ListView.separated(
+          return ListView(
             padding: EdgeInsets.fromLTRB(
               layout.pageHorizontalPadding,
-              8,
+              4,
               layout.pageHorizontalPadding,
               24,
             ),
-            itemCount: metrics.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final item = metrics[index];
-              final valueDisplay = item.latestValue != null
-                  ? _formatNumber(item.latestValue!)
-                  : (item.latestValueText ?? '—');
-              final readingsLabel = item.observationCount == 1
-                  ? '1 reading'
-                  : '${item.observationCount} readings';
-
-              return Card(
-                child: Padding(
-                  padding: EdgeInsets.all(layout.cardPadding),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  item.displayName,
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '$readingsLabel · Latest ${formatShortDate(item.latestDate)}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ClinicalStatusBadge.fromInterpretation(
-                            colors: clinical,
-                            interpretation: item.interpretation,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      RichText(
-                        text: TextSpan(
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                          children: [
-                            TextSpan(text: valueDisplay),
-                            if (item.unit != null && item.unit!.isNotEmpty)
-                              TextSpan(
-                                text: ' ${item.unit}',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('trends_filter_all'),
+                    label: const Text('All'),
+                    selected: filter == TrendFilterMode.all,
+                    onSelected: (_) => onFilterChanged(TrendFilterMode.all),
                   ),
-                ),
-              );
-            },
+                  ChoiceChip(
+                    key: const ValueKey('trends_filter_out_of_range'),
+                    label: Text(
+                      overview.flaggedMetricCount > 0
+                          ? 'Out of range · ${overview.flaggedMetricCount}'
+                          : 'Out of range',
+                    ),
+                    selected: filter == TrendFilterMode.outOfRange,
+                    onSelected: (_) =>
+                        onFilterChanged(TrendFilterMode.outOfRange),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (overview.panels.isEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      children: [
+                        Text(
+                          'No out-of-range metrics',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'All latest readings are within normal reference limits.',
+                          style: theme.textTheme.bodySmall,
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: () => onFilterChanged(TrendFilterMode.all),
+                          child: const Text('Show all metrics'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                for (var p = 0; p < overview.panels.length; p++) ...[
+                  if (p > 0) const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
+                    child: Text(
+                      overview.panels[p].panelName.toUpperCase(),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        letterSpacing: 0.7,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  for (
+                    var m = 0;
+                    m < overview.panels[p].metrics.length;
+                    m++
+                  ) ...[
+                    if (m > 0) const SizedBox(height: 10),
+                    _TrendMetricCard(
+                      metric: overview.panels[p].metrics[m],
+                      clinical: clinical,
+                      onTap: () => onOpenMetric(
+                        overview.panels[p].metrics[m].canonicalCode,
+                      ),
+                    ),
+                  ],
+                ],
+            ],
           );
         },
       ),
     );
   }
+}
 
-  static String _formatNumber(double value) {
-    if (value == value.roundToDouble()) {
-      return value.toInt().toString();
+class _TrendMetricCard extends StatelessWidget {
+  const _TrendMetricCard({
+    required this.metric,
+    required this.clinical,
+    required this.onTap,
+  });
+
+  final TrendMetricCardData metric;
+  final AppClinicalColors clinical;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final layout = context.layoutTokens;
+    final readingsLabel = metric.readingCount == 1
+        ? '1 reading'
+        : '${metric.readingCount} readings';
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('trend_metric_card_${metric.canonicalCode}'),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      metric.displayName,
+                      style: theme.textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    RichText(
+                      text: TextSpan(
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        children: [
+                          TextSpan(text: metric.formattedLatestValue),
+                          if (metric.latestUnit != null &&
+                              metric.latestUnit!.isNotEmpty)
+                            TextSpan(
+                              text: ' ${metric.latestUnit}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (metric.latestInterpretation != null)
+                          ClinicalStatusBadge.fromInterpretation(
+                            colors: clinical,
+                            interpretation: metric.latestInterpretation,
+                          ),
+                        Text(
+                          '$readingsLabel · ${_formatMonthYear(metric.latestDate)}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              _buildTrailingVisual(context, layout),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTrailingVisual(BuildContext context, AppLayoutTokens layout) {
+    final theme = Theme.of(context);
+    if (metric.kind == TrendMetricKind.qualitative) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < metric.qualitativeChips.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Tooltip(
+              message: metric.qualitativeChips[i].label,
+              child: Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: metric.qualitativeChips[i].isFlagged
+                      ? clinical.reviewBg
+                      : clinical.normalBg,
+                  border: Border.all(
+                    color: metric.qualitativeChips[i].isFlagged
+                        ? clinical.reviewFg
+                        : clinical.normalFg,
+                    width: 1.5,
+                  ),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
     }
-    return value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+
+    if (metric.isSingleReading || metric.sparkPoints.length < 2) {
+      return SizedBox(
+        width: 96,
+        child: Text(
+          metric.kind == TrendMetricKind.unconvertibleOnly
+              ? 'Unit cannot be plotted'
+              : 'Import more reports to see a trend',
+          textAlign: TextAlign.right,
+          style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+        ),
+      );
+    }
+
+    return TrendSparkline(points: metric.sparkPoints);
+  }
+
+  static String _formatMonthYear(DateTime date) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final local = date.toLocal();
+    return '${months[local.month - 1]} ${local.year}';
   }
 }

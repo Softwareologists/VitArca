@@ -1,0 +1,664 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:fl_chart/fl_chart.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_health/app/design_tokens.dart';
+import 'package:open_health/features/trends/domain/trend_models.dart';
+
+class TrendSparkline extends StatelessWidget {
+  const TrendSparkline({super.key, required this.points});
+
+  final List<TrendSparkPoint> points;
+
+  @override
+  Widget build(BuildContext context) {
+    if (points.length < 2) {
+      return const SizedBox.shrink();
+    }
+
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final clinical = context.clinicalColors;
+
+    final dataSpots = <FlSpot>[];
+    final yValues = <double>[];
+    for (var i = 0; i < points.length; i++) {
+      final p = points[i];
+      dataSpots.add(FlSpot(i.toDouble(), p.value));
+      yValues.add(p.value);
+      if (p.refLow != null) yValues.add(p.refLow!);
+      if (p.refHigh != null) yValues.add(p.refHigh!);
+    }
+
+    var minY = yValues.reduce(math.min);
+    var maxY = yValues.reduce(math.max);
+    final spanY = maxY - minY;
+    final padY = spanY > 0 ? spanY * 0.15 : math.max(maxY.abs() * 0.15, 1.0);
+    minY -= padY;
+    maxY += padY;
+
+    final bandPair = _buildSparkBandSpots(points, minY: minY, maxY: maxY);
+    final hasBand = bandPair.low.isNotEmpty;
+
+    final bars = <LineChartBarData>[
+      if (hasBand) ...[
+        LineChartBarData(
+          spots: bandPair.low,
+          isCurved: false,
+          barWidth: 0,
+          color: Colors.transparent,
+          dotData: const FlDotData(show: false),
+        ),
+        LineChartBarData(
+          spots: bandPair.high,
+          isCurved: false,
+          barWidth: 0,
+          color: Colors.transparent,
+          dotData: const FlDotData(show: false),
+        ),
+      ],
+      LineChartBarData(
+        spots: dataSpots,
+        isCurved: false,
+        color: colors.primary,
+        barWidth: 1.8,
+        isStrokeCapRound: true,
+        isStrokeJoinRound: true,
+        dotData: FlDotData(
+          show: true,
+          checkToShowDot: (spot, barData) =>
+              spot.x.round() == points.length - 1,
+          getDotPainter: (spot, percent, barData, index) {
+            final status = points.last.status;
+            return _ClinicalMarkerDotPainter(
+              status: status,
+              normalColor: colors.primary,
+              alertColor: clinical.alertFg,
+              noRangeColor: colors.onSurfaceVariant,
+              strokeColor: colors.surface,
+              radius: 3.5,
+              selected: false,
+            );
+          },
+        ),
+      ),
+    ];
+
+    return SizedBox(
+      width: 96,
+      height: 38,
+      child: LineChart(
+        LineChartData(
+          minX: 0,
+          maxX: (points.length - 1).toDouble(),
+          minY: minY,
+          maxY: maxY,
+          clipData: const FlClipData.all(),
+          gridData: const FlGridData(show: false),
+          borderData: FlBorderData(show: false),
+          titlesData: const FlTitlesData(show: false),
+          lineTouchData: const LineTouchData(enabled: false),
+          betweenBarsData: hasBand
+              ? [
+                  BetweenBarsData(
+                    fromIndex: 0,
+                    toIndex: 1,
+                    color: clinical.normalFg.withValues(alpha: 0.14),
+                  ),
+                ]
+              : const [],
+          lineBarsData: bars,
+        ),
+        duration: Duration.zero,
+      ),
+    );
+  }
+
+  static ({List<FlSpot> low, List<FlSpot> high}) _buildSparkBandSpots(
+    List<TrendSparkPoint> points, {
+    required double minY,
+    required double maxY,
+  }) {
+    final low = <FlSpot>[];
+    final high = <FlSpot>[];
+    for (var i = 0; i < points.length; i++) {
+      final p = points[i];
+      if (p.refLow == null && p.refHigh == null) {
+        if (low.isNotEmpty && low.last != FlSpot.nullSpot) {
+          low.add(FlSpot.nullSpot);
+          high.add(FlSpot.nullSpot);
+        }
+        continue;
+      }
+      final xStart = i == 0 ? 0.0 : i - 0.5;
+      final xEnd = i == points.length - 1
+          ? (points.length - 1).toDouble()
+          : i + 0.5;
+      final l = p.refLow ?? minY;
+      final h = p.refHigh ?? maxY;
+      low.add(FlSpot(xStart, l));
+      low.add(FlSpot(xEnd, l));
+      high.add(FlSpot(xStart, h));
+      high.add(FlSpot(xEnd, h));
+    }
+    while (low.isNotEmpty && low.last == FlSpot.nullSpot) {
+      low.removeLast();
+      high.removeLast();
+    }
+    return (low: low, high: high);
+  }
+}
+
+class MetricTrendChart extends StatelessWidget {
+  const MetricTrendChart({
+    super.key,
+    required this.detail,
+    required this.selectedIndex,
+    required this.onSelectPoint,
+  });
+
+  final MetricTrendDetail detail;
+  final int? selectedIndex;
+  final ValueChanged<int> onSelectPoint;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final clinical = context.clinicalColors;
+    final points = detail.visiblePoints;
+
+    if (points.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final bandSpots = _buildSteppedBandSpots(detail.bandSegments);
+    final hasBand = bandSpots.low.isNotEmpty;
+    final dataBarIndex = hasBand ? 2 : 0;
+
+    final dataSpots = [for (final p in points) FlSpot(p.x, p.value)];
+
+    final bandEdgeColor = clinical.normalFg.withValues(alpha: 0.38);
+    final bandFillColor = clinical.normalFg.withValues(alpha: 0.11);
+
+    final bars = <LineChartBarData>[
+      if (hasBand) ...[
+        LineChartBarData(
+          spots: bandSpots.low,
+          isCurved: false,
+          barWidth: 1,
+          dashArray: const [4, 3],
+          color: bandEdgeColor,
+          dotData: const FlDotData(show: false),
+        ),
+        LineChartBarData(
+          spots: bandSpots.high,
+          isCurved: false,
+          barWidth: 1,
+          dashArray: const [4, 3],
+          color: bandEdgeColor,
+          dotData: const FlDotData(show: false),
+        ),
+      ],
+      LineChartBarData(
+        spots: dataSpots,
+        isCurved: false,
+        color: colors.primary,
+        barWidth: points.length > 1 ? 2.2 : 0,
+        isStrokeCapRound: true,
+        isStrokeJoinRound: true,
+        dotData: FlDotData(
+          show: true,
+          getDotPainter: (spot, percent, barData, index) {
+            final status = points[index].status;
+            return _ClinicalMarkerDotPainter(
+              status: status,
+              normalColor: colors.primary,
+              alertColor: clinical.alertFg,
+              noRangeColor: colors.onSurfaceVariant,
+              strokeColor: colors.surface,
+              radius: selectedIndex == index ? 6.0 : 4.5,
+              selected: selectedIndex == index,
+            );
+          },
+        ),
+      ),
+    ];
+
+    final xTicks = _computeXTicks(
+      minX: detail.minX,
+      maxX: detail.maxX,
+      singlePoint: points.length == 1 ? points.first.x : null,
+    );
+
+    final validSelected =
+        selectedIndex != null &&
+        selectedIndex! >= 0 &&
+        selectedIndex! < points.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 220,
+          child: LineChart(
+            LineChartData(
+              minX: detail.minX,
+              maxX: detail.maxX,
+              minY: detail.minY,
+              maxY: detail.maxY,
+              clipData: const FlClipData.none(),
+              gridData: FlGridData(
+                show: true,
+                drawVerticalLine: false,
+                horizontalInterval: detail.yInterval,
+                getDrawingHorizontalLine: (_) =>
+                    FlLine(color: colors.outlineVariant, strokeWidth: 1),
+              ),
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                topTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                rightTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 42,
+                    interval: detail.yInterval,
+                    getTitlesWidget: (value, meta) {
+                      return SideTitleWidget(
+                        meta: meta,
+                        space: 6,
+                        child: Text(
+                          _formatAxisNumber(value),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 11.5,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 26,
+                    getTitlesWidget: (value, meta) {
+                      final label = _matchXTickLabel(value, xTicks);
+                      if (label == null) {
+                        return const SizedBox.shrink();
+                      }
+                      return SideTitleWidget(
+                        meta: meta,
+                        space: 6,
+                        child: Text(
+                          label,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              extraLinesData: ExtraLinesData(
+                verticalLines: [
+                  if (validSelected)
+                    VerticalLine(
+                      x: points[selectedIndex!].x,
+                      color: colors.primary.withValues(alpha: 0.45),
+                      strokeWidth: 1.2,
+                      dashArray: const [3, 3],
+                    ),
+                ],
+              ),
+              lineTouchData: LineTouchData(
+                enabled: true,
+                handleBuiltInTouches: false,
+                touchSpotThreshold: 24,
+                touchCallback: (event, response) {
+                  if (event is! FlTapUpEvent) return;
+                  final spots = response?.lineBarSpots;
+                  if (spots == null || spots.isEmpty) return;
+                  for (final spot in spots) {
+                    if (spot.barIndex == dataBarIndex) {
+                      onSelectPoint(spot.spotIndex);
+                      return;
+                    }
+                  }
+                },
+              ),
+              betweenBarsData: hasBand
+                  ? [
+                      BetweenBarsData(
+                        fromIndex: 0,
+                        toIndex: 1,
+                        color: bandFillColor,
+                      ),
+                    ]
+                  : const [],
+              lineBarsData: bars,
+            ),
+            duration: const Duration(milliseconds: 200),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 14,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (hasBand)
+              _LegendItem(
+                swatch: Container(
+                  width: 14,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: bandFillColor,
+                    border: Border.all(color: bandEdgeColor),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                label: 'Normal range',
+              ),
+            _LegendItem(
+              swatch: _LegendGlyph(
+                status: TrendPointStatus.normal,
+                color: colors.primary,
+              ),
+              label: 'In range',
+            ),
+            _LegendItem(
+              swatch: _LegendGlyph(
+                status: TrendPointStatus.high,
+                color: clinical.alertFg,
+              ),
+              label: 'High',
+            ),
+            _LegendItem(
+              swatch: _LegendGlyph(
+                status: TrendPointStatus.low,
+                color: clinical.alertFg,
+              ),
+              label: 'Low',
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static ({List<FlSpot> low, List<FlSpot> high}) _buildSteppedBandSpots(
+    List<ReferenceBandSegment> segments,
+  ) {
+    final low = <FlSpot>[];
+    final high = <FlSpot>[];
+    for (final seg in segments) {
+      if (!seg.hasBand) {
+        if (low.isNotEmpty && low.last != FlSpot.nullSpot) {
+          low.add(FlSpot.nullSpot);
+          high.add(FlSpot.nullSpot);
+        }
+        continue;
+      }
+      low.add(FlSpot(seg.xStart, seg.low!));
+      low.add(FlSpot(seg.xEnd, seg.low!));
+      high.add(FlSpot(seg.xStart, seg.high!));
+      high.add(FlSpot(seg.xEnd, seg.high!));
+    }
+    while (low.isNotEmpty && low.last == FlSpot.nullSpot) {
+      low.removeLast();
+      high.removeLast();
+    }
+    return (low: low, high: high);
+  }
+
+  static List<({double x, String label})> _computeXTicks({
+    required double minX,
+    required double maxX,
+    double? singlePoint,
+  }) {
+    if (singlePoint != null) {
+      return [(x: singlePoint, label: _formatMonthYear(singlePoint))];
+    }
+    final span = maxX - minX;
+    if (span <= 0) return const [];
+    final ticks = <({double x, String label})>[];
+    const count = 4;
+    for (var i = 0; i < count; i++) {
+      final x = minX + (span * i / (count - 1));
+      ticks.add((x: x, label: _formatMonthYear(x)));
+    }
+    return ticks;
+  }
+
+  static String? _matchXTickLabel(
+    double value,
+    List<({double x, String label})> ticks,
+  ) {
+    if (ticks.isEmpty) return null;
+    if (ticks.length == 1) {
+      final single = ticks.first;
+      return (value - single.x).abs() <= 45 * 86400000.0 ? single.label : null;
+    }
+    final firstX = ticks.first.x;
+    final lastX = ticks.last.x;
+    final tolerance = (lastX - firstX) * 0.08;
+    for (final tick in ticks) {
+      if ((value - tick.x).abs() <= tolerance) {
+        return tick.label;
+      }
+    }
+    return null;
+  }
+
+  static String _formatMonthYear(double epochMs) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final dt = DateTime.fromMillisecondsSinceEpoch(
+      epochMs.round(),
+      isUtc: true,
+    ).toLocal();
+    final yr = (dt.year % 100).toString().padLeft(2, '0');
+    return '${months[dt.month - 1]} $yr';
+  }
+
+  static String _formatAxisNumber(double value) {
+    if ((value - value.roundToDouble()).abs() < 1e-6) {
+      return value.round().toString();
+    }
+    return value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+}
+
+class _ClinicalMarkerDotPainter extends FlDotPainter {
+  const _ClinicalMarkerDotPainter({
+    required this.status,
+    required this.normalColor,
+    required this.alertColor,
+    required this.noRangeColor,
+    required this.strokeColor,
+    required this.radius,
+    required this.selected,
+  });
+
+  final TrendPointStatus status;
+  final Color normalColor;
+  final Color alertColor;
+  final Color noRangeColor;
+  final Color strokeColor;
+  final double radius;
+  final bool selected;
+
+  @override
+  Color get mainColor {
+    if (status.isAbnormal) return alertColor;
+    if (status == TrendPointStatus.noRange) return noRangeColor;
+    return normalColor;
+  }
+
+  @override
+  void draw(Canvas canvas, FlSpot spot, Offset offsetInCanvas) {
+    if (selected) {
+      final haloPaint = Paint()
+        ..color = mainColor.withValues(alpha: 0.18)
+        ..style = PaintingStyle.fill;
+      canvas.drawCircle(offsetInCanvas, radius + 5, haloPaint);
+    }
+
+    final fillPaint = Paint()
+      ..color = mainColor
+      ..style = PaintingStyle.fill;
+    final strokePaint = Paint()
+      ..color = strokeColor
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke;
+
+    if (status.isHigh || status.isLow) {
+      final r = radius + 0.8;
+      final path = ui.Path();
+      if (status.isHigh) {
+        path.moveTo(offsetInCanvas.dx, offsetInCanvas.dy - r);
+        path.lineTo(offsetInCanvas.dx + r, offsetInCanvas.dy + r * 0.85);
+        path.lineTo(offsetInCanvas.dx - r, offsetInCanvas.dy + r * 0.85);
+      } else {
+        path.moveTo(offsetInCanvas.dx, offsetInCanvas.dy + r);
+        path.lineTo(offsetInCanvas.dx + r, offsetInCanvas.dy - r * 0.85);
+        path.lineTo(offsetInCanvas.dx - r, offsetInCanvas.dy - r * 0.85);
+      }
+      path.close();
+      canvas.drawPath(path, fillPaint);
+      canvas.drawPath(path, strokePaint);
+      return;
+    }
+
+    canvas.drawCircle(offsetInCanvas, radius, fillPaint);
+    canvas.drawCircle(offsetInCanvas, radius, strokePaint);
+  }
+
+  @override
+  Size getSize(FlSpot spot) => Size.fromRadius(radius + 2);
+
+  @override
+  FlDotPainter lerp(FlDotPainter a, FlDotPainter b, double t) {
+    if (a is! _ClinicalMarkerDotPainter || b is! _ClinicalMarkerDotPainter) {
+      return b;
+    }
+    return _ClinicalMarkerDotPainter(
+      status: t < 0.5 ? a.status : b.status,
+      normalColor: Color.lerp(a.normalColor, b.normalColor, t) ?? b.normalColor,
+      alertColor: Color.lerp(a.alertColor, b.alertColor, t) ?? b.alertColor,
+      noRangeColor:
+          Color.lerp(a.noRangeColor, b.noRangeColor, t) ?? b.noRangeColor,
+      strokeColor: Color.lerp(a.strokeColor, b.strokeColor, t) ?? b.strokeColor,
+      radius: a.radius + (b.radius - a.radius) * t,
+      selected: t < 0.5 ? a.selected : b.selected,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    status,
+    normalColor,
+    alertColor,
+    noRangeColor,
+    strokeColor,
+    radius,
+    selected,
+  ];
+}
+
+class _LegendItem extends StatelessWidget {
+  const _LegendItem({required this.swatch, required this.label});
+
+  final Widget swatch;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        swatch,
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(fontSize: 11.5),
+        ),
+      ],
+    );
+  }
+}
+
+class _LegendGlyph extends StatelessWidget {
+  const _LegendGlyph({required this.status, required this.color});
+
+  final TrendPointStatus status;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size(10, 10),
+      painter: _LegendGlyphPainter(status: status, color: color),
+    );
+  }
+}
+
+class _LegendGlyphPainter extends CustomPainter {
+  const _LegendGlyphPainter({required this.status, required this.color});
+
+  final TrendPointStatus status;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    if (status.isHigh) {
+      final path = ui.Path()
+        ..moveTo(cx, 1)
+        ..lineTo(size.width - 1, size.height - 1)
+        ..lineTo(1, size.height - 1)
+        ..close();
+      canvas.drawPath(path, paint);
+      return;
+    }
+    if (status.isLow) {
+      final path = ui.Path()
+        ..moveTo(cx, size.height - 1)
+        ..lineTo(size.width - 1, 1)
+        ..lineTo(1, 1)
+        ..close();
+      canvas.drawPath(path, paint);
+      return;
+    }
+    canvas.drawCircle(Offset(cx, cy), 4, paint);
+  }
+
+  @override
+  bool shouldRepaint(_LegendGlyphPainter oldDelegate) =>
+      oldDelegate.status != status || oldDelegate.color != color;
+}

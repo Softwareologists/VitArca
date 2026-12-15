@@ -1,0 +1,509 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:open_health/app/app.dart';
+import 'package:open_health/core/fhir/drift_fhir_record_repository.dart';
+import 'package:open_health/core/fhir/fhir_provenance.dart';
+import 'package:open_health/core/fhir/fhir_resources.dart';
+import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:open_health/core/normalization/drift_unit_preferences_repository.dart';
+import 'package:open_health/core/normalization/metric_normalizer.dart';
+import 'package:open_health/core/normalization/unit_preferences.dart';
+import 'package:open_health/core/normalization/unit_preferences_providers.dart';
+import 'package:open_health/core/storage/attachment_blob_store.dart';
+import 'package:open_health/core/storage/compressed_payload_codec.dart';
+import 'package:open_health/core/storage/database/app_database.dart';
+import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
+import 'package:open_health/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
+import 'package:open_health/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:open_health/features/profiles/data/drift_profile_repository.dart';
+import 'package:open_health/features/profiles/domain/profile_models.dart';
+import 'package:open_health/features/profiles/domain/profile_service.dart';
+import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:open_health/features/trends/presentation/trend_line_chart.dart';
+import 'package:open_health/features/trends/presentation/trends_controller.dart';
+import 'package:path/path.dart' as p;
+
+import '../../support/host_sqlcipher.dart';
+import '../../support/host_zstd_codec.dart';
+
+void main() {
+  late Directory tempDir;
+  late AppDatabase db;
+  late DriftFhirRecordRepository fhirRepo;
+  late DriftProfileRepository profileRepo;
+  late DriftLayoutTemplateRepository templateRepo;
+  late DriftPdfRetentionSettingsRepository retentionRepo;
+  late DriftUnitPreferencesRepository unitPrefsRepo;
+  late String profileId;
+
+  setUpAll(registerHostSqlCipher);
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('openhealth_trends_ui_');
+    db = AppDatabase(
+      await openEncryptedExecutor(
+        file: File(p.join(tempDir.path, 'trends_ui.db')),
+        passphrase: 'trends-ui-test-key',
+        runInBackground: false,
+      ),
+    );
+    final codec = HostZstdCompressionCodec();
+    final payloadCodec = CompressedPayloadCodec(codec);
+    final normalizer = MetricNormalizer();
+    final blobStore = AttachmentBlobStore(db, codec);
+
+    fhirRepo = DriftFhirRecordRepository(
+      db: db,
+      payloadCodec: payloadCodec,
+      normalizer: normalizer,
+    );
+    profileRepo = DriftProfileRepository(
+      db: db,
+      payloadCodec: payloadCodec,
+      attachmentStore: blobStore,
+    );
+    templateRepo = DriftLayoutTemplateRepository(
+      db: db,
+      payloadCodec: payloadCodec,
+    );
+    retentionRepo = DriftPdfRetentionSettingsRepository(db);
+    unitPrefsRepo = DriftUnitPreferencesRepository(
+      db,
+      fallbackSystem: UnitSystem.conventional,
+    );
+
+    final profileService = ProfileService(
+      repository: profileRepo,
+      nowProvider: () => DateTime.utc(2026, 12, 15),
+    );
+    final snapshot = await profileService.createProfile(
+      const ProfileInput(displayName: 'Parijat Khan'),
+    );
+    snapshot.when(
+      success: (s) => profileId = s.profiles.single.id,
+      failure: (err) => fail('Failed to seed profile: ${err.message}'),
+    );
+  });
+
+  tearDown(() async {
+    await db.close();
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  Future<void> seedMetrics() async {
+    const thyrocare = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'Thyrocare Diagnostics',
+    );
+    const apollo = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'Apollo Diagnostics',
+    );
+    const lal = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'Dr Lal PathLabs',
+    );
+
+    await fhirRepo.saveDiagnosticReport(
+      report: FhirDiagnosticReport(
+        id: 'rep-old',
+        patientId: profileId,
+        title: 'Annual Metabolic Check',
+        effectiveDateTime: DateTime.utc(2025, 4, 10),
+        observationIds: const ['obs-glu-1', 'obs-urine-1', 'obs-custom-1'],
+        provenance: thyrocare,
+      ),
+      observations: [
+        FhirObservation(
+          id: 'obs-glu-1',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'FBS'),
+          effectiveDateTime: DateTime.utc(2025, 4, 10),
+          valueQuantity: const FhirQuantity(value: 88, unit: 'mg/dL'),
+          referenceRange: const [
+            FhirReferenceRange(
+              low: FhirQuantity(value: 70, unit: 'mg/dL'),
+              high: FhirQuantity(value: 99, unit: 'mg/dL'),
+            ),
+          ],
+          provenance: thyrocare,
+        ),
+        FhirObservation(
+          id: 'obs-urine-1',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'Urine Protein'),
+          effectiveDateTime: DateTime.utc(2025, 4, 10),
+          valueString: 'Trace',
+          referenceRange: const [FhirReferenceRange(text: 'Negative')],
+          interpretation: ObservationInterpretation.abnormal,
+          provenance: thyrocare,
+        ),
+        FhirObservation(
+          id: 'obs-custom-1',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'Custom Marker'),
+          effectiveDateTime: DateTime.utc(2025, 4, 10),
+          valueQuantity: const FhirQuantity(value: 175, unit: 'U/L'),
+          provenance: thyrocare,
+        ),
+      ],
+    );
+
+    await fhirRepo.saveDiagnosticReport(
+      report: FhirDiagnosticReport(
+        id: 'rep-apollo',
+        patientId: profileId,
+        title: 'Metabolic Follow-up',
+        effectiveDateTime: DateTime.utc(2026, 2, 18),
+        observationIds: const ['obs-glu-2', 'obs-glu-bad'],
+        provenance: apollo,
+      ),
+      observations: [
+        FhirObservation(
+          id: 'obs-glu-2',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'Fasting Glucose'),
+          effectiveDateTime: DateTime.utc(2026, 2, 18),
+          valueQuantity: const FhirQuantity(value: 5.8, unit: 'mmol/L'),
+          referenceRange: const [
+            FhirReferenceRange(
+              low: FhirQuantity(value: 3.9, unit: 'mmol/L'),
+              high: FhirQuantity(value: 5.5, unit: 'mmol/L'),
+            ),
+          ],
+          provenance: apollo,
+        ),
+        FhirObservation(
+          id: 'obs-glu-bad',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'Fasting Glucose'),
+          effectiveDateTime: DateTime.utc(2026, 2, 18),
+          valueQuantity: const FhirQuantity(value: 104, unit: 'mg%'),
+          provenance: apollo,
+        ),
+      ],
+    );
+
+    await fhirRepo.saveDiagnosticReport(
+      report: FhirDiagnosticReport(
+        id: 'rep-latest',
+        patientId: profileId,
+        title: 'Diabetes & Lipid Screen',
+        effectiveDateTime: DateTime.utc(2026, 9, 23),
+        observationIds: const [
+          'obs-glu-3',
+          'obs-ldl-1',
+          'obs-vitd-1',
+          'obs-urine-2',
+          'obs-custom-2',
+        ],
+        provenance: lal,
+      ),
+      observations: [
+        FhirObservation(
+          id: 'obs-glu-3',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'Fasting Glucose'),
+          effectiveDateTime: DateTime.utc(2026, 9, 23),
+          valueQuantity: const FhirQuantity(value: 112, unit: 'mg/dL'),
+          referenceRange: const [
+            FhirReferenceRange(
+              low: FhirQuantity(value: 74, unit: 'mg/dL'),
+              high: FhirQuantity(value: 106, unit: 'mg/dL'),
+            ),
+          ],
+          provenance: lal,
+        ),
+        FhirObservation(
+          id: 'obs-ldl-1',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'LDL Cholesterol'),
+          effectiveDateTime: DateTime.utc(2026, 9, 23),
+          valueQuantity: const FhirQuantity(value: 88, unit: 'mg/dL'),
+          referenceRange: const [
+            FhirReferenceRange(high: FhirQuantity(value: 99, unit: 'mg/dL')),
+          ],
+          provenance: lal,
+        ),
+        FhirObservation(
+          id: 'obs-vitd-1',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'Vitamin D'),
+          effectiveDateTime: DateTime.utc(2026, 9, 23),
+          valueQuantity: const FhirQuantity(value: 31, unit: 'ng/mL'),
+          referenceRange: const [
+            FhirReferenceRange(
+              low: FhirQuantity(value: 30, unit: 'ng/mL'),
+              high: FhirQuantity(value: 100, unit: 'ng/mL'),
+            ),
+          ],
+          provenance: lal,
+        ),
+        FhirObservation(
+          id: 'obs-urine-2',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'Urine Protein'),
+          effectiveDateTime: DateTime.utc(2026, 9, 23),
+          valueString: 'Negative',
+          referenceRange: const [FhirReferenceRange(text: 'Negative')],
+          interpretation: ObservationInterpretation.normal,
+          provenance: lal,
+        ),
+        FhirObservation(
+          id: 'obs-custom-2',
+          patientId: profileId,
+          code: const FhirCodeableConcept(text: 'Custom Marker'),
+          effectiveDateTime: DateTime.utc(2026, 9, 23),
+          valueQuantity: const FhirQuantity(value: 185, unit: 'U/L'),
+          provenance: lal,
+        ),
+      ],
+    );
+  }
+
+  Widget buildApp() {
+    return ProviderScope(
+      overrides: [
+        profileRepositoryPortProvider.overrideWithValue(profileRepo),
+        fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
+        layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
+        pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
+        unitPreferencesRepositoryPortProvider.overrideWithValue(unitPrefsRepo),
+        deviceDefaultUnitSystemProvider.overrideWithValue(
+          UnitSystem.conventional,
+        ),
+        trendsNowProvider.overrideWithValue(() => DateTime.utc(2026, 12, 15)),
+      ],
+      child: const OpenHealthApp(),
+    );
+  }
+
+  testWidgets(
+    'navigates from Overview Metrics to Watch and Trends tab into interactive Metric Detail, toggles units, inspects source report, handles degraded metrics, and applies Settings unit switch',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await seedMetrics();
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+
+      // Overview Metrics to Watch tap opens Metric Detail directly.
+      await tester.tap(find.byKey(const ValueKey('watch_metric_row_2345-7')));
+      await tester.pumpAndSettle();
+      expect(find.text('Fasting Glucose'), findsOneWidget);
+      expect(find.byType(MetricTrendChart), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Open Trends tab and verify panel grouping + filter.
+      await tester.tap(find.text('Trends').last);
+      await tester.pumpAndSettle();
+      expect(find.text('BLOOD SUGAR & METABOLIC'), findsOneWidget);
+      expect(find.text('LIPID PROFILE'), findsOneWidget);
+      expect(find.text('OTHER RESULTS'), findsOneWidget);
+      expect(find.text('Import more reports to see a trend'), findsWidgets);
+      expect(find.byType(TrendSparkline), findsWidgets);
+
+      await tester.tap(
+        find.byKey(const ValueKey('trends_filter_out_of_range')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Fasting Glucose'), findsOneWidget);
+      expect(find.text('LDL Cholesterol'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('trends_filter_all')));
+      await tester.pumpAndSettle();
+      expect(find.text('LDL Cholesterol'), findsOneWidget);
+
+      // Open Fasting Glucose detail.
+      await tester.tap(find.byKey(const ValueKey('trend_metric_card_2345-7')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('reported 5.8 mmol/L'), findsOneWidget);
+      final unplottedCard = find.byKey(const ValueKey('trend_unplotted_card'));
+      await tester.scrollUntilVisible(
+        unplottedCard,
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+      expect(unplottedCard, findsOneWidget);
+      expect(find.text('104 mg%'), findsOneWidget);
+
+      // Scroll back up to top for range & unit controls.
+      final range6M = find.byKey(const ValueKey('trend_range_6M'));
+      await tester.scrollUntilVisible(
+        range6M,
+        -200,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+
+      // Filter to 6M then back to All.
+      await tester.tap(range6M);
+      await tester.pumpAndSettle();
+      expect(find.text('reported 5.8 mmol/L'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('trend_range_All')));
+      await tester.pumpAndSettle();
+
+      // Switch unit to mmol/L and verify conversion + persistence across back navigation.
+      await tester.tap(find.byKey(const ValueKey('trend_unit_mmol/L')));
+      await tester.pumpAndSettle();
+      expect(find.text('reported 112 mg/dL'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('trend_metric_card_2345-7')));
+      await tester.pumpAndSettle();
+      expect(find.text('reported 112 mg/dL'), findsOneWidget);
+
+      // Tap a reading row -> inspect bottom sheet -> Open report to T11 ReportDetailScreen.
+      final readingRow = find.byKey(
+        const ValueKey('trend_reading_row_obs-glu-2'),
+      );
+      await tester.ensureVisible(readingRow);
+      await tester.pumpAndSettle();
+      await tester.tap(readingRow);
+      await tester.pumpAndSettle();
+      expect(find.text('As reported'), findsOneWidget);
+      expect(find.text('Metabolic Follow-up'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('inspect_open_report_button')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('inspect_open_report_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Report Detail'), findsOneWidget);
+      expect(find.text('Metabolic Follow-up'), findsOneWidget);
+
+      // Navigate back to Trends and test degraded states.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      final vitDCard = find.byKey(
+        const ValueKey('trend_metric_card_custom:vitamin_d'),
+      );
+      await tester.scrollUntilVisible(
+        vitDCard,
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(vitDCard);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Only one reading so far'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      final urineCard = find.byKey(
+        const ValueKey('trend_metric_card_custom:urine_protein'),
+      );
+      await tester.scrollUntilVisible(
+        urineCard,
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(urineCard);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Text results aren\'t plotted'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('trend_qualitative_chip_obs-urine-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Annual Metabolic Check'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      final customCard = find.byKey(
+        const ValueKey('trend_metric_card_custom:custom_marker'),
+      );
+      await tester.scrollUntilVisible(
+        customCard,
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(customCard);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('didn\'t include a reference range'),
+        findsOneWidget,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Switch global unit system to SI in Settings and verify Report Detail updates.
+      await tester.tap(find.text('Settings').last);
+      await tester.pumpAndSettle();
+      final resetCustomUnits = find.byKey(
+        const ValueKey('settings_reset_custom_units'),
+      );
+      await tester.scrollUntilVisible(
+        resetCustomUnits,
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+      expect(resetCustomUnits, findsOneWidget);
+      final siSegment = find.text('SI (Metric)');
+      await tester.ensureVisible(siSegment);
+      await tester.pumpAndSettle();
+      await tester.tap(siSegment);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(resetCustomUnits);
+      await tester.pumpAndSettle();
+      await tester.tap(resetCustomUnits);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Records').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Diabetes & Lipid Screen'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reported: 112 mg/dL'), findsOneWidget);
+    },
+  );
+}

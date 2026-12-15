@@ -22,6 +22,9 @@ import 'package:open_health/features/records/presentation/records_controller.dar
 import 'package:open_health/features/records/presentation/records_screen.dart';
 import 'package:open_health/features/records/presentation/report_detail_screen.dart';
 import 'package:open_health/features/settings/presentation/settings_screen.dart';
+import 'package:open_health/features/trends/domain/trend_models.dart';
+import 'package:open_health/features/trends/presentation/metric_trend_detail_screen.dart';
+import 'package:open_health/features/trends/presentation/trends_controller.dart';
 import 'package:open_health/features/trends/presentation/trends_screen.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
@@ -121,6 +124,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             _ReportDetailRoute(reportId: state.pathParameters['reportId']!),
       ),
       GoRoute(
+        path: '/trends/metric/:code',
+        builder: (context, state) => _MetricTrendDetailRoute(
+          canonicalCode: Uri.decodeComponent(state.pathParameters['code']!),
+        ),
+      ),
+      GoRoute(
         path: '/import',
         builder: (context, state) => _ImportPdfRoute(
           initialProfile: state.extra is ProfileSummary
@@ -157,6 +166,8 @@ Future<void> _launchPdfImport(BuildContext context, WidgetRef ref) async {
   ref.invalidate(activeProfileReportsProvider);
   ref.invalidate(recordsTimelineEntriesProvider);
   ref.invalidate(activeProfileMetricOverviewsProvider);
+  ref.invalidate(trendsOverviewProvider);
+  ref.invalidate(metricTrendDetailProvider);
   ref.invalidate(learnedTemplatesControllerProvider);
 
   if (!context.mounted) return;
@@ -254,6 +265,8 @@ class _OverviewTab extends ConsumerWidget {
           ? () => context.push('/records/${activeProfile!.latestReportId}')
           : null,
       onSeeTrends: () => context.go('/trends'),
+      onOpenMetric: (code) =>
+          context.push('/trends/metric/${Uri.encodeComponent(code)}'),
       onImportPdf: () => unawaited(_launchPdfImport(context, ref)),
     );
   }
@@ -345,12 +358,65 @@ class _TrendsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeProfile = ref.watch(activeProfileProvider);
-    final metricsAsync = ref.watch(activeProfileMetricOverviewsProvider);
+    if (activeProfile == null) {
+      return TrendsScreen(
+        activeProfile: null,
+        overviewAsync: const AsyncValue.data(
+          TrendsOverviewData(
+            panels: [],
+            totalMetricCount: 0,
+            flaggedMetricCount: 0,
+          ),
+        ),
+        filter: TrendFilterMode.all,
+        onFilterChanged: (_) {},
+        onOpenMetric: (_) {},
+        onRefresh: () {},
+      );
+    }
+
+    final profileId = activeProfile.id;
+    final overviewAsync = ref.watch(trendsOverviewProvider(profileId));
+    final filter = ref.watch(trendsFilterProvider(profileId));
 
     return TrendsScreen(
       activeProfile: activeProfile,
-      metricsAsync: metricsAsync,
-      onRefresh: () => ref.invalidate(activeProfileMetricOverviewsProvider),
+      overviewAsync: overviewAsync,
+      filter: filter,
+      onFilterChanged: (mode) =>
+          ref.read(trendsFilterProvider(profileId).notifier).setFilter(mode),
+      onOpenMetric: (code) =>
+          context.push('/trends/metric/${Uri.encodeComponent(code)}'),
+      onRefresh: () => ref.invalidate(trendsOverviewProvider(profileId)),
+    );
+  }
+}
+
+class _MetricTrendDetailRoute extends ConsumerWidget {
+  const _MetricTrendDetailRoute({required this.canonicalCode});
+
+  final String canonicalCode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    if (activeProfile == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Metric Trend')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Select a profile to view metric trends.'),
+          ),
+        ),
+      );
+    }
+
+    return MetricTrendDetailScreen(
+      profileId: activeProfile.id,
+      canonicalCode: canonicalCode,
+      profileDisplayName: activeProfile.displayName,
+      onOpenReport: (reportId) => context.push('/records/$reportId'),
     );
   }
 }

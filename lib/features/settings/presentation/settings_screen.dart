@@ -145,7 +145,7 @@ class SettingsScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Applies to Overview, Report Detail, and Trend Charts',
+                        'US conventional (mg/dL) or international SI (mmol/L)',
                         style: theme.textTheme.bodySmall,
                       ),
                       const SizedBox(height: 12),
@@ -155,11 +155,11 @@ class SettingsScreen extends StatelessWidget {
                         segments: const [
                           ButtonSegment<UnitSystem>(
                             value: UnitSystem.conventional,
-                            label: Text('Conventional (US)'),
+                            label: Text('Conventional'),
                           ),
                           ButtonSegment<UnitSystem>(
                             value: UnitSystem.si,
-                            label: Text('SI (International)'),
+                            label: Text('SI (Metric)'),
                           ),
                         ],
                         selected: {unitPreferences.defaultSystem},

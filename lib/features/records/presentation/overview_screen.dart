@@ -17,6 +17,7 @@ class OverviewScreen extends StatelessWidget {
     required this.onSeeAllRecords,
     this.onOpenLatestReport,
     required this.onSeeTrends,
+    this.onOpenMetric,
     required this.onImportPdf,
   });
 
@@ -27,6 +28,7 @@ class OverviewScreen extends StatelessWidget {
   final VoidCallback onSeeAllRecords;
   final VoidCallback? onOpenLatestReport;
   final VoidCallback onSeeTrends;
+  final ValueChanged<String>? onOpenMetric;
   final VoidCallback onImportPdf;
 
   @override
@@ -83,7 +85,11 @@ class OverviewScreen extends StatelessWidget {
                   onOpenReport: onOpenLatestReport,
                 ),
                 SizedBox(height: layout.sectionSpacing),
-                MetricsToWatchCard(metrics: metrics, onSeeTrends: onSeeTrends),
+                MetricsToWatchCard(
+                  metrics: metrics,
+                  onSeeTrends: onSeeTrends,
+                  onOpenMetric: onOpenMetric,
+                ),
               ],
             ),
     );

@@ -16,7 +16,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 - [x] **T9**: Multi-Profile Management & App Shell Navigation *(depends on T3)*
 - [x] **T10**: PDF Import, Human-in-the-Loop Review/Edit UI & Template Learning *(depends on T6.5, T7, T8, T9)*
 - [x] **T11**: Medical Records Timeline, Search & Report Detail View *(depends on T9, T10)*
-- [ ] **T12**: Lab Metric Trend Charts & Reference Range Visualization *(depends on T3, T11)*
+- [x] **T12**: Lab Metric Trend Charts & Reference Range Visualization *(depends on T3, T11)*
 - [ ] **T13**: Biometric / PIN App Lock & Secure Key Management *(depends on T2, T9)*
 - [ ] **T14**: FHIR R4 Export/Import & Encrypted Local Backup/Restore *(depends on T3, T13)*
 - [ ] **T14.5**: Animated Dynamic QR Transfer (Compressed Multi-Frame Send & Receive) *(depends on T14)*
