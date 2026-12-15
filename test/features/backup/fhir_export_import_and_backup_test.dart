@@ -4,24 +4,24 @@ import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/fhir/drift_fhir_record_repository.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/security/aes_256_gcm.dart';
-import 'package:open_health/core/security/pbkdf2.dart';
-import 'package:open_health/core/storage/attachment_blob_store.dart';
-import 'package:open_health/core/storage/compressed_payload_codec.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/backup/domain/backup_models.dart';
-import 'package:open_health/features/backup/domain/encrypted_backup_service.dart';
-import 'package:open_health/features/backup/domain/fhir_bundle_service.dart';
-import 'package:open_health/features/profiles/data/drift_profile_repository.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/security/aes_256_gcm.dart';
+import 'package:vitarca/core/security/pbkdf2.dart';
+import 'package:vitarca/core/storage/attachment_blob_store.dart';
+import 'package:vitarca/core/storage/compressed_payload_codec.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
+import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
+import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -49,7 +49,7 @@ class _VaultHarness {
   final EncryptedBackupService backupService;
 
   static Future<_VaultHarness> open({DateTime Function()? nowProvider}) async {
-    final tempDir = await Directory.systemTemp.createTemp('openhealth_t14_');
+    final tempDir = await Directory.systemTemp.createTemp('vitarca_t14_');
     final db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'vault.db')),
@@ -115,7 +115,7 @@ Future<({String pdfSha, Uint8List pdfBytes})> _seedSampleVault(
     relationship: 'self',
     provenance: SourceProvenance(
       sourceType: RecordSourceType.manual,
-      sourceName: 'OpenHealth Profile',
+      sourceName: 'VitArca Profile',
     ),
   );
   const patient2 = FhirPatient(
@@ -126,7 +126,7 @@ Future<({String pdfSha, Uint8List pdfBytes})> _seedSampleVault(
     relationship: 'child',
     provenance: SourceProvenance(
       sourceType: RecordSourceType.manual,
-      sourceName: 'OpenHealth Profile',
+      sourceName: 'VitArca Profile',
     ),
   );
   await vault.profileRepo.createProfile(patient1);
@@ -307,7 +307,7 @@ void main() {
       );
     });
 
-    test('imports external FHIR R4 Bundle without OpenHealth meta and skips duplicates in mergeKeepExisting', () async {
+    test('imports external FHIR R4 Bundle without VitArca meta and skips duplicates in mergeKeepExisting', () async {
       final vault = await _VaultHarness.open();
       addTearDown(vault.dispose);
 
@@ -385,7 +385,7 @@ void main() {
     });
   });
 
-  group('Encrypted .ohbackup archive', () {
+  group('Encrypted .vabackup archive', () {
     test('wipe-and-restore preserves all profiles, observations, active profile, and PDF attachments', () async {
       final source = await _VaultHarness.open();
       addTearDown(source.dispose);
@@ -551,7 +551,7 @@ void main() {
                 displayName: 'Should Not Persist',
                 provenance: SourceProvenance(
                   sourceType: RecordSourceType.manual,
-                  sourceName: 'OpenHealth Profile',
+                  sourceName: 'VitArca Profile',
                 ),
               ),
             ],
@@ -570,9 +570,9 @@ void main() {
           Uint8List.fromList(utf8.encode(payload)),
         ) as Success<Uint8List>).value;
 
-        // Build a valid OHBK v1 header matching EncryptedBackupService.
+        // Build a valid VABK v1 header matching EncryptedBackupService.
         final header = Uint8List(45);
-        header.setRange(0, 4, [0x4f, 0x48, 0x42, 0x4b]);
+        header.setRange(0, 4, [0x56, 0x41, 0x42, 0x4b]);
         ByteData.sublistView(header)
           ..setUint16(4, 1, Endian.big)
           ..setUint32(10, 500, Endian.big);

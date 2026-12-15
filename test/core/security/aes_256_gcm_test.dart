@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/security/aes_256_gcm.dart';
-import 'package:open_health/core/security/pbkdf2.dart';
+import 'package:vitarca/core/security/aes_256_gcm.dart';
+import 'package:vitarca/core/security/pbkdf2.dart';
 
 Uint8List _hex(String input) {
   final clean = input.replaceAll(RegExp(r'\s+'), '');
@@ -114,7 +114,7 @@ void main() {
     test('rejects 1-bit tampering in ciphertext, tag, AAD, or nonce', () {
       final key = Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
       final nonce = Uint8List.fromList(List<int>.generate(12, (i) => i + 10));
-      final aad = Uint8List.fromList(utf8.encode('OHBK-header-v1'));
+      final aad = Uint8List.fromList(utf8.encode('VABK-header-v1'));
       final plaintext = Uint8List.fromList(
         utf8.encode('Patient health record'),
       );

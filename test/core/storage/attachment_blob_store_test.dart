@@ -3,10 +3,10 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/storage/attachment_blob_store.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/storage/attachment_blob_store.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -20,7 +20,7 @@ void main() {
   setUpAll(registerHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('openhealth_blob_test_');
+    tempDir = await Directory.systemTemp.createTemp('vitarca_blob_test_');
     final dbFile = File(p.join(tempDir.path, 'blobs.db'));
     db = AppDatabase(
       await openEncryptedExecutor(

@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 
 class SpatialPageTextFormatter {
   static final RegExp _controlCharsRegex = RegExp(r'[\x00-\x08\x0b-\x1f]');

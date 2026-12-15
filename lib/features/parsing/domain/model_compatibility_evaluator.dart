@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:open_health/features/parsing/domain/device_capability.dart';
-import 'package:open_health/features/parsing/domain/local_model_models.dart';
+import 'package:vitarca/features/parsing/domain/device_capability.dart';
+import 'package:vitarca/features/parsing/domain/local_model_models.dart';
 
 enum ModelCompatibilityStatus { recommended, supported, unsupported }
 

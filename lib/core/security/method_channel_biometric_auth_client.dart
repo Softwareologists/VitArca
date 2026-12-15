@@ -1,12 +1,13 @@
 import 'package:flutter/services.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/security/biometric_auth_client.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/security/biometric_auth_client.dart';
+import 'package:vitarca/core/utils/result.dart';
 
 class MethodChannelBiometricAuthClient implements BiometricAuthClient {
   MethodChannelBiometricAuthClient({MethodChannel? channel})
     : _channel =
-          channel ?? const MethodChannel('dev.openhealth/biometric_auth');
+          channel ??
+          const MethodChannel('tech.softwareologists.vitarca/biometric_auth');
 
   final MethodChannel _channel;
 

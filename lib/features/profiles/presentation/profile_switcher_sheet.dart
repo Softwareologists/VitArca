@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/widgets/profile_avatar.dart';
-import 'package:open_health/features/profiles/domain/profile_models.dart';
-import 'package:open_health/features/profiles/presentation/profile_editor_dialog.dart';
-import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/widgets/profile_avatar.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/features/profiles/presentation/profile_editor_dialog.dart';
+import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 
 Future<void> showProfileSwitcherSheet(
   BuildContext context, {

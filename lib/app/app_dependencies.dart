@@ -1,30 +1,30 @@
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_health/core/fhir/fhir_providers.dart';
-import 'package:open_health/core/normalization/drift_unit_preferences_repository.dart';
-import 'package:open_health/core/normalization/unit_preferences_providers.dart';
-import 'package:open_health/core/security/method_channel_secure_key_store.dart';
-import 'package:open_health/core/security/security_providers.dart';
-import 'package:open_health/core/security/vault_key_manager.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/storage/storage_providers.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/backup/data/backup_providers.dart';
-import 'package:open_health/features/backup/presentation/backup_controller.dart';
-import 'package:open_health/features/import/domain/report_import_workflow_service.dart';
-import 'package:open_health/features/import/presentation/pdf_import_controller.dart';
-import 'package:open_health/features/ingestion/data/ingestion_providers.dart';
-import 'package:open_health/features/parsing/data/parsing_providers.dart';
-import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
-import 'package:open_health/features/profiles/data/profile_providers.dart';
-import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
-import 'package:open_health/features/qr_transfer/data/qr_transfer_providers.dart';
-import 'package:open_health/features/qr_transfer/presentation/qr_transfer_controller.dart';
-import 'package:open_health/features/records/presentation/records_controller.dart';
-import 'package:open_health/features/security/data/security_feature_providers.dart';
-import 'package:open_health/features/security/presentation/app_lock_controller.dart';
+import 'package:vitarca/core/fhir/fhir_providers.dart';
+import 'package:vitarca/core/normalization/drift_unit_preferences_repository.dart';
+import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
+import 'package:vitarca/core/security/method_channel_secure_key_store.dart';
+import 'package:vitarca/core/security/security_providers.dart';
+import 'package:vitarca/core/security/vault_key_manager.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/storage/storage_providers.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/data/backup_providers.dart';
+import 'package:vitarca/features/backup/presentation/backup_controller.dart';
+import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
+import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
+import 'package:vitarca/features/ingestion/data/ingestion_providers.dart';
+import 'package:vitarca/features/parsing/data/parsing_providers.dart';
+import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:vitarca/features/profiles/data/profile_providers.dart';
+import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
+import 'package:vitarca/features/qr_transfer/data/qr_transfer_providers.dart';
+import 'package:vitarca/features/qr_transfer/presentation/qr_transfer_controller.dart';
+import 'package:vitarca/features/records/presentation/records_controller.dart';
+import 'package:vitarca/features/security/data/security_feature_providers.dart';
+import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -44,7 +44,7 @@ Future<List<Override>> createAppOverrides() async {
   };
 
   final executor = await openEncryptedExecutor(
-    file: File(p.join(docsDir.path, 'openhealth.db')),
+    file: File(p.join(docsDir.path, 'vitarca.db')),
     passphrase: passphrase,
   );
   final db = AppDatabase(executor);

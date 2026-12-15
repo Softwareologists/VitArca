@@ -2,11 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/theme.dart';
-import 'package:open_health/core/normalization/unit_preferences.dart';
-import 'package:open_health/core/widgets/brand_graphics.dart';
-import 'package:open_health/features/profiles/presentation/onboarding_profile_screen.dart';
-import 'package:open_health/features/settings/presentation/settings_screen.dart';
+import 'package:vitarca/app/theme.dart';
+import 'package:vitarca/core/normalization/unit_preferences.dart';
+import 'package:vitarca/core/widgets/brand_graphics.dart';
+import 'package:vitarca/features/profiles/presentation/onboarding_profile_screen.dart';
+import 'package:vitarca/features/settings/presentation/settings_screen.dart';
 
 void main() {
   testWidgets(

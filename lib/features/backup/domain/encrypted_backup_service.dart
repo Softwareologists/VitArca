@@ -3,16 +3,16 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/security/aes_256_gcm.dart';
-import 'package:open_health/core/security/pbkdf2.dart';
-import 'package:open_health/core/storage/attachment_store.dart';
-import 'package:open_health/core/storage/compression_codec.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/backup/domain/backup_models.dart';
-import 'package:open_health/features/backup/domain/fhir_bundle_service.dart';
-import 'package:open_health/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/security/aes_256_gcm.dart';
+import 'package:vitarca/core/security/pbkdf2.dart';
+import 'package:vitarca/core/storage/attachment_store.dart';
+import 'package:vitarca/core/storage/compression_codec.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
 
 class EncryptedBackupService {
   EncryptedBackupService({
@@ -29,7 +29,7 @@ class EncryptedBackupService {
        _nowProvider = nowProvider ?? DateTime.now;
 
   static const int defaultPbkdf2Iterations = 100000;
-  static const List<int> _magicBytes = [0x4f, 0x48, 0x42, 0x4b]; // OHBK
+  static const List<int> _magicBytes = [0x56, 0x41, 0x42, 0x4b]; // VABK
   static const int _formatVersion = 1;
   static const int _kdfPbkdf2Sha256 = 1;
   static const int _cipherAes256Gcm = 1;

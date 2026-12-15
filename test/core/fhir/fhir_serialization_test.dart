@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/utils/result.dart';
 
 void main() {
   test('FhirBundle round-trips Patient, DiagnosticReport, Observations, and DocumentReference with provenance intact', () {
@@ -27,7 +27,7 @@ void main() {
       gender: 'female',
       provenance: SourceProvenance(
         sourceType: RecordSourceType.manual,
-        sourceName: 'OpenHealth Profile',
+        sourceName: 'VitArca Profile',
       ),
     );
 

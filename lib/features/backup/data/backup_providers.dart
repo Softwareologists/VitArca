@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_health/core/fhir/fhir_providers.dart';
-import 'package:open_health/core/storage/storage_providers.dart';
-import 'package:open_health/features/backup/data/method_channel_backup_file_port.dart';
-import 'package:open_health/features/backup/domain/backup_file_port.dart';
-import 'package:open_health/features/backup/domain/encrypted_backup_service.dart';
-import 'package:open_health/features/backup/domain/fhir_bundle_service.dart';
-import 'package:open_health/features/profiles/data/profile_providers.dart';
+import 'package:vitarca/core/fhir/fhir_providers.dart';
+import 'package:vitarca/core/storage/storage_providers.dart';
+import 'package:vitarca/features/backup/data/method_channel_backup_file_port.dart';
+import 'package:vitarca/features/backup/domain/backup_file_port.dart';
+import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
+import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
+import 'package:vitarca/features/profiles/data/profile_providers.dart';
 
 final backupFilePortConcreteProvider = Provider<BackupFilePort>(
   (ref) => MethodChannelBackupFilePort(),

@@ -1,14 +1,16 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/data/method_channel_pdf_file_picker.dart';
-import 'package:open_health/features/ingestion/domain/pdf_file_picker.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/data/method_channel_pdf_file_picker.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_file_picker.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const channel = MethodChannel('dev.openhealth/pdf_picker_test');
+  const channel = MethodChannel(
+    'tech.softwareologists.vitarca/pdf_picker_test',
+  );
   late MethodChannelPdfFilePicker picker;
 
   setUp(() {

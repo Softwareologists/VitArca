@@ -1,18 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/router.dart';
-import 'package:open_health/app/theme.dart';
-import 'package:open_health/features/security/presentation/app_lock_controller.dart';
-import 'package:open_health/features/security/presentation/app_lock_screen.dart';
+import 'package:vitarca/app/router.dart';
+import 'package:vitarca/app/theme.dart';
+import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
+import 'package:vitarca/features/security/presentation/app_lock_screen.dart';
 
-class OpenHealthApp extends ConsumerStatefulWidget {
-  const OpenHealthApp({super.key});
+class VitArcaApp extends ConsumerStatefulWidget {
+  const VitArcaApp({super.key});
 
   @override
-  ConsumerState<OpenHealthApp> createState() => _OpenHealthAppState();
+  ConsumerState<VitArcaApp> createState() => _VitArcaAppState();
 }
 
-class _OpenHealthAppState extends ConsumerState<OpenHealthApp>
+class _VitArcaAppState extends ConsumerState<VitArcaApp>
     with WidgetsBindingObserver {
   @override
   void initState() {
@@ -50,7 +50,7 @@ class _OpenHealthAppState extends ConsumerState<OpenHealthApp>
       title: 'VitArca',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      scrollBehavior: const _OpenHealthScrollBehavior(),
+      scrollBehavior: const _VitArcaScrollBehavior(),
       routerConfig: router,
       builder: (context, child) {
         final lockService = ref.watch(appLockServicePortProvider);
@@ -72,8 +72,8 @@ class _OpenHealthAppState extends ConsumerState<OpenHealthApp>
   }
 }
 
-class _OpenHealthScrollBehavior extends MaterialScrollBehavior {
-  const _OpenHealthScrollBehavior();
+class _VitArcaScrollBehavior extends MaterialScrollBehavior {
+  const _VitArcaScrollBehavior();
 
   @override
   Widget buildOverscrollIndicator(

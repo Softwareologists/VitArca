@@ -1,15 +1,15 @@
 import 'dart:typed_data';
 
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/storage/attachment_store.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
-import 'package:open_health/features/ingestion/domain/pdf_engine.dart';
-import 'package:open_health/features/records/domain/records_models.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/storage/attachment_store.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
+import 'package:vitarca/features/records/domain/records_models.dart';
 
 class RecordsService {
   RecordsService({

@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:equatable/equatable.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 
 class NormalizedHighlightBox extends Equatable {
   const NormalizedHighlightBox({

@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
 
 enum TrendTimeRange {
   sixMonths('6M'),

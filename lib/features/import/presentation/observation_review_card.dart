@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/widgets/clinical_status_badge.dart';
-import 'package:open_health/features/import/domain/import_review_models.dart';
-import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/widgets/clinical_status_badge.dart';
+import 'package:vitarca/features/import/domain/import_review_models.dart';
+import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
 class ObservationReviewCard extends StatelessWidget {
   const ObservationReviewCard({

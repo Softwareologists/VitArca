@@ -27,8 +27,8 @@ class SourceProvenance extends Equatable {
     this.sourceRecordId,
   });
 
-  static const String sourceTypeSystem = 'urn:openhealth:source-type';
-  static const String sourceRecordIdSystem = 'urn:openhealth:source-record-id';
+  static const String sourceTypeSystem = 'urn:vitarca:source-type';
+  static const String sourceRecordIdSystem = 'urn:vitarca:source-record-id';
 
   final RecordSourceType sourceType;
   final String sourceName;

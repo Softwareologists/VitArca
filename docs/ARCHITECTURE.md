@@ -1,6 +1,6 @@
-# OpenHealth Architecture
+# VitArca Architecture
 
-This document defines the upfront architecture and coding standards for **OpenHealth**. All features and sessions must follow these boundaries to prevent architectural drift.
+This document defines the upfront architecture and coding standards for **VitArca**. All features and sessions must follow these boundaries to prevent architectural drift.
 
 ## 1. Tech Stack
 

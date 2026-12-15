@@ -1,4 +1,4 @@
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/utils/result.dart';
 
 enum BiometricAuthOutcome {
   authenticated,

@@ -1,7 +1,7 @@
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/domain/pdf_retention_policy.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
 
 class DriftPdfRetentionSettingsRepository
     implements PdfRetentionSettingsRepository {

@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/core/widgets/brand_graphics.dart';
-import 'package:open_health/features/backup/domain/backup_file_port.dart';
-import 'package:open_health/features/backup/domain/backup_models.dart';
-import 'package:open_health/features/backup/presentation/backup_controller.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/core/widgets/brand_graphics.dart';
+import 'package:vitarca/features/backup/domain/backup_file_port.dart';
+import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 
 class BackupRestoreScreen extends ConsumerStatefulWidget {
   const BackupRestoreScreen({
@@ -89,7 +89,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
       success: (created) async {
         final filePort = ref.read(backupFilePortProvider);
         final timestamp = DateTime.now().toIso8601String().split('T').first;
-        final suggestedName = 'openhealth-backup-$timestamp.ohbackup';
+        final suggestedName = 'vitarca-backup-$timestamp.vabackup';
 
         if (filePort != null) {
           final saveResult = await filePort.saveFile(
@@ -153,7 +153,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     });
 
     final pickedResult = await filePort.pickFile(
-      allowedExtensions: const ['ohbackup'],
+      allowedExtensions: const ['vabackup'],
     );
     if (!mounted) return;
 
@@ -226,7 +226,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         if (filePort != null) {
           final bytes = Uint8List.fromList(utf8.encode(jsonText));
           final saveResult = await filePort.saveFile(
-            suggestedFileName: 'openhealth-fhir-bundle.json',
+            suggestedFileName: 'vitarca-fhir-bundle.json',
             mimeType: 'application/json',
             bytes: bytes,
           );

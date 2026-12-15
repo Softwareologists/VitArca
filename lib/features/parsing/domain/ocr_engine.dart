@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
-import 'package:open_health/features/ingestion/domain/pdf_engine.dart';
-import 'package:open_health/features/ingestion/domain/pdf_ingestion_service.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_ingestion_service.dart';
 
 abstract class OcrEngine {
   bool get isAvailable;

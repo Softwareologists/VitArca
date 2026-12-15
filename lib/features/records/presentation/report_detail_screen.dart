@@ -2,17 +2,17 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_record_repository.dart';
-import 'package:open_health/core/normalization/metric_display_formatter.dart';
-import 'package:open_health/core/normalization/unit_preferences.dart';
-import 'package:open_health/core/normalization/unit_preferences_providers.dart';
-import 'package:open_health/core/widgets/clinical_status_badge.dart';
-import 'package:open_health/core/widgets/profile_avatar.dart';
-import 'package:open_health/features/records/domain/records_models.dart';
-import 'package:open_health/features/records/presentation/records_controller.dart';
-import 'package:open_health/features/records/presentation/retained_pdf_viewer_sheet.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/normalization/metric_display_formatter.dart';
+import 'package:vitarca/core/normalization/unit_preferences.dart';
+import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
+import 'package:vitarca/core/widgets/clinical_status_badge.dart';
+import 'package:vitarca/core/widgets/profile_avatar.dart';
+import 'package:vitarca/features/records/domain/records_models.dart';
+import 'package:vitarca/features/records/presentation/records_controller.dart';
+import 'package:vitarca/features/records/presentation/retained_pdf_viewer_sheet.dart';
 
 class ReportDetailScreen extends ConsumerStatefulWidget {
   const ReportDetailScreen({

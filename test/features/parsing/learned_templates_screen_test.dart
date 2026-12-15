@@ -3,14 +3,14 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/core/storage/compressed_payload_codec.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/parsing/data/drift_layout_template_repository.dart';
-import 'package:open_health/features/parsing/domain/layout_template_models.dart';
-import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
-import 'package:open_health/features/parsing/presentation/learned_templates_screen.dart';
+import 'package:vitarca/core/storage/compressed_payload_codec.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
+import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:vitarca/features/parsing/presentation/learned_templates_screen.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -24,7 +24,7 @@ void main() {
   setUpAll(registerHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('openhealth_tpl_ui_');
+    tempDir = await Directory.systemTemp.createTemp('vitarca_tpl_ui_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'templates_ui.db')),

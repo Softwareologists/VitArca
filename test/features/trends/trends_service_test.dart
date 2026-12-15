@@ -1,19 +1,19 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/fhir/drift_fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/normalization/metric_display_formatter.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/normalization/unit_preferences.dart';
-import 'package:open_health/core/storage/compressed_payload_codec.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/trends/domain/trend_models.dart';
-import 'package:open_health/features/trends/domain/trends_service.dart';
+import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/metric_display_formatter.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/unit_preferences.dart';
+import 'package:vitarca/core/storage/compressed_payload_codec.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/trends/domain/trend_models.dart';
+import 'package:vitarca/features/trends/domain/trends_service.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -34,7 +34,7 @@ void main() {
   setUpAll(registerHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('openhealth_trends_svc_');
+    tempDir = await Directory.systemTemp.createTemp('vitarca_trends_svc_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'trends_svc.db')),
@@ -56,23 +56,19 @@ void main() {
       nowProvider: () => DateTime.utc(2026, 12, 15),
     );
 
-    const openHealthProv = SourceProvenance(
+    const vitArcaProv = SourceProvenance(
       sourceType: RecordSourceType.manual,
-      sourceName: 'OpenHealth',
+      sourceName: 'VitArca',
     );
     await fhirRepo.savePatient(
       const FhirPatient(
         id: 'p1',
         displayName: 'Aarav',
-        provenance: openHealthProv,
+        provenance: vitArcaProv,
       ),
     );
     await fhirRepo.savePatient(
-      const FhirPatient(
-        id: 'p2',
-        displayName: 'Maya',
-        provenance: openHealthProv,
-      ),
+      const FhirPatient(id: 'p2', displayName: 'Maya', provenance: vitArcaProv),
     );
   });
 

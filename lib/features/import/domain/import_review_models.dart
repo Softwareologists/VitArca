@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
-import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
 bool observationNeedsAttention(ExtractedObservationDraft obs) {
   return obs.needsReview || obs.confidence < 0.75 || !obs.hasValue;

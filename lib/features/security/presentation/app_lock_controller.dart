@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/security/domain/app_lock_models.dart';
-import 'package:open_health/features/security/domain/app_lock_service.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/security/domain/app_lock_models.dart';
+import 'package:vitarca/features/security/domain/app_lock_service.dart';
 
 final appLockServicePortProvider = Provider<AppLockService?>((ref) => null);
 

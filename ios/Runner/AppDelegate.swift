@@ -7,11 +7,11 @@ import os
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
-  private let deviceCapabilityChannelName = "dev.openhealth/device_capability"
-  private let pdfPickerChannelName = "dev.openhealth/pdf_picker"
-  private let secureStorageChannelName = "dev.openhealth/secure_storage"
-  private let biometricAuthChannelName = "dev.openhealth/biometric_auth"
-  private let keychainServiceName = "dev.openhealth.secure_storage"
+  private let deviceCapabilityChannelName = "tech.softwareologists.vitarca/device_capability"
+  private let pdfPickerChannelName = "tech.softwareologists.vitarca/pdf_picker"
+  private let secureStorageChannelName = "tech.softwareologists.vitarca/secure_storage"
+  private let biometricAuthChannelName = "tech.softwareologists.vitarca/biometric_auth"
+  private let keychainServiceName = "tech.softwareologists.vitarca.secure_storage"
   private var pendingPdfPickerResult: FlutterResult?
 
   override func application(
@@ -84,7 +84,7 @@ import os
         result(context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError))
       case "authenticate":
         let args = call.arguments as? [String: Any]
-        let reason = (args?["reason"] as? String) ?? "Unlock OpenHealth"
+        let reason = (args?["reason"] as? String) ?? "Unlock VitArca"
         self.authenticateWithBiometrics(reason: reason, result: result)
       default:
         result(FlutterMethodNotImplemented)

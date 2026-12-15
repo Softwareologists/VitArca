@@ -1,12 +1,15 @@
 import 'package:flutter/services.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/parsing/domain/device_capability.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/parsing/domain/device_capability.dart';
 
 class MethodChannelDeviceCapabilityService implements DeviceCapabilityService {
   MethodChannelDeviceCapabilityService({MethodChannel? channel})
     : _channel =
-          channel ?? const MethodChannel('dev.openhealth/device_capability');
+          channel ??
+          const MethodChannel(
+            'tech.softwareologists.vitarca/device_capability',
+          );
 
   final MethodChannel _channel;
 

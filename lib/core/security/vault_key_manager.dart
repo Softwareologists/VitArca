@@ -1,11 +1,11 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/security/secure_key_store.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/security/secure_key_store.dart';
+import 'package:vitarca/core/utils/result.dart';
 
-const String vaultDatabaseKeyStorageName = 'openhealth_db_key_v1';
+const String vaultDatabaseKeyStorageName = 'vitarca_db_key_v1';
 
 class VaultKeyManager {
   VaultKeyManager({

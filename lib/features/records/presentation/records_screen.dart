@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/widgets/brand_graphics.dart';
-import 'package:open_health/core/widgets/clinical_status_badge.dart';
-import 'package:open_health/core/widgets/profile_avatar.dart';
-import 'package:open_health/features/profiles/domain/profile_models.dart';
-import 'package:open_health/features/records/domain/records_models.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/widgets/brand_graphics.dart';
+import 'package:vitarca/core/widgets/clinical_status_badge.dart';
+import 'package:vitarca/core/widgets/profile_avatar.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/features/records/domain/records_models.dart';
 
 class RecordsScreen extends StatefulWidget {
   const RecordsScreen({

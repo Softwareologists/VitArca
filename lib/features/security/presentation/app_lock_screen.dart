@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/core/widgets/brand_graphics.dart';
-import 'package:open_health/features/security/domain/app_lock_models.dart';
-import 'package:open_health/features/security/presentation/app_lock_controller.dart';
-import 'package:open_health/features/security/presentation/pin_entry_view.dart';
+import 'package:vitarca/core/widgets/brand_graphics.dart';
+import 'package:vitarca/features/security/domain/app_lock_models.dart';
+import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
+import 'package:vitarca/features/security/presentation/pin_entry_view.dart';
 
 class AppLockScreen extends ConsumerStatefulWidget {
   const AppLockScreen({super.key});

@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_health/core/fhir/fhir_port_providers.dart';
-import 'package:open_health/core/fhir/fhir_providers.dart';
-import 'package:open_health/core/normalization/unit_preferences_providers.dart';
-import 'package:open_health/features/trends/domain/trend_models.dart';
-import 'package:open_health/features/trends/domain/trends_service.dart';
+import 'package:vitarca/core/fhir/fhir_port_providers.dart';
+import 'package:vitarca/core/fhir/fhir_providers.dart';
+import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
+import 'package:vitarca/features/trends/domain/trend_models.dart';
+import 'package:vitarca/features/trends/domain/trends_service.dart';
 
 final trendsNowProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 

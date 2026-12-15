@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:open_health/core/security/pbkdf2.dart';
+import 'package:vitarca/core/security/pbkdf2.dart';
 
 class AesGcmCiphertext {
   const AesGcmCiphertext({required this.ciphertext, required this.tag});

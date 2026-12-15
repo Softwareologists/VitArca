@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:open_health/core/normalization/metric_catalog.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/normalization/metric_catalog.dart';
+import 'package:vitarca/core/utils/result.dart';
 
 enum UnitSystem {
   conventional('conventional', 'Conventional (US)'),

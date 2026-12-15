@@ -1,4 +1,4 @@
-import 'package:open_health/core/normalization/unit_preferences.dart';
+import 'package:vitarca/core/normalization/unit_preferences.dart';
 
 typedef UnitConverter = double Function(double value);
 

@@ -1,13 +1,13 @@
 import 'dart:math' as math;
 
-import 'package:open_health/core/fhir/fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/normalization/metric_display_formatter.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/normalization/unit_preferences.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/trends/domain/trend_models.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/metric_display_formatter.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/unit_preferences.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/trends/domain/trend_models.dart';
 
 class TrendsService {
   TrendsService({

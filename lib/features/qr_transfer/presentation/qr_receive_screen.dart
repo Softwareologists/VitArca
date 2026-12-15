@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/backup/domain/backup_models.dart';
-import 'package:open_health/features/qr_transfer/domain/qr_scanner_port.dart';
-import 'package:open_health/features/qr_transfer/domain/qr_transfer_codec.dart';
-import 'package:open_health/features/qr_transfer/domain/qr_transfer_models.dart';
-import 'package:open_health/features/qr_transfer/presentation/qr_transfer_controller.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:vitarca/features/qr_transfer/domain/qr_scanner_port.dart';
+import 'package:vitarca/features/qr_transfer/domain/qr_transfer_codec.dart';
+import 'package:vitarca/features/qr_transfer/domain/qr_transfer_models.dart';
+import 'package:vitarca/features/qr_transfer/presentation/qr_transfer_controller.dart';
 
 class QrReceiveScreen extends ConsumerStatefulWidget {
   const QrReceiveScreen({super.key, this.activeProfileId, this.onDataImported});
@@ -172,7 +172,7 @@ class _QrReceiveScreenState extends ConsumerState<QrReceiveScreen> {
           controller: controller,
           maxLines: 4,
           decoration: const InputDecoration(
-            hintText: 'Paste one or more OHQR1 frame lines',
+            hintText: 'Paste one or more VAQR1 frame lines',
             border: OutlineInputBorder(),
           ),
         ),

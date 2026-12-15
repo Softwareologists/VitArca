@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/parsing/data/method_channel_device_capability_service.dart';
-import 'package:open_health/features/parsing/domain/device_capability.dart';
-import 'package:open_health/features/parsing/domain/local_model_models.dart';
-import 'package:open_health/features/parsing/domain/model_compatibility_evaluator.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/parsing/data/method_channel_device_capability_service.dart';
+import 'package:vitarca/features/parsing/domain/device_capability.dart';
+import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -212,7 +212,9 @@ void main() {
   });
 
   group('MethodChannelDeviceCapabilityService', () {
-    const channel = MethodChannel('dev.openhealth/device_capability_test');
+    const channel = MethodChannel(
+      'tech.softwareologists.vitarca/device_capability_test',
+    );
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 

@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/result.dart';
 import 'package:zstandard/zstandard.dart';
 
 abstract class CompressionCodec {

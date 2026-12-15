@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
-import 'package:open_health/features/parsing/domain/layout_template_models.dart';
-import 'package:open_health/features/parsing/domain/spatial_page_text_formatter.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
+import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class LayoutFingerprinter {
   const LayoutFingerprinter();

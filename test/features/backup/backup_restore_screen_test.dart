@@ -5,24 +5,24 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/theme.dart';
-import 'package:open_health/core/fhir/drift_fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/storage/attachment_blob_store.dart';
-import 'package:open_health/core/storage/compressed_payload_codec.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/backup/domain/backup_file_port.dart';
-import 'package:open_health/features/backup/domain/encrypted_backup_service.dart';
-import 'package:open_health/features/backup/domain/fhir_bundle_service.dart';
-import 'package:open_health/features/backup/presentation/backup_controller.dart';
-import 'package:open_health/features/backup/presentation/backup_restore_screen.dart';
-import 'package:open_health/features/profiles/data/drift_profile_repository.dart';
-import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:vitarca/app/theme.dart';
+import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/storage/attachment_blob_store.dart';
+import 'package:vitarca/core/storage/compressed_payload_codec.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/domain/backup_file_port.dart';
+import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
+import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
+import 'package:vitarca/features/backup/presentation/backup_controller.dart';
+import 'package:vitarca/features/backup/presentation/backup_restore_screen.dart';
+import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
+import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -50,7 +50,7 @@ class _InMemoryBackupFilePort implements BackupFilePort {
     if (savedBytes == null) return const Success(null);
     return Success(
       PickedBackupFile(
-        fileName: savedFileName ?? 'backup.ohbackup',
+        fileName: savedFileName ?? 'backup.vabackup',
         bytes: savedBytes!,
       ),
     );
@@ -72,7 +72,7 @@ void main() {
   });
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('openhealth_backup_ui_');
+    tempDir = await Directory.systemTemp.createTemp('vitarca_backup_ui_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'backup_ui.db')),
@@ -112,7 +112,7 @@ void main() {
       displayName: 'Ananya Rao',
       provenance: SourceProvenance(
         sourceType: RecordSourceType.manual,
-        sourceName: 'OpenHealth Profile',
+        sourceName: 'VitArca Profile',
       ),
     );
     await profileRepo.createProfile(patient);

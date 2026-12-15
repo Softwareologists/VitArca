@@ -1,4 +1,4 @@
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/utils/result.dart';
 
 abstract class SecureKeyStore {
   Future<Result<String?>> read(String key);

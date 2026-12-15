@@ -1,4 +1,4 @@
-import 'package:open_health/core/errors/app_failure.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
 
 sealed class Result<T> {
   const Result();

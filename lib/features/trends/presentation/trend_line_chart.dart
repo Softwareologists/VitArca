@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/features/trends/domain/trend_models.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/features/trends/domain/trend_models.dart';
 
 class TrendSparkline extends StatelessWidget {
   const TrendSparkline({super.key, required this.points});

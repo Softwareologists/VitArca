@@ -1,8 +1,8 @@
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
 class DraftToFhirMapper {
   const DraftToFhirMapper(this._normalizer);

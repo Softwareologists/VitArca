@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/normalization/unit_preferences.dart';
-import 'package:open_health/core/widgets/brand_graphics.dart';
-import 'package:open_health/features/ingestion/domain/pdf_retention_policy.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/normalization/unit_preferences.dart';
+import 'package:vitarca/core/widgets/brand_graphics.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({

@@ -3,15 +3,15 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/backup/domain/backup_file_port.dart';
-import 'package:open_health/features/backup/domain/backup_models.dart';
-import 'package:open_health/features/profiles/domain/profile_models.dart';
-import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/domain/backup_file_port.dart';
+import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 
-export 'package:open_health/features/backup/domain/backup_models.dart'
+export 'package:vitarca/features/backup/domain/backup_models.dart'
     show ExportScope;
 
 Future<void> showExportShareSheet(

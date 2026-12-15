@@ -3,10 +3,10 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/storage/compressed_payload_codec.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/storage/compressed_payload_codec.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
@@ -23,7 +23,7 @@ void main() {
   setUpAll(registerHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('openhealth_db_test_');
+    tempDir = await Directory.systemTemp.createTemp('vitarca_db_test_');
     dbFile = File(p.join(tempDir.path, 'records.db'));
     payloadCodec = CompressedPayloadCodec(HostZstdCompressionCodec());
   });

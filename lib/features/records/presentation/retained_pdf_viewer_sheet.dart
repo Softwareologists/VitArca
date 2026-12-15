@@ -3,12 +3,12 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
-import 'package:open_health/features/records/domain/records_models.dart';
-import 'package:open_health/features/records/domain/records_service.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/records/domain/records_models.dart';
+import 'package:vitarca/features/records/domain/records_service.dart';
 
 Future<void> showRetainedPdfViewerSheet(
   BuildContext context, {

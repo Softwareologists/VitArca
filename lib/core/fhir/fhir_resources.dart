@@ -1,8 +1,8 @@
 import 'package:equatable/equatable.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/utils/result.dart';
 
 sealed class FhirResource extends Equatable {
   const FhirResource();
@@ -46,9 +46,9 @@ final class FhirPatient extends FhirResource {
   });
 
   static const String _relationshipExtensionUrl =
-      'urn:openhealth:patient-relationship';
+      'urn:vitarca:patient-relationship';
   static const String _accentColorExtensionUrl =
-      'urn:openhealth:patient-accent-color';
+      'urn:vitarca:patient-accent-color';
 
   @override
   final String id;
@@ -182,7 +182,7 @@ final class FhirObservation extends FhirResource {
     this.category = 'laboratory',
   });
 
-  static const String _reportIdExtensionUrl = 'urn:openhealth:report-id';
+  static const String _reportIdExtensionUrl = 'urn:vitarca:report-id';
   static const String _categorySystem =
       'http://terminology.hl7.org/CodeSystem/observation-category';
 
@@ -592,7 +592,7 @@ class FhirBundle extends Equatable {
     'entry': entries
         .map(
           (resource) => {
-            'fullUrl': 'urn:openhealth:${resource.resourceType}/${resource.id}',
+            'fullUrl': 'urn:vitarca:${resource.resourceType}/${resource.id}',
             'resource': resource.toJson(),
           },
         )
@@ -668,7 +668,7 @@ SourceProvenance _requireProvenance(Map<String, Object?> json) {
       ? SourceProvenance.fromFhirMeta(rawMeta)
       : null;
   if (provenance == null) {
-    throw const FormatException('Resource missing OpenHealth provenance meta.');
+    throw const FormatException('Resource missing VitArca provenance meta.');
   }
   return provenance;
 }

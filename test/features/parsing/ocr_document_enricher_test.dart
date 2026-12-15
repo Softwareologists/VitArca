@@ -1,13 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
-import 'package:open_health/features/ingestion/domain/pdf_engine.dart';
-import 'package:open_health/features/parsing/domain/heuristic_report_extractor.dart';
-import 'package:open_health/features/parsing/domain/ocr_engine.dart';
-import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
+import 'package:vitarca/features/parsing/domain/heuristic_report_extractor.dart';
+import 'package:vitarca/features/parsing/domain/ocr_engine.dart';
+import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
 void main() {
   test('enriches only scanned pages via OCR and enables downstream heuristic extraction', () async {

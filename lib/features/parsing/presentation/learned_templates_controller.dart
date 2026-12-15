@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/parsing/domain/layout_template_models.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
 
 final layoutTemplateRepositoryPortProvider = Provider<LayoutTemplateRepository>(
   (ref) => throw UnimplementedError(

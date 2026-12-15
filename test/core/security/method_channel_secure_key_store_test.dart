@@ -1,13 +1,15 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/security/method_channel_secure_key_store.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/security/method_channel_secure_key_store.dart';
+import 'package:vitarca/core/utils/result.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const channel = MethodChannel('dev.openhealth/secure_storage_test');
+  const channel = MethodChannel(
+    'tech.softwareologists.vitarca/secure_storage_test',
+  );
   late Map<String, String> backingStore;
   late MethodChannelSecureKeyStore keyStore;
 
@@ -62,7 +64,7 @@ void main() {
     'maps MissingPluginException and PlatformException to PlatformFailure',
     () async {
       const missingChannel = MethodChannel(
-        'dev.openhealth/secure_storage_missing',
+        'tech.softwareologists.vitarca/secure_storage_missing',
       );
       final missingStore = MethodChannelSecureKeyStore(channel: missingChannel);
 

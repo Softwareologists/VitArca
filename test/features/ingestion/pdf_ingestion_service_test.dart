@@ -2,22 +2,22 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/drift_fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/storage/attachment_blob_store.dart';
-import 'package:open_health/core/storage/compressed_payload_codec.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
-import 'package:open_health/features/ingestion/domain/pdf_ingestion_service.dart';
-import 'package:open_health/features/ingestion/domain/pdf_retention_policy.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/storage/attachment_blob_store.dart';
+import 'package:vitarca/core/storage/compressed_payload_codec.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_ingestion_service.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdf/pdf.dart' as pw_pdf;
 import 'package:pdf/widgets.dart' as pw;
@@ -37,7 +37,7 @@ void main() {
   setUpAll(registerHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('openhealth_ingest_test_');
+    tempDir = await Directory.systemTemp.createTemp('vitarca_ingest_test_');
     final dbFile = File(p.join(tempDir.path, 'ingest.db'));
     db = AppDatabase(
       await openEncryptedExecutor(
@@ -67,7 +67,7 @@ void main() {
         displayName: 'Alex Rivera',
         provenance: SourceProvenance(
           sourceType: RecordSourceType.manual,
-          sourceName: 'OpenHealth',
+          sourceName: 'VitArca',
         ),
       ),
     );

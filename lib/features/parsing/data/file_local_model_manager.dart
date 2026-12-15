@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/parsing/domain/device_capability.dart';
-import 'package:open_health/features/parsing/domain/local_model_models.dart';
-import 'package:open_health/features/parsing/domain/model_compatibility_evaluator.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/parsing/domain/device_capability.dart';
+import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
 import 'package:path/path.dart' as p;
 
 class FileLocalModelManager implements LocalModelManager {

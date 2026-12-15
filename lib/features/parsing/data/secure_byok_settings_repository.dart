@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/security/secure_key_store.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/parsing/domain/byok_models.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/security/secure_key_store.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/parsing/domain/byok_models.dart';
 
 class SecureByokSettingsRepository implements ByokSettingsRepository {
   SecureByokSettingsRepository({

@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/widgets/clinical_status_badge.dart';
-import 'package:open_health/core/widgets/profile_avatar.dart';
-import 'package:open_health/features/import/domain/import_review_models.dart';
-import 'package:open_health/features/import/presentation/observation_editor_sheet.dart';
-import 'package:open_health/features/import/presentation/observation_review_card.dart';
-import 'package:open_health/features/import/presentation/pdf_import_controller.dart';
-import 'package:open_health/features/import/presentation/source_page_inspector_sheet.dart';
-import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
-import 'package:open_health/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/widgets/clinical_status_badge.dart';
+import 'package:vitarca/core/widgets/profile_avatar.dart';
+import 'package:vitarca/features/import/domain/import_review_models.dart';
+import 'package:vitarca/features/import/presentation/observation_editor_sheet.dart';
+import 'package:vitarca/features/import/presentation/observation_review_card.dart';
+import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
+import 'package:vitarca/features/import/presentation/source_page_inspector_sheet.dart';
+import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
 
 class PdfImportReviewScreen extends ConsumerStatefulWidget {
   const PdfImportReviewScreen({

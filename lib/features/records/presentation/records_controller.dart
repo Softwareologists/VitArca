@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_health/core/fhir/fhir_port_providers.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/storage/attachment_store.dart';
-import 'package:open_health/features/ingestion/domain/pdf_engine.dart';
-import 'package:open_health/features/records/domain/records_models.dart';
-import 'package:open_health/features/records/domain/records_service.dart';
+import 'package:vitarca/core/fhir/fhir_port_providers.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/storage/attachment_store.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
+import 'package:vitarca/features/records/domain/records_models.dart';
+import 'package:vitarca/features/records/domain/records_service.dart';
 
 final attachmentStorePortProvider = Provider<AttachmentStore?>((ref) => null);
 

@@ -1,14 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_port_providers.dart';
-import 'package:open_health/core/fhir/fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/domain/pdf_retention_policy.dart';
-import 'package:open_health/features/profiles/domain/profile_models.dart';
-import 'package:open_health/features/profiles/domain/profile_service.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_port_providers.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/features/profiles/domain/profile_service.dart';
 
-export 'package:open_health/core/fhir/fhir_port_providers.dart';
+export 'package:vitarca/core/fhir/fhir_port_providers.dart';
 
 final profileRepositoryPortProvider = Provider<ProfileRepository>(
   (ref) => throw UnimplementedError(

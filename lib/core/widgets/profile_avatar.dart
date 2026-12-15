@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
 
 Color parseProfileAccentColor(
   String hex, {

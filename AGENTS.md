@@ -1,4 +1,4 @@
-# Agent Instructions for OpenHealth
+# Agent Instructions for VitArca
 
 Before writing or modifying code:
 1. Read `docs/ARCHITECTURE.md` and `docs/PLAN.md`.

@@ -1,15 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/normalization/unit_preferences_providers.dart';
-import 'package:open_health/core/widgets/clinical_status_badge.dart';
-import 'package:open_health/core/widgets/profile_avatar.dart';
-import 'package:open_health/features/trends/domain/trend_models.dart';
-import 'package:open_health/features/trends/presentation/trend_line_chart.dart';
-import 'package:open_health/features/trends/presentation/trends_controller.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
+import 'package:vitarca/core/widgets/clinical_status_badge.dart';
+import 'package:vitarca/core/widgets/profile_avatar.dart';
+import 'package:vitarca/features/trends/domain/trend_models.dart';
+import 'package:vitarca/features/trends/presentation/trend_line_chart.dart';
+import 'package:vitarca/features/trends/presentation/trends_controller.dart';
 
 class MetricTrendDetailScreen extends ConsumerStatefulWidget {
   const MetricTrendDetailScreen({

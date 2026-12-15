@@ -3,13 +3,13 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/security/biometric_auth_client.dart';
-import 'package:open_health/core/security/method_channel_biometric_auth_client.dart';
-import 'package:open_health/core/security/pin_crypto.dart';
-import 'package:open_health/core/security/secure_key_store.dart';
-import 'package:open_health/core/security/vault_key_manager.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/security/biometric_auth_client.dart';
+import 'package:vitarca/core/security/method_channel_biometric_auth_client.dart';
+import 'package:vitarca/core/security/pin_crypto.dart';
+import 'package:vitarca/core/security/secure_key_store.dart';
+import 'package:vitarca/core/security/vault_key_manager.dart';
+import 'package:vitarca/core/utils/result.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -19,7 +19,7 @@ void main() {
     late Directory tempDir;
 
     setUp(() async {
-      tempDir = await Directory.systemTemp.createTemp('openhealth_vkm_');
+      tempDir = await Directory.systemTemp.createTemp('vitarca_vkm_');
     });
 
     tearDown(() async {
@@ -139,7 +139,9 @@ void main() {
   });
 
   group('MethodChannelBiometricAuthClient', () {
-    const channel = MethodChannel('dev.openhealth/biometric_auth_test');
+    const channel = MethodChannel(
+      'tech.softwareologists.vitarca/biometric_auth_test',
+    );
     late MethodChannelBiometricAuthClient client;
 
     setUp(() {
@@ -183,7 +185,7 @@ void main() {
       'maps MissingPluginException and PlatformException to PlatformFailure',
       () async {
         const missingChannel = MethodChannel(
-          'dev.openhealth/biometric_auth_missing',
+          'tech.softwareologists.vitarca/biometric_auth_missing',
         );
         final missingClient = MethodChannelBiometricAuthClient(
           channel: missingChannel,

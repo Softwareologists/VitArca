@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_health/features/backup/domain/fhir_bundle_service.dart';
-import 'package:open_health/features/qr_transfer/domain/qr_scanner_port.dart';
-import 'package:open_health/features/qr_transfer/domain/qr_transfer_codec.dart';
+import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
+import 'package:vitarca/features/qr_transfer/domain/qr_scanner_port.dart';
+import 'package:vitarca/features/qr_transfer/domain/qr_transfer_codec.dart';
 
 final qrFhirBundleServicePortProvider = Provider<FhirBundleService>(
   (ref) => throw UnimplementedError(

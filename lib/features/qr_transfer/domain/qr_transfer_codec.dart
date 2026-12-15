@@ -2,17 +2,17 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/storage/compression_codec.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/backup/domain/backup_models.dart';
-import 'package:open_health/features/qr_transfer/domain/qr_transfer_models.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/storage/compression_codec.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:vitarca/features/qr_transfer/domain/qr_transfer_models.dart';
 
 class QrTransferCodec {
   const QrTransferCodec({required this.compressionCodec});
 
-  static const String protocolPrefix = 'OHQR1';
+  static const String protocolPrefix = 'VAQR1';
   static const int defaultMaxChunkBytes = 280;
 
   final CompressionCodec compressionCodec;

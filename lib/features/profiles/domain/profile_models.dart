@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/utils/result.dart';
 
 enum ProfileRelationship {
   self('self', 'Self'),

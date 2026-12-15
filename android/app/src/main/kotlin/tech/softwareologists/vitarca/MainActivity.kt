@@ -1,4 +1,4 @@
-package dev.openhealth.open_health
+package tech.softwareologists.vitarca
 
 import android.app.Activity
 import android.app.ActivityManager
@@ -29,15 +29,15 @@ import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val DEVICE_CAPABILITY_CHANNEL = "dev.openhealth/device_capability"
-        private const val PDF_PICKER_CHANNEL = "dev.openhealth/pdf_picker"
-        private const val SECURE_STORAGE_CHANNEL = "dev.openhealth/secure_storage"
-        private const val BIOMETRIC_AUTH_CHANNEL = "dev.openhealth/biometric_auth"
+        private const val DEVICE_CAPABILITY_CHANNEL = "tech.softwareologists.vitarca/device_capability"
+        private const val PDF_PICKER_CHANNEL = "tech.softwareologists.vitarca/pdf_picker"
+        private const val SECURE_STORAGE_CHANNEL = "tech.softwareologists.vitarca/secure_storage"
+        private const val BIOMETRIC_AUTH_CHANNEL = "tech.softwareologists.vitarca/biometric_auth"
         private const val PICK_PDF_REQUEST_CODE = 10410
         private const val BYTES_PER_MIB = 1024L * 1024L
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val MASTER_KEY_ALIAS = "dev.openhealth.secure_storage.master_key"
-        private const val SECURE_PREFS_NAME = "openhealth_secure_prefs"
+        private const val MASTER_KEY_ALIAS = "tech.softwareologists.vitarca.secure_storage.master_key"
+        private const val SECURE_PREFS_NAME = "vitarca_secure_prefs"
         private const val GCM_IV_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
     }
@@ -83,7 +83,7 @@ class MainActivity : FlutterActivity() {
                 "isAvailable" -> result.success(isBiometricAvailable())
                 "authenticate" -> {
                     val args = call.arguments as? Map<*, *>
-                    val reason = (args?.get("reason") as? String) ?: "Unlock OpenHealth"
+                    val reason = (args?.get("reason") as? String) ?: "Unlock VitArca"
                     authenticateWithBiometrics(reason, result)
                 }
                 else -> result.notImplemented()
@@ -216,7 +216,7 @@ class MainActivity : FlutterActivity() {
 
         val cancellationSignal = CancellationSignal()
         val prompt = BiometricPrompt.Builder(this)
-            .setTitle("Unlock OpenHealth")
+            .setTitle("Unlock VitArca")
             .setSubtitle(reason)
             .setNegativeButton(
                 "Use PIN",

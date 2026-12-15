@@ -1,6 +1,6 @@
-import 'package:open_health/core/security/pin_crypto.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/security/domain/app_lock_models.dart';
+import 'package:vitarca/core/security/pin_crypto.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/security/domain/app_lock_models.dart';
 
 abstract class AppLockRepository {
   Future<Result<AppLockConfig>> loadConfig();

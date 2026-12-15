@@ -1,19 +1,22 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/qr_transfer/domain/qr_scanner_port.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/qr_transfer/domain/qr_scanner_port.dart';
 
 class MethodChannelQrScannerPort implements QrScannerPort {
   MethodChannelQrScannerPort({
     MethodChannel? methodChannel,
     EventChannel? eventChannel,
   }) : _methodChannel =
-           methodChannel ?? const MethodChannel('dev.openhealth/qr_scanner'),
+           methodChannel ??
+           const MethodChannel('tech.softwareologists.vitarca/qr_scanner'),
        _eventChannel =
            eventChannel ??
-           const EventChannel('dev.openhealth/qr_scanner/frames');
+           const EventChannel(
+             'tech.softwareologists.vitarca/qr_scanner/frames',
+           );
 
   final MethodChannel _methodChannel;
   final EventChannel _eventChannel;

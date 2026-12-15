@@ -1,6 +1,6 @@
 # On-Device Model Benchmark & Hardware-Adaptive Tiering
 
-This document records the live containerized benchmark of **OpenHealth** (`T6.5`) across **6 real-world digital (text-bearing) PDF laboratory reports downloaded from public diagnostic providers across 5 countries** (81 ground-truth observations total; scanned/OCR documents excluded).
+This document records the live containerized benchmark of **VitArca** (`T6.5`) across **6 real-world digital (text-bearing) PDF laboratory reports downloaded from public diagnostic providers across 5 countries** (81 ground-truth observations total; scanned/OCR documents excluded).
 
 ## 1. Real-World Multi-Country Digital PDF Corpus
 

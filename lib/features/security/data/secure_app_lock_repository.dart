@@ -1,17 +1,17 @@
 import 'dart:convert';
 
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/security/pin_crypto.dart';
-import 'package:open_health/core/security/secure_key_store.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/security/domain/app_lock_models.dart';
-import 'package:open_health/features/security/domain/app_lock_repository.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/security/pin_crypto.dart';
+import 'package:vitarca/core/security/secure_key_store.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/security/domain/app_lock_models.dart';
+import 'package:vitarca/features/security/domain/app_lock_repository.dart';
 
 class SecureAppLockRepository implements AppLockRepository {
   SecureAppLockRepository(this._keyStore);
 
-  static const String configStorageKey = 'openhealth_app_lock_config_v1';
-  static const String pinEnvelopeStorageKey = 'openhealth_pin_envelope_v1';
+  static const String configStorageKey = 'vitarca_app_lock_config_v1';
+  static const String pinEnvelopeStorageKey = 'vitarca_pin_envelope_v1';
 
   final SecureKeyStore _keyStore;
 

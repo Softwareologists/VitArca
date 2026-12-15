@@ -1,11 +1,13 @@
 import 'package:flutter/services.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/backup/domain/backup_file_port.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/domain/backup_file_port.dart';
 
 class MethodChannelBackupFilePort implements BackupFilePort {
   MethodChannelBackupFilePort({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('dev.openhealth/backup_files');
+    : _channel =
+          channel ??
+          const MethodChannel('tech.softwareologists.vitarca/backup_files');
 
   final MethodChannel _channel;
 
@@ -57,7 +59,7 @@ class MethodChannelBackupFilePort implements BackupFilePort {
       final rawName = raw['fileName'];
       final fileName = rawName is String && rawName.trim().isNotEmpty
           ? rawName.trim()
-          : 'backup.ohbackup';
+          : 'backup.vabackup';
       return Success(PickedBackupFile(fileName: fileName, bytes: rawBytes));
     } on MissingPluginException catch (error) {
       return Failure(

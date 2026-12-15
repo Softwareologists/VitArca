@@ -3,24 +3,24 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/app.dart';
-import 'package:open_health/core/fhir/drift_fhir_record_repository.dart';
-import 'package:open_health/core/fhir/fhir_provenance.dart';
-import 'package:open_health/core/fhir/fhir_resources.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/storage/attachment_blob_store.dart';
-import 'package:open_health/core/storage/compressed_payload_codec.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
-import 'package:open_health/features/parsing/data/drift_layout_template_repository.dart';
-import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
-import 'package:open_health/features/profiles/data/drift_profile_repository.dart';
-import 'package:open_health/features/profiles/domain/profile_models.dart';
-import 'package:open_health/features/profiles/domain/profile_service.dart';
-import 'package:open_health/features/profiles/presentation/profiles_controller.dart';
+import 'package:vitarca/app/app.dart';
+import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/storage/attachment_blob_store.dart';
+import 'package:vitarca/core/storage/compressed_payload_codec.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
+import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/features/profiles/domain/profile_service.dart';
+import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 import 'package:path/path.dart' as p;
 
 import '../support/host_sqlcipher.dart';
@@ -37,7 +37,7 @@ void main() {
   setUpAll(registerHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('openhealth_shell_ui_');
+    tempDir = await Directory.systemTemp.createTemp('vitarca_shell_ui_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'shell_ui.db')),
@@ -79,7 +79,7 @@ void main() {
         layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
         pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
       ],
-      child: const OpenHealthApp(),
+      child: const VitArcaApp(),
     );
   }
 

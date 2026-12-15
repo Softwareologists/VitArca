@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/core/widgets/brand_graphics.dart';
-import 'package:open_health/features/parsing/domain/layout_template_models.dart';
-import 'package:open_health/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/core/widgets/brand_graphics.dart';
+import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
+import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
 
 class LearnedTemplatesScreen extends ConsumerWidget {
   const LearnedTemplatesScreen({super.key});

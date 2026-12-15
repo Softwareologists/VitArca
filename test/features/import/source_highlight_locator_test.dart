@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/features/import/domain/source_highlight_locator.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/import/domain/source_highlight_locator.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 
 void main() {
   test('locates normalized row box by snippet and falls back to label', () {

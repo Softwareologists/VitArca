@@ -1,10 +1,10 @@
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/security/biometric_auth_client.dart';
-import 'package:open_health/core/security/pin_crypto.dart';
-import 'package:open_health/core/security/vault_key_manager.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/security/domain/app_lock_models.dart';
-import 'package:open_health/features/security/domain/app_lock_repository.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/security/biometric_auth_client.dart';
+import 'package:vitarca/core/security/pin_crypto.dart';
+import 'package:vitarca/core/security/vault_key_manager.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/security/domain/app_lock_models.dart';
+import 'package:vitarca/features/security/domain/app_lock_repository.dart';
 
 class AppLockService {
   AppLockService({

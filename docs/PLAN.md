@@ -1,4 +1,4 @@
-# OpenHealth Implementation Plan
+# VitArca Implementation Plan
 
 Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral tests, and committed in a single agentic coding session.
 
@@ -95,7 +95,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
   - **Behavioral Verification**: Tests verify locked state blocks record access, failed attempts throttle/reject cleanly, and changing PIN preserves DB readability.
 
 - **T14: FHIR R4 Export/Import & Encrypted Local Backup/Restore**
-  - **Scope**: Standard FHIR R4 `Bundle` export/import and passphrase-encrypted `.ohbackup` archives (Argon2id/PBKDF2 + AES-256-GCM + Zstd FHIR Bundle + optional attachments) with conflict-safe restore.
+  - **Scope**: Standard FHIR R4 `Bundle` export/import and passphrase-encrypted `.vabackup` archives (Argon2id/PBKDF2 + AES-256-GCM + Zstd FHIR Bundle + optional attachments) with conflict-safe restore.
   - **Behavioral Verification**: Wipe-and-restore round-trip tests verify full fidelity across profiles/attachments, wrong-passphrase rejection, and FHIR R4 Bundle structural validity.
 
 - **T14.5: Animated Dynamic QR Transfer (Compressed Multi-Frame Send & Receive)**
@@ -104,7 +104,7 @@ Each task (`T1`–`T18`) is scoped to be implemented, verified with behavioral t
 
 - **T15: Zero-Knowledge Cloud Auto-Backup (Google Drive & iCloud Drive)**
   - **Scope**: Pluggable `CloudBackupProvider` with Google Drive (`appDataFolder`) and iCloud Drive adapters, debounced/scheduled auto-backup (Wi-Fi-only toggle, rolling retention), and cloud restore UI.
-  - **Behavioral Verification**: Fake-cloud tests verify only encrypted `.ohbackup` payloads are uploaded, wrong-key/corrupted restores fail safely, and retention pruning deletes stale snapshots.
+  - **Behavioral Verification**: Fake-cloud tests verify only encrypted `.vabackup` payloads are uploaded, wrong-key/corrupted restores fail safely, and retention pruning deletes stale snapshots.
 
 ### Phase 5: Health Platform Integrations & Unified PDF Export
 

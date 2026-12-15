@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
-import 'package:open_health/core/utils/result.dart';
+import 'package:vitarca/core/utils/result.dart';
 
 class PickedPdfFile extends Equatable {
   const PickedPdfFile({required this.fileName, required this.bytes});

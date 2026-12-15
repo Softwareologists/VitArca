@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:open_health/app/design_tokens.dart';
-import 'package:open_health/core/fhir/fhir_types.dart';
+import 'package:vitarca/app/design_tokens.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
 
 class ClinicalStatusBadge extends StatelessWidget {
   const ClinicalStatusBadge({

@@ -2,23 +2,23 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/normalization/metric_normalizer.dart';
-import 'package:open_health/core/security/secure_key_store.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
-import 'package:open_health/features/parsing/data/http_byok_llm_client.dart';
-import 'package:open_health/features/parsing/data/secure_byok_settings_repository.dart';
-import 'package:open_health/features/parsing/domain/byok_config_service.dart';
-import 'package:open_health/features/parsing/domain/byok_llm_extractor.dart';
-import 'package:open_health/features/parsing/domain/byok_models.dart';
-import 'package:open_health/features/parsing/domain/extraction_hybrid_auditor.dart';
-import 'package:open_health/features/parsing/domain/heuristic_report_extractor.dart';
-import 'package:open_health/features/parsing/domain/llm_extraction_json_parser.dart';
-import 'package:open_health/features/parsing/domain/parsed_report_draft.dart';
-import 'package:open_health/features/parsing/domain/parsing_pipeline.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/security/secure_key_store.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:vitarca/features/parsing/data/http_byok_llm_client.dart';
+import 'package:vitarca/features/parsing/data/secure_byok_settings_repository.dart';
+import 'package:vitarca/features/parsing/domain/byok_config_service.dart';
+import 'package:vitarca/features/parsing/domain/byok_llm_extractor.dart';
+import 'package:vitarca/features/parsing/domain/byok_models.dart';
+import 'package:vitarca/features/parsing/domain/extraction_hybrid_auditor.dart';
+import 'package:vitarca/features/parsing/domain/heuristic_report_extractor.dart';
+import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart';
+import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/features/parsing/domain/parsing_pipeline.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -56,7 +56,7 @@ void main() {
   setUpAll(registerHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('openhealth_byok_test_');
+    tempDir = await Directory.systemTemp.createTemp('vitarca_byok_test_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'byok.db')),

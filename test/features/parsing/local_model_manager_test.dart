@@ -3,13 +3,13 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_health/core/errors/app_failure.dart';
-import 'package:open_health/core/storage/database/app_database.dart';
-import 'package:open_health/core/storage/database/sqlcipher_loader.dart';
-import 'package:open_health/core/utils/result.dart';
-import 'package:open_health/features/parsing/data/file_local_model_manager.dart';
-import 'package:open_health/features/parsing/domain/device_capability.dart';
-import 'package:open_health/features/parsing/domain/local_model_models.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/parsing/data/file_local_model_manager.dart';
+import 'package:vitarca/features/parsing/domain/device_capability.dart';
+import 'package:vitarca/features/parsing/domain/local_model_models.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -23,7 +23,7 @@ void main() {
   setUpAll(registerHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('openhealth_model_mgr_');
+    tempDir = await Directory.systemTemp.createTemp('vitarca_model_mgr_');
     modelsDir = Directory(p.join(tempDir.path, 'models'));
     final dbFile = File(p.join(tempDir.path, 'models.db'));
     db = AppDatabase(
