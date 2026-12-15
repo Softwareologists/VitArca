@@ -25,6 +25,7 @@ import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/health_sync/data/health_connect_adapter.dart';
 import 'package:vitarca/features/health_sync/data/health_kit_adapter.dart';
 import 'package:vitarca/features/health_sync/data/unsupported_health_platform_adapter.dart';
+import 'package:vitarca/features/health_sync/domain/health_sync_service.dart';
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
@@ -34,6 +35,9 @@ class _MockPlatformBridgeHost {
   Set<String> grantedRead = {};
   Set<String> grantedWrite = {};
   bool throwPermissionDeniedOnRead = false;
+  bool failPermissionRequests = false;
+  bool denyPermissionRequests = false;
+  final List<HealthPermissionSet> permissionRequests = [];
   bool throwPlatformErrorOnAvailability = false;
   bool throwUnsupportedOnClinical = false;
   bool returnMalformedRecord = false;
@@ -59,8 +63,19 @@ class _MockPlatformBridgeHost {
       case 'requestPermissions':
         final reqRead = _strList(args?['read']).toSet();
         final reqWrite = _strList(args?['write']).toSet();
-        grantedRead = {...grantedRead, ...reqRead};
-        grantedWrite = {...grantedWrite, ...reqWrite};
+        permissionRequests.add(
+          HealthPermissionSet(read: reqRead, write: reqWrite),
+        );
+        if (failPermissionRequests) {
+          throw PlatformException(
+            code: 'INTERNAL',
+            message: 'Cannot launch health authorization.',
+          );
+        }
+        if (!denyPermissionRequests) {
+          grantedRead = {...grantedRead, ...reqRead};
+          grantedWrite = {...grantedWrite, ...reqWrite};
+        }
         return {
           'read': grantedRead.intersection(reqRead).toList(),
           'write': grantedWrite.intersection(reqWrite).toList(),
@@ -205,6 +220,104 @@ void main() {
       tearDown(() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, null);
+      });
+
+      HealthSyncService service() => HealthSyncService(
+        adapter: adapter,
+        registry: HealthDataTypeRegistry.standard(),
+        preferences: preferences,
+        orchestrator: orchestrator,
+      );
+
+      test('enabling import requests only selected read permission and allows native data import', () async {
+        final syncService = service();
+        final initial = await syncService.loadState(profileId: 'p1');
+        expect(initial, isA<Success<HealthSyncPlatformState>>());
+        expect(host.permissionRequests, isEmpty);
+
+        final enabled = await syncService.setDirection(
+          profileId: 'p1',
+          platformKey: 'Weight',
+          direction: HealthSyncDirection.import,
+          enabled: true,
+        );
+        expect(enabled, isA<Success<HealthSyncPlatformState>>());
+        expect(host.permissionRequests.single.read, {'Weight'});
+        expect(host.permissionRequests.single.write, isEmpty);
+        host.recordsByKey['Weight'] = [
+          {
+            'typeId': 'body_weight',
+            'platformRecordId': 'permission-weight',
+            'time': '2026-12-14T08:00:00Z',
+            'value': 67.5,
+            'unit': 'kg',
+          },
+        ];
+        final synced = await syncService.syncNow(profileId: 'p1');
+        final state = (synced as Success<HealthSyncPlatformState>).value;
+        expect(state.lastReport!.imported, 1);
+        expect(
+          (await repository.listObservationsForProfile('p1')
+                  as Success<List<IndexedObservation>>)
+              .value
+              .single
+              .observation
+              .valueQuantity!
+              .value,
+          67.5,
+        );
+      });
+
+      test('native authorization launch failure is surfaced and retry preserves opt-in', () async {
+        host.failPermissionRequests = true;
+        final syncService = service();
+        final failed = await syncService.setDirection(
+          profileId: 'p1',
+          platformKey: 'Weight',
+          direction: HealthSyncDirection.export,
+          enabled: true,
+        );
+        expect(failed, isA<Failure<HealthSyncPlatformState>>());
+        expect(
+          (failed as Failure<HealthSyncPlatformState>).error.message,
+          'Cannot launch health authorization.',
+        );
+        host.failPermissionRequests = false;
+        final retried = await syncService.requestMissingPermissions(
+          profileId: 'p1',
+        );
+        final state = (retried as Success<HealthSyncPlatformState>).value;
+        expect(state.missingPermissions.read, isEmpty);
+        expect(state.missingPermissions.write, isEmpty);
+        expect(host.permissionRequests.last.write, {'Weight'});
+        expect(host.permissionRequests.last.read, isEmpty);
+      });
+
+      test('permission denial stays visible without importing data', () async {
+        host.denyPermissionRequests = true;
+        final syncService = service();
+        final enabled = await syncService.setDirection(
+          profileId: 'p1',
+          platformKey: 'Weight',
+          direction: HealthSyncDirection.import,
+          enabled: true,
+        );
+        final state = (enabled as Success<HealthSyncPlatformState>).value;
+        expect(state.missingPermissions.read, {'Weight'});
+        final synced = await syncService.syncNow(profileId: 'p1');
+        expect(
+          (synced as Success<HealthSyncPlatformState>)
+              .value
+              .lastReport!
+              .imported,
+          0,
+        );
+        expect(
+          (await repository.listObservationsForProfile(
+            'p1',
+          ) as Success<List<IndexedObservation>>).value,
+          isEmpty,
+        );
       });
 
       test('maps all core vitals, glucose, and steps to canonical FHIR Observations with provenance', () async {

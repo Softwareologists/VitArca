@@ -332,16 +332,18 @@ import os
       let readKeys = args?["read"] as? [String] ?? []
       let writeKeys = args?["write"] as? [String] ?? []
       let grantedWrite = writeKeys.filter { key in
-        sampleTypesForWrite(key: key).allSatisfy {
+        let types = sampleTypesForWrite(key: key)
+        return !types.isEmpty && types.allSatisfy {
           healthStore.authorizationStatus(for: $0) == .sharingAuthorized
         }
       }
-      // HealthKit intentionally hides read authorization status for privacy;
-      // treat requested read keys as eligible once HealthKit is available and requestPermissions ran.
-      let grantedRead = readKeys.filter { key in
-        !sampleTypesForRead(key: key).isEmpty
+      readAuthorizationReadiness(keys: readKeys) { eligibleRead, error in
+        if let error = error {
+          result(FlutterError(code: "HEALTHKIT_AUTH_ERROR", message: error.localizedDescription, details: nil))
+          return
+        }
+        result(["read": eligibleRead, "write": grantedWrite])
       }
-      result(["read": grantedRead, "write": grantedWrite])
     case "requestPermissions":
       guard HKHealthStore.isHealthDataAvailable() else {
         result(FlutterError(code: "UNAVAILABLE", message: "Apple Health is unavailable on this device.", details: nil))
@@ -373,11 +375,13 @@ import os
             return
           }
           let grantedWrite = writeKeys.filter { key in
-            self.sampleTypesForWrite(key: key).allSatisfy {
+            let types = self.sampleTypesForWrite(key: key)
+            return !types.isEmpty && types.allSatisfy {
               self.healthStore.authorizationStatus(for: $0) == .sharingAuthorized
             }
           }
-          result(["read": readKeys, "write": grantedWrite])
+          let eligibleRead = readKeys.filter { !self.sampleTypesForRead(key: $0).isEmpty }
+          result(["read": eligibleRead, "write": grantedWrite])
         }
       }
     case "read":
@@ -388,6 +392,36 @@ import os
       result(["observations": [[String: Any]](), "nextCheckpoint": NSNull()])
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func readAuthorizationReadiness(
+    keys: [String],
+    completion: @escaping ([String], Error?) -> Void
+  ) {
+    let group = DispatchGroup()
+    var eligibleKeys = [String]()
+    var queryError: Error?
+    for key in Set(keys) {
+      let types = Set<HKObjectType>(sampleTypesForRead(key: key))
+      guard !types.isEmpty else { continue }
+      group.enter()
+      healthStore.getRequestStatusForAuthorization(toShare: [], read: types) { status, error in
+        DispatchQueue.main.async {
+          if let error = error {
+            queryError = error
+          }
+          // HealthKit hides read grants; .unnecessary only means the user has
+          // already been asked. Denied reads remain indistinguishable from no data.
+          if status == .unnecessary && error == nil {
+            eligibleKeys.append(key)
+          }
+          group.leave()
+        }
+      }
+    }
+    group.notify(queue: .main) {
+      completion(eligibleKeys, queryError)
     }
   }
 

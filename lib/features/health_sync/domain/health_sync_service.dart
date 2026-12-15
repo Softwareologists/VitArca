@@ -251,8 +251,10 @@ class HealthSyncService {
             write: {platformKey},
           ),
         };
-        // Non-fatal denial is reflected via grantedPermissions in loadState.
-        await adapter.requestPermissions(requested);
+        final permissionResult = await adapter.requestPermissions(requested);
+        if (permissionResult is Failure<HealthPermissionSet>) {
+          return Failure(permissionResult.error);
+        }
       }
     }
 

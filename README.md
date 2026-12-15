@@ -18,6 +18,14 @@ flutter run
 
 See [Architecture](docs/ARCHITECTURE.md) for feature-first Clean Architecture boundaries and [Implementation plan](docs/PLAN.md) for completed work.
 
+## Health sync
+
+Open **Health Sync** for the selected profile and enable **Import** or **Export** for each desired metric. Enabling a metric opens the system authorization screen; opening the app alone does not request health access. If access is denied, use **Grant Permissions** to retry or update per-metric access in Health Connect / Apple Health settings.
+
+Android uses Health Connect on Android 9 or newer (install/update Health Connect on older supported Android versions). Core vitals, steps and glucose are supported; Android clinical/medical records are not enabled in this build.
+
+For iPhone deployment, use a signing/provisioning profile with **HealthKit** enabled. Runner includes the HealthKit entitlement and usage descriptions. Apple does not disclose read authorization: denied reads can look like an empty dataset even after the authorization screen has been presented.
+
 ## Mobile releases
 
 Pushing a version tag such as `v1.0.0` runs the [release workflow](.github/workflows/release.yml). It validates the tag against `pubspec.yaml`, checks formatting, analyzes and tests the app, builds a signed universal APK and AAB plus an unsigned iOS device app ZIP, and publishes a GitHub release with automatically generated release notes and SHA-256 checksums. Publication waits for both platform builds to succeed. Prerelease tags such as `v1.1.0-rc.1` are marked as prereleases. Workflow artifacts are also retained for 14 days.

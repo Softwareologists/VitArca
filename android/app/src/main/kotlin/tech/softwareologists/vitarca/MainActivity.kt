@@ -17,7 +17,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.FileProvider
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -30,7 +30,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val DEVICE_CAPABILITY_CHANNEL = "tech.softwareologists.vitarca/device_capability"
         private const val PDF_PICKER_CHANNEL = "tech.softwareologists.vitarca/pdf_picker"
@@ -39,7 +39,6 @@ class MainActivity : FlutterActivity() {
         private const val SECURE_STORAGE_CHANNEL = "tech.softwareologists.vitarca/secure_storage"
         private const val BIOMETRIC_AUTH_CHANNEL = "tech.softwareologists.vitarca/biometric_auth"
         private const val HEALTH_CONNECT_CHANNEL = "tech.softwareologists.vitarca/health_connect"
-        private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
         private const val PICK_PDF_REQUEST_CODE = 10410
         private const val PICK_BACKUP_FILE_REQUEST_CODE = 10411
         private const val SAVE_BACKUP_FILE_REQUEST_CODE = 10412
@@ -50,6 +49,8 @@ class MainActivity : FlutterActivity() {
         private const val GCM_IV_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
     }
+
+    private val healthConnectBridge = HealthConnectBridge(this)
 
     private var pendingPdfPickerResult: MethodChannel.Result? = null
     private var pendingFilePickerResult: MethodChannel.Result? = null
@@ -106,7 +107,7 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             HEALTH_CONNECT_CHANNEL,
         ).setMethodCallHandler { call, result ->
-            handleHealthConnectCall(call.method, result)
+            healthConnectBridge.handle(call, result)
         }
 
         MethodChannel(
@@ -535,92 +536,8 @@ class MainActivity : FlutterActivity() {
         )
     }
 
-    private fun handleHealthConnectCall(
-        method: String,
-        result: MethodChannel.Result,
-    ) {
-        when (method) {
-            "checkAvailability" -> result.success(checkHealthConnectAvailability())
-            "grantedPermissions", "requestPermissions" -> {
-                if (checkHealthConnectAvailability() != "available") {
-                    result.error(
-                        "UNAVAILABLE",
-                        "Health Connect is not available on this device.",
-                        null,
-                    )
-                } else {
-                    result.success(
-                        mapOf(
-                            "read" to emptyList<String>(),
-                            "write" to emptyList<String>(),
-                        ),
-                    )
-                }
-            }
-            "read" -> {
-                if (checkHealthConnectAvailability() != "available") {
-                    result.error(
-                        "UNAVAILABLE",
-                        "Health Connect is not available on this device.",
-                        null,
-                    )
-                } else {
-                    result.success(
-                        mapOf(
-                            "records" to emptyList<Map<String, Any?>>(),
-                            "deletedPlatformRecordIds" to emptyList<String>(),
-                            "hasMore" to false,
-                            "checkpointExpired" to false,
-                        ),
-                    )
-                }
-            }
-            "write" -> {
-                if (checkHealthConnectAvailability() != "available") {
-                    result.error(
-                        "UNAVAILABLE",
-                        "Health Connect is not available on this device.",
-                        null,
-                    )
-                } else {
-                    result.success(
-                        mapOf(
-                            "writtenClientRecordIds" to emptyList<String>(),
-                        ),
-                    )
-                }
-            }
-            "readClinical" -> {
-                result.error(
-                    "UNSUPPORTED",
-                    "Health Connect medical records are not available in this build.",
-                    null,
-                )
-            }
-            else -> result.notImplemented()
-        }
-    }
-
-    private fun checkHealthConnectAvailability(): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            return "available"
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            return "unsupported"
-        }
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packageManager.getPackageInfo(
-                    HEALTH_CONNECT_PACKAGE,
-                    PackageManager.PackageInfoFlags.of(0),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getPackageInfo(HEALTH_CONNECT_PACKAGE, 0)
-            }
-            "available"
-        } catch (_: PackageManager.NameNotFoundException) {
-            "not_installed"
-        }
+    override fun onDestroy() {
+        healthConnectBridge.close()
+        super.onDestroy()
     }
 }
