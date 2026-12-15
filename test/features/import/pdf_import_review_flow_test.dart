@@ -203,9 +203,10 @@ void main() {
       expect(find.text('Extracted automatically'), findsOneWidget);
       expect(find.text('Fasting Glucose'), findsOneWidget);
       expect(find.text('Hemoglobin'), findsOneWidget);
+      expect(find.text('Remember lab format'), findsNothing);
 
-      // Open on-demand Source PDF inspector and toggle Extracted Text.
-      await tester.tap(find.text('Source'));
+      // Open on-demand Source PDF inspector from the first row and verify highlighted page preview.
+      await tester.tap(find.text('Page 1').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       for (var i = 0; i < 20; i++) {
@@ -217,13 +218,12 @@ void main() {
       }
       expect(find.text('Source PDF'), findsOneWidget);
       expect(find.byType(RawImage), findsOneWidget);
-
-      await tester.tap(find.text('Extracted Text'));
-      await tester.pumpAndSettle();
       expect(
-        find.textContaining('Fasting Glucose | 94 | mg/dL | 70 - 99'),
+        find.byKey(const ValueKey('source_highlight_overlay')),
         findsOneWidget,
       );
+      expect(find.text('Extracted Text'), findsNothing);
+      expect(find.text('Matched source text'), findsNothing);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
 

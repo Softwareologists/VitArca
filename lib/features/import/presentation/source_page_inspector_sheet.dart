@@ -5,8 +5,8 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:open_health/app/design_tokens.dart';
 import 'package:open_health/core/utils/result.dart';
+import 'package:open_health/features/import/domain/source_highlight_locator.dart';
 import 'package:open_health/features/ingestion/domain/pdf_document_models.dart';
-import 'package:open_health/features/parsing/domain/spatial_page_text_formatter.dart';
 
 Future<void> showSourcePageInspectorSheet(
   BuildContext context, {
@@ -15,6 +15,7 @@ Future<void> showSourcePageInspectorSheet(
   renderPage,
   int initialPage = 1,
   String? highlightSnippet,
+  String? highlightLabel,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -26,6 +27,7 @@ Future<void> showSourcePageInspectorSheet(
       renderPage: renderPage,
       initialPage: initialPage,
       highlightSnippet: highlightSnippet,
+      highlightLabel: highlightLabel,
     ),
   );
 }
@@ -36,12 +38,14 @@ class _SourcePageInspectorSheet extends StatefulWidget {
     required this.renderPage,
     required this.initialPage,
     this.highlightSnippet,
+    this.highlightLabel,
   });
 
   final IngestedPdfDocument document;
   final Future<Result<RenderedPagePreview>> Function(int pageNumber) renderPage;
   final int initialPage;
   final String? highlightSnippet;
+  final String? highlightLabel;
 
   @override
   State<_SourcePageInspectorSheet> createState() =>
@@ -50,7 +54,6 @@ class _SourcePageInspectorSheet extends StatefulWidget {
 
 class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
   late int _currentPage;
-  bool _showPreview = true;
   bool _loadingImage = false;
   String? _imageError;
   ui.Image? _decodedImage;
@@ -140,14 +143,13 @@ class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
       (p) => p.pageNumber == _currentPage,
       orElse: () => widget.document.pages.first,
     );
-    final formattedText = SpatialPageTextFormatter.formatPageText(
-      currentPageObj,
-    );
-    final snippet = widget.highlightSnippet?.trim();
-    final showSnippet =
-        snippet != null &&
-        snippet.isNotEmpty &&
-        _currentPage == widget.initialPage;
+    final highlightBox = _currentPage == widget.initialPage
+        ? SourceHighlightLocator.locateHighlight(
+            page: currentPageObj,
+            snippet: widget.highlightSnippet,
+            label: widget.highlightLabel,
+          )
+        : null;
 
     return FractionallySizedBox(
       heightFactor: 0.88,
@@ -183,29 +185,32 @@ class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Page Preview'),
-                      selected: _showPreview,
-                      onSelected: (_) => setState(() => _showPreview = true),
+                if (highlightBox != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
                     ),
-                    ChoiceChip(
-                      label: const Text('Extracted Text'),
-                      selected: !_showPreview,
-                      onSelected: (_) => setState(() => _showPreview = false),
+                    decoration: BoxDecoration(
+                      color: clinical.reviewBg,
+                      borderRadius: BorderRadius.circular(layout.chipRadius),
                     ),
-                  ],
-                ),
+                    child: Text(
+                      'Highlighted on page',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: clinical.reviewFg,
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox.shrink(),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -241,31 +246,7 @@ class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
                 ),
               ],
             ),
-            if (showSnippet) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: clinical.tonalCard,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Matched source text',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(snippet, style: theme.textTheme.bodySmall),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
@@ -274,9 +255,11 @@ class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
                   border: Border.all(color: colors.outlineVariant),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: _showPreview
-                    ? _buildPreviewBody(theme)
-                    : _buildTextBody(theme, formattedText),
+                child: _buildPreviewBody(
+                  theme,
+                  clinical: clinical,
+                  highlightBox: highlightBox,
+                ),
               ),
             ),
           ],
@@ -285,7 +268,11 @@ class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
     );
   }
 
-  Widget _buildPreviewBody(ThemeData theme) {
+  Widget _buildPreviewBody(
+    ThemeData theme, {
+    required AppClinicalColors clinical,
+    required NormalizedHighlightBox? highlightBox,
+  }) {
     if (_loadingImage) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -310,32 +297,42 @@ class _SourcePageInspectorSheetState extends State<_SourcePageInspectorSheet> {
       minScale: 1,
       maxScale: 4,
       child: Center(
-        child: RawImage(image: image, fit: BoxFit.contain),
-      ),
-    );
-  }
-
-  Widget _buildTextBody(ThemeData theme, String formattedText) {
-    if (formattedText.trim().isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            'No readable text extracted on this page.',
-            style: theme.textTheme.bodyMedium,
-            textAlign: TextAlign.center,
+        child: AspectRatio(
+          aspectRatio: image.width / image.height,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  RawImage(image: image, fit: BoxFit.fill),
+                  if (highlightBox != null)
+                    Positioned(
+                      key: const ValueKey('source_highlight_overlay'),
+                      left: highlightBox.left * constraints.maxWidth,
+                      top: highlightBox.top * constraints.maxHeight,
+                      width:
+                          (highlightBox.right - highlightBox.left) *
+                          constraints.maxWidth,
+                      height:
+                          (highlightBox.bottom - highlightBox.top) *
+                          constraints.maxHeight,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: clinical.reviewFg.withValues(alpha: 0.22),
+                            border: Border.all(
+                              color: clinical.reviewFg,
+                              width: 2,
+                            ),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
-        ),
-      );
-    }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(14),
-      child: SelectableText(
-        formattedText,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurface,
-          fontFamily: 'monospace',
-          height: 1.45,
         ),
       ),
     );

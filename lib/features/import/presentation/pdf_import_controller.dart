@@ -36,7 +36,6 @@ class PdfImportState extends Equatable {
     this.document,
     this.draft,
     this.retainPdf = true,
-    this.learnTemplate = true,
     this.filterLowConfidenceOnly = false,
     this.nextManualIdCounter = 1,
   });
@@ -51,7 +50,6 @@ class PdfImportState extends Equatable {
   final IngestedPdfDocument? document;
   final ParsedReportDraft? draft;
   final bool retainPdf;
-  final bool learnTemplate;
   final bool filterLowConfidenceOnly;
   final int nextManualIdCounter;
 
@@ -84,7 +82,6 @@ class PdfImportState extends Equatable {
     ParsedReportDraft? draft,
     bool clearDraft = false,
     bool? retainPdf,
-    bool? learnTemplate,
     bool? filterLowConfidenceOnly,
     int? nextManualIdCounter,
   }) {
@@ -101,7 +98,6 @@ class PdfImportState extends Equatable {
       document: clearDocument ? null : (document ?? this.document),
       draft: clearDraft ? null : (draft ?? this.draft),
       retainPdf: retainPdf ?? this.retainPdf,
-      learnTemplate: learnTemplate ?? this.learnTemplate,
       filterLowConfidenceOnly:
           filterLowConfidenceOnly ?? this.filterLowConfidenceOnly,
       nextManualIdCounter: nextManualIdCounter ?? this.nextManualIdCounter,
@@ -118,7 +114,6 @@ class PdfImportState extends Equatable {
     document,
     draft,
     retainPdf,
-    learnTemplate,
     filterLowConfidenceOnly,
     nextManualIdCounter,
   ];
@@ -214,7 +209,6 @@ class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
       stage: PdfImportStage.reviewing,
       document: extracted.document,
       draft: extracted.draft,
-      learnTemplate: true,
       filterLowConfidenceOnly: false,
       clearStatusMessage: true,
       clearErrorMessage: true,
@@ -235,7 +229,6 @@ class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
     state = state.copyWith(
       stage: PdfImportStage.reviewing,
       draft: manualDraft,
-      learnTemplate: false,
       filterLowConfidenceOnly: false,
       clearStatusMessage: true,
       clearErrorMessage: true,
@@ -317,10 +310,6 @@ class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
     state = state.copyWith(retainPdf: value);
   }
 
-  void setLearnTemplate(bool value) {
-    state = state.copyWith(learnTemplate: value);
-  }
-
   void setFilterLowConfidenceOnly(bool value) {
     state = state.copyWith(filterLowConfidenceOnly: value);
   }
@@ -366,7 +355,7 @@ class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
       document: doc,
       reviewedDraft: currentDraft,
       retainPdf: state.retainPdf,
-      learnLayoutTemplate: state.learnTemplate,
+      learnLayoutTemplate: true,
     );
 
     if (result is Failure<CommittedReportImport>) {

@@ -142,6 +142,7 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
   Future<void> _openSourceInspector({
     int initialPage = 1,
     String? highlightSnippet,
+    String? highlightLabel,
   }) async {
     final state = ref.read(pdfImportControllerProvider);
     final doc = state.document;
@@ -154,6 +155,7 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
           .renderSourcePage(pageNumber),
       initialPage: initialPage,
       highlightSnippet: highlightSnippet,
+      highlightLabel: highlightLabel,
     );
   }
 
@@ -389,7 +391,6 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
 
   Widget _buildReviewState(BuildContext context, PdfImportState state) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final layout = context.layoutTokens;
     final draft = state.draft!;
     final controller = ref.read(pdfImportControllerProvider.notifier);
@@ -476,52 +477,30 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
               onInspectPage: () => _openSourceInspector(
                 initialPage: obs.sourcePage,
                 highlightSnippet: obs.sourceSnippet,
+                highlightLabel: obs.rawLabel,
               ),
             ),
             const SizedBox(height: 10),
           ],
         SizedBox(height: layout.sectionSpacing),
         Card(
-          child: Column(
-            children: [
-              SwitchListTile.adaptive(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
-                ),
-                title: Text(
-                  'Keep original PDF',
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: Text(
-                  'Save a compressed copy of this PDF with the report',
-                  style: theme.textTheme.bodySmall,
-                ),
-                value: state.retainPdf,
-                onChanged: controller.setRetainPdf,
+          child: SwitchListTile.adaptive(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 4,
+            ),
+            title: Text(
+              'Keep original PDF',
+              style: theme.textTheme.bodyLarge?.copyWith(
+                fontWeight: FontWeight.w600,
               ),
-              Divider(height: 1, color: colors.outlineVariant),
-              SwitchListTile.adaptive(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
-                ),
-                title: Text(
-                  'Remember lab format',
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: Text(
-                  'Speed up future imports from this lab',
-                  style: theme.textTheme.bodySmall,
-                ),
-                value: state.learnTemplate,
-                onChanged: controller.setLearnTemplate,
-              ),
-            ],
+            ),
+            subtitle: Text(
+              'Save a compressed copy of this PDF with the report',
+              style: theme.textTheme.bodySmall,
+            ),
+            value: state.retainPdf,
+            onChanged: controller.setRetainPdf,
           ),
         ),
         const SizedBox(height: 8),
