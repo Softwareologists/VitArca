@@ -9,17 +9,17 @@ final layoutTemplateRepositoryPortProvider = Provider<LayoutTemplateRepository>(
 );
 
 class LearnedTemplatesController
-    extends AsyncNotifier<List<LearnedLayoutTemplate>> {
+    extends AsyncNotifier<List<VendorLayoutTemplates>> {
   @override
-  Future<List<LearnedLayoutTemplate>> build() async {
-    return _fetchTemplates();
+  Future<List<VendorLayoutTemplates>> build() async {
+    return _fetchVendors();
   }
 
-  Future<List<LearnedLayoutTemplate>> _fetchTemplates() async {
+  Future<List<VendorLayoutTemplates>> _fetchVendors() async {
     final repo = ref.read(layoutTemplateRepositoryPortProvider);
-    final result = await repo.listAll();
+    final result = await repo.listAllVendors();
     return result.when(
-      success: (templates) => templates,
+      success: (vendors) => vendors,
       failure: (error) => throw error,
     );
   }
@@ -27,10 +27,10 @@ class LearnedTemplatesController
   Future<Result<void>> refresh() async {
     state = const AsyncLoading();
     final repo = ref.read(layoutTemplateRepositoryPortProvider);
-    final result = await repo.listAll();
+    final result = await repo.listAllVendors();
     return result.when(
-      success: (templates) {
-        state = AsyncData(templates);
+      success: (vendors) {
+        state = AsyncData(vendors);
         return const Success(null);
       },
       failure: (error) {
@@ -40,17 +40,40 @@ class LearnedTemplatesController
     );
   }
 
-  Future<Result<void>> deleteTemplate(String id) async {
+  Future<Result<void>> deletePageTemplate({
+    required String vendorId,
+    required String pageLayoutHash,
+  }) async {
     final repo = ref.read(layoutTemplateRepositoryPortProvider);
-    final deleteResult = await repo.deleteById(id);
+    final deleteResult = await repo.deletePageTemplate(
+      vendorId: vendorId,
+      pageLayoutHash: pageLayoutHash,
+    );
     if (deleteResult is Failure<void>) {
       return deleteResult;
     }
 
-    final reloadResult = await repo.listAll();
+    final reloadResult = await repo.listAllVendors();
     return reloadResult.when(
-      success: (templates) {
-        state = AsyncData(templates);
+      success: (vendors) {
+        state = AsyncData(vendors);
+        return const Success(null);
+      },
+      failure: Failure.new,
+    );
+  }
+
+  Future<Result<void>> deleteVendor(String vendorId) async {
+    final repo = ref.read(layoutTemplateRepositoryPortProvider);
+    final deleteResult = await repo.deleteVendor(vendorId);
+    if (deleteResult is Failure<void>) {
+      return deleteResult;
+    }
+
+    final reloadResult = await repo.listAllVendors();
+    return reloadResult.when(
+      success: (vendors) {
+        state = AsyncData(vendors);
         return const Success(null);
       },
       failure: Failure.new,
@@ -64,7 +87,7 @@ class LearnedTemplatesController
       return deleteResult;
     }
 
-    state = const AsyncData(<LearnedLayoutTemplate>[]);
+    state = const AsyncData(<VendorLayoutTemplates>[]);
     return const Success(null);
   }
 }
@@ -72,5 +95,5 @@ class LearnedTemplatesController
 final learnedTemplatesControllerProvider =
     AsyncNotifierProvider<
       LearnedTemplatesController,
-      List<LearnedLayoutTemplate>
+      List<VendorLayoutTemplates>
     >(LearnedTemplatesController.new);

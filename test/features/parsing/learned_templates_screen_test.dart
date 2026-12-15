@@ -55,7 +55,7 @@ void main() {
   }
 
   testWidgets(
-    'displays empty state, lists learned templates, deletes single template, and resets all',
+    'displays vendor cards with nested page layouts, removes individual page layouts, resets vendors, and resets all',
     (tester) async {
       await tester.pumpWidget(buildTestApp());
       await tester.pumpAndSettle();
@@ -63,10 +63,8 @@ void main() {
       expect(find.text('No learned lab templates yet'), findsOneWidget);
       expect(find.text('Reset All'), findsNothing);
 
-      final t1 = LearnedLayoutTemplate(
-        id: 'tpl-quest-1',
-        vendorName: 'Quest Diagnostics',
-        layoutHash: '11112222333344445555666677778888',
+      final questChem = LearnedPageTemplate(
+        pageLayoutHash: '11112222333344445555666677778888',
         delimiter: TemplateDelimiter.pipe,
         expectedColumnCount: 4,
         headerColumns: const ['test', 'result', 'unit', 'reference'],
@@ -77,14 +75,24 @@ void main() {
           unitColumn: 2,
           referenceColumn: 3,
         ),
-        labelRules: const {},
         confirmedCount: 1,
         updatedAt: DateTime.utc(2026, 4, 1),
       );
-      final t2 = LearnedLayoutTemplate(
-        id: 'tpl-labcorp-2',
-        vendorName: 'LabCorp',
-        layoutHash: 'aaaabbbbccccddddeeeeffff00001111',
+      final questUrine = LearnedPageTemplate(
+        pageLayoutHash: '99990000aaaabbbbccccddddeeeeffff',
+        delimiter: TemplateDelimiter.pipe,
+        expectedColumnCount: 2,
+        headerColumns: const ['parameter', 'result'],
+        columnBuckets: const [1, 7],
+        columnMapping: const TemplateColumnMapping(
+          labelColumn: 0,
+          valueColumn: 1,
+        ),
+        confirmedCount: 1,
+        updatedAt: DateTime.utc(2026, 4, 1),
+      );
+      final labCorpPage = LearnedPageTemplate(
+        pageLayoutHash: 'aaaabbbbccccddddeeeeffff00001111',
         delimiter: TemplateDelimiter.multiSpace,
         expectedColumnCount: 3,
         headerColumns: const ['analyte', 'value', 'units'],
@@ -94,14 +102,28 @@ void main() {
           valueColumn: 1,
           unitColumn: 2,
         ),
-        labelRules: const {},
         confirmedCount: 1,
         updatedAt: DateTime.utc(2026, 4, 2),
       );
 
-      await repository.upsertConfirmedTemplate(t1);
-      await repository.upsertConfirmedTemplate(t1);
-      await repository.upsertConfirmedTemplate(t2);
+      await repository.upsertVendorPageTemplates(
+        vendorSignature: 'quest diagnostics',
+        vendorName: 'Quest Diagnostics',
+        pageTemplates: [questChem],
+        updatedAt: DateTime.utc(2026, 4, 1),
+      );
+      await repository.upsertVendorPageTemplates(
+        vendorSignature: 'quest diagnostics',
+        vendorName: 'Quest Diagnostics',
+        pageTemplates: [questUrine],
+        updatedAt: DateTime.utc(2026, 4, 1, 12),
+      );
+      await repository.upsertVendorPageTemplates(
+        vendorSignature: 'labcorp',
+        vendorName: 'LabCorp',
+        pageTemplates: [labCorpPage],
+        updatedAt: DateTime.utc(2026, 4, 2),
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(buildTestApp());
@@ -109,24 +131,46 @@ void main() {
 
       expect(find.text('Quest Diagnostics'), findsOneWidget);
       expect(find.text('LabCorp'), findsOneWidget);
-      expect(find.textContaining('Confirmed 2x'), findsOneWidget);
-      expect(find.textContaining('Confirmed 1x'), findsOneWidget);
+      expect(find.textContaining('2 page layouts'), findsOneWidget);
+      expect(find.textContaining('1 page layout'), findsOneWidget);
+      expect(find.text('test | result | unit | reference'), findsOneWidget);
+      expect(find.text('parameter | result'), findsOneWidget);
+      expect(find.text('analyte | value | units'), findsOneWidget);
       expect(find.text('Reset All'), findsOneWidget);
 
-      // Delete LabCorp via confirmation dialog.
-      await tester.tap(find.byTooltip('Reset template').first);
+      // Remove 1 page layout ('parameter | result') from Quest Diagnostics.
+      await tester.tap(find.byTooltip('Remove page layout').last);
       await tester.pumpAndSettle();
-      expect(find.text('Reset Template'), findsOneWidget);
+      expect(find.text('Remove Page Layout'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('parameter | result'), findsNothing);
+      expect(find.text('Quest Diagnostics'), findsOneWidget);
+      expect(find.text('test | result | unit | reference'), findsOneWidget);
+      expect(find.textContaining('2 page layouts'), findsNothing);
+
+      // Reset LabCorp vendor via its Reset vendor button.
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(Card, 'LabCorp'),
+          matching: find.byTooltip('Reset vendor'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Reset Vendor Templates'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
       await tester.pumpAndSettle();
 
       expect(find.text('LabCorp'), findsNothing);
       expect(find.text('Quest Diagnostics'), findsOneWidget);
-      final afterSingleDelete =
-          (await repository.listAll() as Success<List<LearnedLayoutTemplate>>)
+      final afterVendorReset =
+          (await repository.listAllVendors()
+                  as Success<List<VendorLayoutTemplates>>)
               .value;
-      expect(afterSingleDelete, hasLength(1));
-      expect(afterSingleDelete.single.vendorName, equals('Quest Diagnostics'));
+      expect(afterVendorReset, hasLength(1));
+      expect(afterVendorReset.single.vendorName, equals('Quest Diagnostics'));
+      expect(afterVendorReset.single.pageTemplates, hasLength(1));
 
       // Reset All via confirmation dialog.
       await tester.tap(find.text('Reset All'));
@@ -137,7 +181,8 @@ void main() {
 
       expect(find.text('No learned lab templates yet'), findsOneWidget);
       final afterResetAll =
-          (await repository.listAll() as Success<List<LearnedLayoutTemplate>>)
+          (await repository.listAllVendors()
+                  as Success<List<VendorLayoutTemplates>>)
               .value;
       expect(afterResetAll, isEmpty);
     },

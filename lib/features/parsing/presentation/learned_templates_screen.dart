@@ -10,21 +10,21 @@ class LearnedTemplatesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final templatesAsync = ref.watch(learnedTemplatesControllerProvider);
-    final templates = templatesAsync.valueOrNull ?? const [];
+    final vendorsAsync = ref.watch(learnedTemplatesControllerProvider);
+    final vendors = vendorsAsync.valueOrNull ?? const [];
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Learned Lab Templates'),
         actions: [
-          if (templates.isNotEmpty)
+          if (vendors.isNotEmpty)
             TextButton(
               onPressed: () => _confirmResetAll(context, ref),
               child: const Text('Reset All'),
             ),
         ],
       ),
-      body: templatesAsync.when(
+      body: vendorsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) {
           final message = error is AppFailure
@@ -80,27 +80,54 @@ class LearnedTemplatesScreen extends ConsumerWidget {
           return ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
-              final template = items[index];
-              final shortHash = template.layoutHash.length >= 8
-                  ? template.layoutHash.substring(0, 8)
-                  : template.layoutHash;
-              final columnsText = template.headerColumns.isNotEmpty
-                  ? template.headerColumns.join(' | ')
-                  : '${template.delimiter.wireValue} (${template.expectedColumnCount} cols)';
+              final vendor = items[index];
+              final pageCount = vendor.pageTemplates.length;
+              final layoutLabel = pageCount == 1
+                  ? '1 page layout'
+                  : '$pageCount page layouts';
 
               return Card(
-                child: ListTile(
-                  title: Text(template.vendorName),
-                  subtitle: Text(
-                    'Confirmed ${template.confirmedCount}x • $columnsText • #$shortHash',
-                  ),
-                  trailing: IconButton(
-                    tooltip: 'Reset template',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _confirmDelete(context, ref, template),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ListTile(
+                      title: Text(vendor.vendorName),
+                      subtitle: Text(
+                        '$layoutLabel • Confirmed ${vendor.confirmedCount}x',
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Reset vendor',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () =>
+                            _confirmDeleteVendor(context, ref, vendor),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    for (final pt in vendor.templatesList)
+                      ListTile(
+                        dense: true,
+                        title: Text(
+                          pt.headerColumns.isNotEmpty
+                              ? pt.headerColumns.join(' | ')
+                              : '${pt.delimiter.wireValue} (${pt.expectedColumnCount} cols)',
+                        ),
+                        subtitle: Text(
+                          'Confirmed ${pt.confirmedCount}x • #${_shortHash(pt.pageLayoutHash)}',
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Remove page layout',
+                          icon: const Icon(Icons.close),
+                          onPressed: () => _confirmDeletePageTemplate(
+                            context,
+                            ref,
+                            vendor: vendor,
+                            pageTemplate: pt,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               );
             },
@@ -110,17 +137,61 @@ class LearnedTemplatesScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _confirmDelete(
+  static String _shortHash(String hash) =>
+      hash.length >= 8 ? hash.substring(0, 8) : hash;
+
+  Future<void> _confirmDeletePageTemplate(
+    BuildContext context,
+    WidgetRef ref, {
+    required VendorLayoutTemplates vendor,
+    required LearnedPageTemplate pageTemplate,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove Page Layout'),
+        content: Text(
+          'Remove layout #${_shortHash(pageTemplate.pageLayoutHash)} from ${vendor.vendorName}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    final result = await ref
+        .read(learnedTemplatesControllerProvider.notifier)
+        .deletePageTemplate(
+          vendorId: vendor.id,
+          pageLayoutHash: pageTemplate.pageLayoutHash,
+        );
+    if (!context.mounted) return;
+    _showResultSnackBar(
+      context,
+      result,
+      successMessage: 'Removed page layout from ${vendor.vendorName}.',
+    );
+  }
+
+  Future<void> _confirmDeleteVendor(
     BuildContext context,
     WidgetRef ref,
-    LearnedLayoutTemplate template,
+    VendorLayoutTemplates vendor,
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Reset Template'),
+        title: const Text('Reset Vendor Templates'),
         content: Text(
-          'Remove the learned layout template for ${template.vendorName}? Future reports will use full parsing until re-confirmed.',
+          'Remove all learned page layouts for ${vendor.vendorName}? Future reports will use full parsing until re-confirmed.',
         ),
         actions: [
           TextButton(
@@ -138,12 +209,12 @@ class LearnedTemplatesScreen extends ConsumerWidget {
 
     final result = await ref
         .read(learnedTemplatesControllerProvider.notifier)
-        .deleteTemplate(template.id);
+        .deleteVendor(vendor.id);
     if (!context.mounted) return;
     _showResultSnackBar(
       context,
       result,
-      successMessage: 'Removed template for ${template.vendorName}.',
+      successMessage: 'Removed templates for ${vendor.vendorName}.',
     );
   }
 

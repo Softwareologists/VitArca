@@ -25,21 +25,7 @@ class LayoutTemplateLearner {
     r'^([+-]?\d+(?:\.\d+)?)(?:\s+(.*))?$',
   );
 
-  Future<Result<LearnedLayoutTemplate>> learnFromConfirmedDraft({
-    required IngestedPdfDocument document,
-    required ParsedReportDraft confirmedDraft,
-  }) async {
-    final result = await learnAllFromConfirmedDraft(
-      document: document,
-      confirmedDraft: confirmedDraft,
-    );
-    return result.when(
-      success: (templates) => Success(templates.first),
-      failure: Failure.new,
-    );
-  }
-
-  Future<Result<List<LearnedLayoutTemplate>>> learnAllFromConfirmedDraft({
+  Future<Result<VendorLayoutTemplates>> learnFromConfirmedDraft({
     required IngestedPdfDocument document,
     required ParsedReportDraft confirmedDraft,
   }) async {
@@ -59,15 +45,17 @@ class LayoutTemplateLearner {
     final pageFingerprints = fingerprinter.fingerprintPages(document);
     final groupedPages = <String, List<IngestedPdfPage>>{};
     final fingerprintByHash = <String, LayoutFingerprint>{};
+    String? vendorSignature;
 
     for (final page in document.pages) {
       final fp = pageFingerprints[page.pageNumber];
       if (fp == null) continue;
+      vendorSignature ??= fp.vendorSignature;
       groupedPages.putIfAbsent(fp.layoutHash, () => []).add(page);
       fingerprintByHash.putIfAbsent(fp.layoutHash, () => fp);
     }
 
-    if (groupedPages.isEmpty) {
+    if (groupedPages.isEmpty || vendorSignature == null) {
       return Failure(
         ValidationFailure(
           'Could not fingerprint layout for ${document.fileName}.',
@@ -75,10 +63,9 @@ class LayoutTemplateLearner {
       );
     }
 
-    final vendorName = confirmedDraft.vendorName.trim().isNotEmpty
-        ? confirmedDraft.vendorName.trim()
-        : 'Unknown Lab';
-    final learnedTemplates = <LearnedLayoutTemplate>[];
+    final now = DateTime.now().toUtc();
+    final learnedPages = <LearnedPageTemplate>[];
+    final labelRules = <String, LearnedLabelRule>{};
     AppFailure? lastFailure;
 
     for (final entry in groupedPages.entries) {
@@ -104,7 +91,6 @@ class LayoutTemplateLearner {
       final columnMapping =
           (mappingResult as Success<TemplateColumnMapping>).value;
 
-      final labelRules = <String, LearnedLabelRule>{};
       for (final obs in groupObservations) {
         final norm = LayoutFingerprinter.normalizeLabel(obs.rawLabel);
         if (norm.isEmpty) continue;
@@ -116,28 +102,21 @@ class LayoutTemplateLearner {
         );
       }
 
-      final template = LearnedLayoutTemplate(
-        id: 'tpl-${groupFp.layoutHash.substring(0, 16)}',
-        vendorName: vendorName,
-        layoutHash: groupFp.layoutHash,
-        delimiter: groupFp.delimiter,
-        expectedColumnCount: groupFp.columnCount,
-        headerColumns: groupFp.headerColumns,
-        columnBuckets: groupFp.columnBuckets,
-        columnMapping: columnMapping,
-        labelRules: labelRules,
-        confirmedCount: 1,
-        updatedAt: DateTime.now().toUtc(),
+      learnedPages.add(
+        LearnedPageTemplate(
+          pageLayoutHash: groupFp.layoutHash,
+          delimiter: groupFp.delimiter,
+          expectedColumnCount: groupFp.columnCount,
+          headerColumns: groupFp.headerColumns,
+          columnBuckets: groupFp.columnBuckets,
+          columnMapping: columnMapping,
+          confirmedCount: 1,
+          updatedAt: now,
+        ),
       );
-
-      final saved = await repository.upsertConfirmedTemplate(template);
-      if (saved is Failure<LearnedLayoutTemplate>) {
-        return Failure(saved.error);
-      }
-      learnedTemplates.add((saved as Success<LearnedLayoutTemplate>).value);
     }
 
-    if (learnedTemplates.isEmpty) {
+    if (learnedPages.isEmpty) {
       return Failure(
         lastFailure ??
             ValidationFailure(
@@ -146,7 +125,17 @@ class LayoutTemplateLearner {
       );
     }
 
-    return Success(learnedTemplates);
+    final vendorName = confirmedDraft.vendorName.trim().isNotEmpty
+        ? confirmedDraft.vendorName.trim()
+        : 'Unknown Lab';
+
+    return repository.upsertVendorPageTemplates(
+      vendorSignature: vendorSignature,
+      vendorName: vendorName,
+      pageTemplates: learnedPages,
+      labelRules: labelRules,
+      updatedAt: now,
+    );
   }
 
   Result<TemplateColumnMapping> _inferColumnMapping({

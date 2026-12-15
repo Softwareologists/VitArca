@@ -139,13 +139,15 @@ FBS | 70 - 99 | 96 | mg/dL
       document: report1,
       confirmedDraft: confirmedDraft1,
     );
-    expect(learnResult, isA<Success<LearnedLayoutTemplate>>());
-    final learned = (learnResult as Success<LearnedLayoutTemplate>).value;
-    expect(learned.confirmedCount, equals(1));
-    expect(learned.columnMapping.labelColumn, equals(0));
-    expect(learned.columnMapping.referenceColumn, equals(1));
-    expect(learned.columnMapping.valueColumn, equals(2));
-    expect(learned.columnMapping.unitColumn, equals(3));
+    expect(learnResult, isA<Success<VendorLayoutTemplates>>());
+    final learnedVendor = (learnResult as Success<VendorLayoutTemplates>).value;
+    expect(learnedVendor.confirmedCount, equals(1));
+    expect(learnedVendor.templatesList, hasLength(1));
+    final pageTpl = learnedVendor.templatesList.single;
+    expect(pageTpl.columnMapping.labelColumn, equals(0));
+    expect(pageTpl.columnMapping.referenceColumn, equals(1));
+    expect(pageTpl.columnMapping.valueColumn, equals(2));
+    expect(pageTpl.columnMapping.unitColumn, equals(3));
 
     const report2 = IngestedPdfDocument(
       fileName: 'metro_panel_mar.pdf',
@@ -197,17 +199,19 @@ Creatinine | 0.6 - 1.3 | 0.95 | mg/dL
       document: report2,
       confirmedDraft: draft2,
     );
-    expect(relearnResult, isA<Success<LearnedLayoutTemplate>>());
-    expect(
-      (relearnResult as Success<LearnedLayoutTemplate>).value.confirmedCount,
-      equals(2),
-    );
-    final allTemplates =
-        (await repository.listAll() as Success<List<LearnedLayoutTemplate>>)
+    expect(relearnResult, isA<Success<VendorLayoutTemplates>>());
+    final updatedVendor =
+        (relearnResult as Success<VendorLayoutTemplates>).value;
+    expect(updatedVendor.confirmedCount, equals(2));
+    expect(updatedVendor.templatesList.single.confirmedCount, equals(2));
+
+    final allVendors =
+        (await repository.listAllVendors()
+                as Success<List<VendorLayoutTemplates>>)
             .value;
-    expect(allTemplates, hasLength(1));
-    expect(allTemplates.single.labelRules.containsKey('creatinine'), isTrue);
-    expect(allTemplates.single.labelRules.containsKey('hb a'), isTrue);
+    expect(allVendors, hasLength(1));
+    expect(allVendors.single.labelRules.containsKey('creatinine'), isTrue);
+    expect(allVendors.single.labelRules.containsKey('hb a'), isTrue);
   });
 
   test('falls back to LLM on header mutation, delimiter change, silent body drift, and >20% spatial shift', () async {
@@ -689,7 +693,7 @@ Creatinine | 0.6 - 1.3 | 0.95 | mg/dL
     );
   });
 
-  test('supports multi-page continuations, colon key-value layouts, and template deletion/reset', () async {
+  test('supports multi-page continuations, colon key-value layouts, and granular page/vendor deletion', () async {
     const multiPageTabDoc = IngestedPdfDocument(
       fileName: 'multipage_tab.pdf',
       sha256: 'hash-mp',
@@ -801,8 +805,8 @@ Creatinine | 0.6 - 1.3 | 0.95 | mg/dL
         ],
       ),
     );
-    expect(kvLearn, isA<Success<LearnedLayoutTemplate>>());
-    final kvTemplate = (kvLearn as Success<LearnedLayoutTemplate>).value;
+    expect(kvLearn, isA<Success<VendorLayoutTemplates>>());
+    final kvVendor = (kvLearn as Success<VendorLayoutTemplates>).value;
 
     const kvDoc2 = IngestedPdfDocument(
       fileName: 'clinic_kv_2.pdf',
@@ -828,8 +832,11 @@ Creatinine | 0.6 - 1.3 | 0.95 | mg/dL
     expect(kvDraft.observations[0].numericValue, equals(101));
     expect(kvDraft.observations[1].textValue, equals('Trace'));
 
-    // Deleting single template causes fallback to LLM for kvDoc2, while North Lab remains active.
-    await repository.deleteById(kvTemplate.id);
+    // Deleting City Clinic's only page template removes the vendor row automatically.
+    await repository.deletePageTemplate(
+      vendorId: kvVendor.id,
+      pageLayoutHash: kvVendor.templatesList.single.pageLayoutHash,
+    );
     await pipeline.extract(kvDoc2);
     expect(llmRuntime.callCount, equals(1));
 
@@ -843,7 +850,8 @@ Creatinine | 0.6 - 1.3 | 0.95 | mg/dL
     // Resetting all templates clears DB and forces LLM fallback on North Lab too.
     await repository.deleteAll();
     final remaining =
-        (await repository.listAll() as Success<List<LearnedLayoutTemplate>>)
+        (await repository.listAllVendors()
+                as Success<List<VendorLayoutTemplates>>)
             .value;
     expect(remaining, isEmpty);
 
@@ -1013,7 +1021,7 @@ ALT | 24 | U/L | 7 - 56
     );
   });
 
-  test('fast-paths matching pages in mixed-layout PDFs, falls back only for unmatched pages, and learns all layouts', () async {
+  test('appends new page templates to existing vendor mapping, shares vendor labelRules, and isolates page removal', () async {
     const chemBaseline = IngestedPdfDocument(
       fileName: 'harmony_chem.pdf',
       sha256: 'hash-harmony-1',
@@ -1026,7 +1034,7 @@ ALT | 24 | U/L | 7 - 56
           fullText: '''
 Harmony Diagnostics
 Test | Result | Unit | Reference
-Hemoglobin | 14.1 | g/dL | 12.0 - 15.5
+Hb-X | 14.1 | g/dL | 12.0 - 15.5
 ''',
           blocks: [],
           isLikelyScanned: false,
@@ -1034,7 +1042,7 @@ Hemoglobin | 14.1 | g/dL | 12.0 - 15.5
       ],
     );
 
-    await learner.learnFromConfirmedDraft(
+    final initialLearn = await learner.learnFromConfirmedDraft(
       document: chemBaseline,
       confirmedDraft: const ParsedReportDraft(
         reportTitle: 'Chemistry',
@@ -1044,8 +1052,9 @@ Hemoglobin | 14.1 | g/dL | 12.0 - 15.5
         observations: [
           ExtractedObservationDraft(
             id: 'h1',
-            rawLabel: 'Hemoglobin',
+            rawLabel: 'Hb-X',
             canonicalCode: '718-7',
+            canonicalName: 'Hemoglobin',
             numericValue: 14.1,
             unit: 'g/dL',
             refLow: 12.0,
@@ -1055,6 +1064,11 @@ Hemoglobin | 14.1 | g/dL | 12.0 - 15.5
           ),
         ],
       ),
+    );
+    expect(initialLearn, isA<Success<VendorLayoutTemplates>>());
+    expect(
+      (initialLearn as Success<VendorLayoutTemplates>).value.pageTemplates,
+      hasLength(1),
     );
 
     llmRuntime.responseBuilder = (prompt) => jsonEncode({
@@ -1114,36 +1128,28 @@ Urine Glucose | Negative
     expect(llmRuntime.recordedPrompts.single, contains('Urine Ketones'));
     expect(llmRuntime.recordedPrompts.single, isNot(contains('Glucose | 94')));
     expect(llmRuntime.recordedPrompts.single, isNot(contains('Creatinine')));
-
     expect(mixedDraft.observations, hasLength(4));
-    expect(
-      mixedDraft.observations.where((o) => o.sourcePage == 1),
-      hasLength(1),
-    );
-    expect(
-      mixedDraft.observations.where((o) => o.sourcePage == 2),
-      hasLength(1),
-    );
-    expect(
-      mixedDraft.observations.where((o) => o.sourcePage == 3),
-      hasLength(2),
-    );
 
-    // Confirming the mixed draft learns BOTH the 4-col and 2-col templates.
-    final learnedAll = await learner.learnAllFromConfirmedDraft(
+    // Confirming the mixed draft appends the 2-col layout into the SAME vendor row.
+    final updatedLearn = await learner.learnFromConfirmedDraft(
       document: mixedDoc1,
       confirmedDraft: mixedDraft,
     );
-    expect(learnedAll, isA<Success<List<LearnedLayoutTemplate>>>());
-    expect(
-      (learnedAll as Success<List<LearnedLayoutTemplate>>).value,
-      hasLength(2),
-    );
-    final stored =
-        (await repository.listAll() as Success<List<LearnedLayoutTemplate>>)
-            .value;
-    expect(stored, hasLength(2));
+    expect(updatedLearn, isA<Success<VendorLayoutTemplates>>());
+    final harmonyVendor =
+        (updatedLearn as Success<VendorLayoutTemplates>).value;
+    expect(harmonyVendor.pageTemplates, hasLength(2));
+    expect(harmonyVendor.labelRules.containsKey('hb x'), isTrue);
 
+    final allVendors =
+        (await repository.listAllVendors()
+                as Success<List<VendorLayoutTemplates>>)
+            .value;
+    expect(allVendors, hasLength(1));
+    expect(allVendors.single.pageTemplates, hasLength(2));
+
+    // Second mixed PDF (including vendor-level custom alias 'Hb-X' on the 2-col page)
+    // executes with 0 LLM calls and shares vendor labelRules across page templates.
     const mixedDoc2 = IngestedPdfDocument(
       fileName: 'harmony_mixed_2.pdf',
       sha256: 'hash-harmony-mix2',
@@ -1168,6 +1174,7 @@ TSH | 1.8 | mIU/L | 0.4 - 4.0
           fullText: '''
 Parameter | Result
 Urine Ketones | Trace
+Hb-X | 13.7
 ''',
           blocks: [],
           isLikelyScanned: false,
@@ -1183,10 +1190,32 @@ Urine Ketones | Trace
       secondDraft.strategyUsed,
       equals(ExtractionStrategy.learnedTemplate),
     );
-    expect(secondDraft.observations, hasLength(2));
-    expect(secondDraft.observations[0].sourcePage, equals(1));
-    expect(secondDraft.observations[1].sourcePage, equals(2));
-    expect(secondDraft.observations[1].textValue, equals('Trace'));
+    expect(secondDraft.observations, hasLength(3));
+    final sharedAliasObs = secondDraft.observations.firstWhere(
+      (o) => o.rawLabel == 'Hb-X',
+    );
+    expect(sharedAliasObs.canonicalCode, equals('718-7'));
+    expect(sharedAliasObs.canonicalName, equals('Hemoglobin'));
+    expect(sharedAliasObs.unit, equals('g/dL'));
+
+    // Deleting only the 2-col page template keeps the 4-col template intact on the vendor.
+    final twoColHash = fingerprinter.fingerprintPages(mixedDoc2)[2]!.layoutHash;
+    await repository.deletePageTemplate(
+      vendorId: harmonyVendor.id,
+      pageLayoutHash: twoColHash,
+    );
+    final afterOneRemoved =
+        (await repository.listAllVendors()
+                as Success<List<VendorLayoutTemplates>>)
+            .value;
+    expect(afterOneRemoved, hasLength(1));
+    expect(afterOneRemoved.single.pageTemplates, hasLength(1));
+
+    // Page 1 still fast-paths, only Page 2 escalates to LLM.
+    await pipeline.extract(mixedDoc2);
+    expect(llmRuntime.callCount, equals(2));
+    expect(llmRuntime.recordedPrompts.last, contains('Urine Ketones'));
+    expect(llmRuntime.recordedPrompts.last, isNot(contains('TSH')));
   });
 
   test('isolates silent body drift per page and handles unmatched cover pages gracefully', () async {

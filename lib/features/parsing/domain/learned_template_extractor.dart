@@ -93,13 +93,52 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     }
 
     final pageFingerprints = fingerprinter.fingerprintPages(document);
-    final templateCache = <String, LearnedLayoutTemplate?>{};
+    String? vendorSignature;
+    for (final fp in pageFingerprints.values) {
+      if (fp != null) {
+        vendorSignature = fp.vendorSignature;
+        break;
+      }
+    }
+
+    final nonBlankPages = <int>[];
+    for (final page in document.pages) {
+      if (SpatialPageTextFormatter.formatPageLines(page).isNotEmpty) {
+        nonBlankPages.add(page.pageNumber);
+      }
+    }
+
+    if (vendorSignature == null) {
+      return Success(
+        PartialExtractionResult(
+          matchedDraft: null,
+          remainingPageNumbers: nonBlankPages,
+        ),
+      );
+    }
+
+    final vendorResult = await repository.findByVendorSignature(
+      vendorSignature,
+    );
+    if (vendorResult is Failure<VendorLayoutTemplates?>) {
+      return Failure(vendorResult.error);
+    }
+    final vendorTemplates =
+        (vendorResult as Success<VendorLayoutTemplates?>).value;
+    if (vendorTemplates == null) {
+      return Success(
+        PartialExtractionResult(
+          matchedDraft: null,
+          remainingPageNumbers: nonBlankPages,
+        ),
+      );
+    }
+
     final matchedObservations = <ExtractedObservationDraft>[];
     final remainingPageNumbers = <int>[];
     final warnings = <String>[];
     final firstPageTopLines = <String>[];
     final matchedPageTopLines = <String>[];
-    String? matchedVendorName;
 
     for (final page in document.pages) {
       final lines = SpatialPageTextFormatter.formatPageLines(page);
@@ -114,25 +153,16 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
         continue;
       }
 
-      if (!templateCache.containsKey(fp.layoutHash)) {
-        final lookup = await repository.findByHash(fp.layoutHash);
-        if (lookup is Failure<LearnedLayoutTemplate?>) {
-          return Failure(lookup.error);
-        }
-        templateCache[fp.layoutHash] =
-            (lookup as Success<LearnedLayoutTemplate?>).value;
-      }
-
-      final template = templateCache[fp.layoutHash];
-      if (template == null) {
+      final pageTemplate = vendorTemplates.findPageTemplate(fp.layoutHash);
+      if (pageTemplate == null) {
         remainingPageNumbers.add(page.pageNumber);
         continue;
       }
 
-      if (template.delimiter != fp.delimiter ||
-          (template.delimiter != TemplateDelimiter.colonKeyValue &&
-              template.expectedColumnCount != fp.columnCount) ||
-          !_listsEqual(template.headerColumns, fp.headerColumns)) {
+      if (pageTemplate.delimiter != fp.delimiter ||
+          (pageTemplate.delimiter != TemplateDelimiter.colonKeyValue &&
+              pageTemplate.expectedColumnCount != fp.columnCount) ||
+          !_listsEqual(pageTemplate.headerColumns, fp.headerColumns)) {
         remainingPageNumbers.add(page.pageNumber);
         continue;
       }
@@ -141,7 +171,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
       var pageCandidateRows = 0;
 
       var startIndex = 0;
-      if (template.headerColumns.isNotEmpty) {
+      if (pageTemplate.headerColumns.isNotEmpty) {
         final headerIdx = lines.indexWhere(
           (ln) => LayoutFingerprinter.isTableHeaderLine(ln),
         );
@@ -160,8 +190,8 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
           continue;
         }
 
-        if (template.delimiter == TemplateDelimiter.colonKeyValue ||
-            template.columnMapping.isKeyValueFormat) {
+        if (pageTemplate.delimiter == TemplateDelimiter.colonKeyValue ||
+            pageTemplate.columnMapping.isKeyValueFormat) {
           final colonIdx = line.indexOf(':');
           if (colonIdx <= 0) continue;
           pageCandidateRows++;
@@ -169,7 +199,8 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
             line: line,
             pageNumber: page.pageNumber,
             index: matchedObservations.length + pageObservations.length + 1,
-            template: template,
+            pageTemplate: pageTemplate,
+            labelRules: vendorTemplates.labelRules,
           );
           if (parsed != null) {
             pageObservations.add(parsed);
@@ -179,7 +210,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
 
         final cells = LayoutFingerprinter.splitRowCells(
           line,
-          template.delimiter,
+          pageTemplate.delimiter,
         );
         if (cells.length < 2) continue;
         pageCandidateRows++;
@@ -189,7 +220,8 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
           rawLine: line,
           pageNumber: page.pageNumber,
           index: matchedObservations.length + pageObservations.length + 1,
-          template: template,
+          pageTemplate: pageTemplate,
+          labelRules: vendorTemplates.labelRules,
         );
         if (parsed != null) {
           pageObservations.add(parsed);
@@ -204,14 +236,13 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
           (pageCandidateRows >= 2 && matchRatio < 0.60)) {
         warnings.add(
           'Page ${page.pageNumber}: structural drift detected '
-          '($pageParsedRows/$pageCandidateRows rows matched template "${template.vendorName}").',
+          '($pageParsedRows/$pageCandidateRows rows matched template "${vendorTemplates.vendorName}").',
         );
         remainingPageNumbers.add(page.pageNumber);
         continue;
       }
 
       matchedObservations.addAll(pageObservations);
-      matchedVendorName ??= template.vendorName;
       if (matchedPageTopLines.isEmpty) {
         matchedPageTopLines.addAll(lines.take(25));
       }
@@ -240,7 +271,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
       PartialExtractionResult(
         matchedDraft: ParsedReportDraft(
           reportTitle: reportTitle,
-          vendorName: matchedVendorName ?? 'Unknown Lab',
+          vendorName: vendorTemplates.vendorName,
           reportDate: reportDate,
           observations: matchedObservations,
           strategyUsed: ExtractionStrategy.learnedTemplate,
@@ -258,12 +289,13 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     required String rawLine,
     required int pageNumber,
     required int index,
-    required LearnedLayoutTemplate template,
+    required LearnedPageTemplate pageTemplate,
+    required Map<String, LearnedLabelRule> labelRules,
   }) {
-    final mapping = template.columnMapping;
+    final mapping = pageTemplate.columnMapping;
     if (mapping.labelColumn >= cells.length ||
         mapping.valueColumn >= cells.length ||
-        cells.length > template.expectedColumnCount + 1) {
+        cells.length > pageTemplate.expectedColumnCount + 1) {
       return null;
     }
 
@@ -344,7 +376,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
       rawReferenceText: rawRefText,
       pageNumber: pageNumber,
       sourceSnippet: rawLine,
-      template: template,
+      labelRules: labelRules,
     );
   }
 
@@ -352,7 +384,8 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     required String line,
     required int pageNumber,
     required int index,
-    required LearnedLayoutTemplate template,
+    required LearnedPageTemplate pageTemplate,
+    required Map<String, LearnedLabelRule> labelRules,
   }) {
     final colonIdx = line.indexOf(':');
     if (colonIdx <= 0) return null;
@@ -421,7 +454,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
       rawReferenceText: rawRefText,
       pageNumber: pageNumber,
       sourceSnippet: line,
-      template: template,
+      labelRules: labelRules,
     );
   }
 
@@ -430,7 +463,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     required String label,
     required int pageNumber,
     required String sourceSnippet,
-    required LearnedLayoutTemplate template,
+    required Map<String, LearnedLabelRule> labelRules,
     double? numericValue,
     String? textValue,
     String? rawUnit,
@@ -439,7 +472,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     String? rawReferenceText,
   }) {
     final normLabel = LayoutFingerprinter.normalizeLabel(label);
-    final rule = template.labelRules[normLabel];
+    final rule = labelRules[normLabel];
     final resolved = normalizer.resolveMetric(label);
 
     final canonicalCode = rule?.canonicalCode ?? resolved?.loincCode;

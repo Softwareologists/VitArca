@@ -69,6 +69,9 @@ class LayoutFingerprinter {
     caseSensitive: false,
   );
 
+  static String computeVendorKey(String vendorSignature) =>
+      sha256.convert(utf8.encode('v2|vendor=$vendorSignature')).toString();
+
   static String normalizeLabel(String raw) =>
       raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
 

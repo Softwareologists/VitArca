@@ -153,55 +153,158 @@ class LearnedLabelRule extends Equatable {
   ];
 }
 
-class LearnedLayoutTemplate extends Equatable {
-  const LearnedLayoutTemplate({
-    required this.id,
-    required this.vendorName,
-    required this.layoutHash,
+class LearnedPageTemplate extends Equatable {
+  const LearnedPageTemplate({
+    required this.pageLayoutHash,
     required this.delimiter,
     required this.expectedColumnCount,
     required this.headerColumns,
     required this.columnBuckets,
     required this.columnMapping,
+    required this.confirmedCount,
+    required this.updatedAt,
+  });
+
+  final String pageLayoutHash;
+  final TemplateDelimiter delimiter;
+  final int expectedColumnCount;
+  final List<String> headerColumns;
+  final List<int> columnBuckets;
+  final TemplateColumnMapping columnMapping;
+  final int confirmedCount;
+  final DateTime updatedAt;
+
+  LearnedPageTemplate copyWith({
+    String? pageLayoutHash,
+    TemplateDelimiter? delimiter,
+    int? expectedColumnCount,
+    List<String>? headerColumns,
+    List<int>? columnBuckets,
+    TemplateColumnMapping? columnMapping,
+    int? confirmedCount,
+    DateTime? updatedAt,
+  }) {
+    return LearnedPageTemplate(
+      pageLayoutHash: pageLayoutHash ?? this.pageLayoutHash,
+      delimiter: delimiter ?? this.delimiter,
+      expectedColumnCount: expectedColumnCount ?? this.expectedColumnCount,
+      headerColumns: headerColumns ?? this.headerColumns,
+      columnBuckets: columnBuckets ?? this.columnBuckets,
+      columnMapping: columnMapping ?? this.columnMapping,
+      confirmedCount: confirmedCount ?? this.confirmedCount,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'pageLayoutHash': pageLayoutHash,
+    'delimiter': delimiter.wireValue,
+    'expectedColumnCount': expectedColumnCount,
+    'headerColumns': headerColumns,
+    'columnBuckets': columnBuckets,
+    'columnMapping': columnMapping.toJson(),
+    'confirmedCount': confirmedCount,
+    'updatedAtMs': updatedAt.millisecondsSinceEpoch,
+  };
+
+  factory LearnedPageTemplate.fromJson(Map<String, Object?> json) {
+    final rawHeaders = json['headerColumns'];
+    final headerColumns = rawHeaders is List<Object?>
+        ? rawHeaders.whereType<String>().toList()
+        : const <String>[];
+
+    final rawBuckets = json['columnBuckets'];
+    final columnBuckets = rawBuckets is List<Object?>
+        ? rawBuckets.whereType<num>().map((n) => n.toInt()).toList()
+        : const <int>[];
+
+    final rawMapping = json['columnMapping'];
+    final columnMapping = rawMapping is Map<String, Object?>
+        ? TemplateColumnMapping.fromJson(rawMapping)
+        : const TemplateColumnMapping(labelColumn: 0, valueColumn: 1);
+
+    final rawColCount = json['expectedColumnCount'];
+    final expectedColumnCount = rawColCount is num ? rawColCount.toInt() : 2;
+
+    final rawConfirmed = json['confirmedCount'];
+    final confirmedCount = rawConfirmed is num ? rawConfirmed.toInt() : 1;
+
+    final rawUpdatedMs = json['updatedAtMs'];
+    final updatedAt = rawUpdatedMs is num
+        ? DateTime.fromMillisecondsSinceEpoch(rawUpdatedMs.toInt(), isUtc: true)
+        : DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
+    return LearnedPageTemplate(
+      pageLayoutHash: json['pageLayoutHash'] is String
+          ? json['pageLayoutHash']! as String
+          : '',
+      delimiter: TemplateDelimiter.fromWire(
+        json['delimiter'] is String ? json['delimiter']! as String : null,
+      ),
+      expectedColumnCount: expectedColumnCount,
+      headerColumns: headerColumns,
+      columnBuckets: columnBuckets,
+      columnMapping: columnMapping,
+      confirmedCount: confirmedCount,
+      updatedAt: updatedAt,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    pageLayoutHash,
+    delimiter,
+    expectedColumnCount,
+    headerColumns,
+    columnBuckets,
+    columnMapping,
+    confirmedCount,
+    updatedAt,
+  ];
+}
+
+class VendorLayoutTemplates extends Equatable {
+  const VendorLayoutTemplates({
+    required this.id,
+    required this.vendorSignature,
+    required this.vendorName,
+    required this.vendorKey,
+    required this.pageTemplates,
     required this.labelRules,
     required this.confirmedCount,
     required this.updatedAt,
   });
 
   final String id;
+  final String vendorSignature;
   final String vendorName;
-  final String layoutHash;
-  final TemplateDelimiter delimiter;
-  final int expectedColumnCount;
-  final List<String> headerColumns;
-  final List<int> columnBuckets;
-  final TemplateColumnMapping columnMapping;
+  final String vendorKey;
+  final Map<String, LearnedPageTemplate> pageTemplates;
   final Map<String, LearnedLabelRule> labelRules;
   final int confirmedCount;
   final DateTime updatedAt;
 
-  LearnedLayoutTemplate copyWith({
+  List<LearnedPageTemplate> get templatesList => pageTemplates.values.toList();
+
+  LearnedPageTemplate? findPageTemplate(String pageLayoutHash) =>
+      pageTemplates[pageLayoutHash];
+
+  VendorLayoutTemplates copyWith({
     String? id,
+    String? vendorSignature,
     String? vendorName,
-    String? layoutHash,
-    TemplateDelimiter? delimiter,
-    int? expectedColumnCount,
-    List<String>? headerColumns,
-    List<int>? columnBuckets,
-    TemplateColumnMapping? columnMapping,
+    String? vendorKey,
+    Map<String, LearnedPageTemplate>? pageTemplates,
     Map<String, LearnedLabelRule>? labelRules,
     int? confirmedCount,
     DateTime? updatedAt,
   }) {
-    return LearnedLayoutTemplate(
+    return VendorLayoutTemplates(
       id: id ?? this.id,
+      vendorSignature: vendorSignature ?? this.vendorSignature,
       vendorName: vendorName ?? this.vendorName,
-      layoutHash: layoutHash ?? this.layoutHash,
-      delimiter: delimiter ?? this.delimiter,
-      expectedColumnCount: expectedColumnCount ?? this.expectedColumnCount,
-      headerColumns: headerColumns ?? this.headerColumns,
-      columnBuckets: columnBuckets ?? this.columnBuckets,
-      columnMapping: columnMapping ?? this.columnMapping,
+      vendorKey: vendorKey ?? this.vendorKey,
+      pageTemplates: pageTemplates ?? this.pageTemplates,
       labelRules: labelRules ?? this.labelRules,
       confirmedCount: confirmedCount ?? this.confirmedCount,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -209,38 +312,28 @@ class LearnedLayoutTemplate extends Equatable {
   }
 
   Map<String, Object?> payloadToJson() => {
-    'delimiter': delimiter.wireValue,
-    'expectedColumnCount': expectedColumnCount,
-    'headerColumns': headerColumns,
-    'columnBuckets': columnBuckets,
-    'columnMapping': columnMapping.toJson(),
+    'schemaVersion': 2,
+    'vendorSignature': vendorSignature,
     'labelRules': {
       for (final entry in labelRules.entries) entry.key: entry.value.toJson(),
     },
+    'pageTemplates': {
+      for (final entry in pageTemplates.entries)
+        entry.key: entry.value.toJson(),
+    },
   };
 
-  factory LearnedLayoutTemplate.fromStorageRow({
+  factory VendorLayoutTemplates.fromStorageRow({
     required String id,
     required String vendorName,
-    required String layoutHash,
+    required String vendorKey,
     required int confirmedCount,
     required DateTime updatedAt,
     required Map<String, Object?> payload,
   }) {
-    final rawHeaders = payload['headerColumns'];
-    final headerColumns = rawHeaders is List<Object?>
-        ? rawHeaders.whereType<String>().toList()
-        : const <String>[];
-
-    final rawBuckets = payload['columnBuckets'];
-    final columnBuckets = rawBuckets is List<Object?>
-        ? rawBuckets.whereType<num>().map((n) => n.toInt()).toList()
-        : const <int>[];
-
-    final rawMapping = payload['columnMapping'];
-    final columnMapping = rawMapping is Map<String, Object?>
-        ? TemplateColumnMapping.fromJson(rawMapping)
-        : const TemplateColumnMapping(labelColumn: 0, valueColumn: 1);
+    final vendorSignature = payload['vendorSignature'] is String
+        ? payload['vendorSignature']! as String
+        : vendorName.toLowerCase();
 
     final rawRules = payload['labelRules'];
     final labelRules = <String, LearnedLabelRule>{};
@@ -257,20 +350,29 @@ class LearnedLayoutTemplate extends Equatable {
       }
     }
 
-    final rawColCount = payload['expectedColumnCount'];
-    final expectedColumnCount = rawColCount is num ? rawColCount.toInt() : 2;
+    final rawPages = payload['pageTemplates'];
+    final pageTemplates = <String, LearnedPageTemplate>{};
+    if (rawPages is Map<String, Object?>) {
+      for (final entry in rawPages.entries) {
+        final value = entry.value;
+        if (value is Map<String, Object?>) {
+          final parsed = LearnedPageTemplate.fromJson(value);
+          final key = parsed.pageLayoutHash.isNotEmpty
+              ? parsed.pageLayoutHash
+              : entry.key;
+          pageTemplates[key] = parsed.pageLayoutHash.isNotEmpty
+              ? parsed
+              : parsed.copyWith(pageLayoutHash: key);
+        }
+      }
+    }
 
-    return LearnedLayoutTemplate(
+    return VendorLayoutTemplates(
       id: id,
+      vendorSignature: vendorSignature,
       vendorName: vendorName,
-      layoutHash: layoutHash,
-      delimiter: TemplateDelimiter.fromWire(
-        payload['delimiter'] is String ? payload['delimiter']! as String : null,
-      ),
-      expectedColumnCount: expectedColumnCount,
-      headerColumns: headerColumns,
-      columnBuckets: columnBuckets,
-      columnMapping: columnMapping,
+      vendorKey: vendorKey,
+      pageTemplates: pageTemplates,
       labelRules: labelRules,
       confirmedCount: confirmedCount,
       updatedAt: updatedAt,
@@ -280,13 +382,10 @@ class LearnedLayoutTemplate extends Equatable {
   @override
   List<Object?> get props => [
     id,
+    vendorSignature,
     vendorName,
-    layoutHash,
-    delimiter,
-    expectedColumnCount,
-    headerColumns,
-    columnBuckets,
-    columnMapping,
+    vendorKey,
+    pageTemplates,
     labelRules,
     confirmedCount,
     updatedAt,
@@ -294,15 +393,26 @@ class LearnedLayoutTemplate extends Equatable {
 }
 
 abstract class LayoutTemplateRepository {
-  Future<Result<LearnedLayoutTemplate?>> findByHash(String layoutHash);
-
-  Future<Result<List<LearnedLayoutTemplate>>> listAll();
-
-  Future<Result<LearnedLayoutTemplate>> upsertConfirmedTemplate(
-    LearnedLayoutTemplate template,
+  Future<Result<VendorLayoutTemplates?>> findByVendorSignature(
+    String vendorSignature,
   );
 
-  Future<Result<void>> deleteById(String id);
+  Future<Result<List<VendorLayoutTemplates>>> listAllVendors();
+
+  Future<Result<VendorLayoutTemplates>> upsertVendorPageTemplates({
+    required String vendorSignature,
+    required String vendorName,
+    required List<LearnedPageTemplate> pageTemplates,
+    Map<String, LearnedLabelRule> labelRules = const {},
+    DateTime? updatedAt,
+  });
+
+  Future<Result<void>> deletePageTemplate({
+    required String vendorId,
+    required String pageLayoutHash,
+  });
+
+  Future<Result<void>> deleteVendor(String vendorId);
 
   Future<Result<void>> deleteAll();
 }
