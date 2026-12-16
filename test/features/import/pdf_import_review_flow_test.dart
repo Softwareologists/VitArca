@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/app/vitarca_provider_scope.dart';
 import 'package:vitarca/app/app.dart';
@@ -237,7 +238,7 @@ void main() {
 
   Future<void> pumpUntilPageImage(WidgetTester tester) async {
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(seconds: 1));
     for (var i = 0; i < 20; i++) {
       if (find.byType(RawImage).evaluate().isNotEmpty) break;
       await tester.runAsync(
@@ -247,25 +248,37 @@ void main() {
     }
   }
 
-  Finder inCheckSheet(Finder finder) => find.descendant(
-    of: find.byKey(const ValueKey('observation_check_sheet')),
+  Finder inCheckPage(Finder finder) => find.descendant(
+    of: find.byKey(const ValueKey('observation_check_page')),
     matching: finder,
   );
 
-  Finder checkButtonIn(Finder card) => find.descendant(
-    of: card,
-    matching: find.widgetWithText(OutlinedButton, 'Check'),
-  );
+  Finder cardButtonWithIcon(Finder card, IconData icon) => find
+      .ancestor(
+        of: find.descendant(of: card, matching: find.byIcon(icon)),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ButtonStyleButton || widget is IconButton,
+        ),
+      )
+      .first;
+
+  Finder checkButtonIn(Finder card) =>
+      cardButtonWithIcon(card, Icons.fact_check_outlined);
 
   Finder cardFor(String label) => find.ancestor(
     of: find.text(label),
     matching: find.byType(ObservationReviewCard),
   );
 
-  Finder approveButtonIn(Finder card) => find.descendant(
-    of: card,
-    matching: find.widgetWithText(TextButton, 'Approve'),
-  );
+  Finder approveButtonIn(Finder card) =>
+      cardButtonWithIcon(card, Icons.check_rounded);
+
+  VoidCallback? onPressedOf(WidgetTester tester, Finder button) {
+    final widget = tester.widget(button);
+    return widget is ButtonStyleButton
+        ? widget.onPressed
+        : (widget as IconButton).onPressed;
+  }
 
   testWidgets(
     'imports PDF, inspects source on demand, applies user edits/adds/deletes, persists FHIR + learned template, and fast-paths next import',
@@ -616,7 +629,7 @@ void main() {
       );
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await pumpUntilPageImage(tester);
-      await tester.tap(inCheckSheet(find.widgetWithText(TextButton, 'Cancel')));
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
 
       expect(find.text('Hemoglobin'), findsNothing);
@@ -638,11 +651,20 @@ void main() {
       await tester.tap(approveButtonIn(cardFor('TSH')));
       await tester.pumpAndSettle();
       expect(find.text('TSH'), findsNothing);
+      expect(find.text('Approved TSH'), findsOneWidget);
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('TSH'), findsOneWidget);
+      await tester.ensureVisible(approveButtonIn(cardFor('TSH')));
+      await tester.pumpAndSettle();
+      await tester.tap(approveButtonIn(cardFor('TSH')));
+      await tester.pumpAndSettle();
+      expect(find.text('TSH'), findsNothing);
 
-      final creatinineApprove = tester.widget<TextButton>(
-        approveButtonIn(cardFor('Creatinine')),
+      expect(
+        onPressedOf(tester, approveButtonIn(cardFor('Creatinine'))),
+        isNull,
       );
-      expect(creatinineApprove.onPressed, isNull);
 
       await scrollToTop(tester);
       expect(find.text('Needs check (2)'), findsOneWidget);
@@ -698,6 +720,7 @@ void main() {
       await tester.tap(checkButtonIn(cardFor('Hemoglobin')));
       await pumpUntilPageImage(tester);
       expect(find.text('Check result'), findsOneWidget);
+      expect(find.text('Review Lab Report'), findsNothing);
       expect(find.byType(RawImage), findsOneWidget);
       expect(
         find.byKey(const ValueKey('source_highlight_overlay')),
@@ -705,6 +728,7 @@ void main() {
       );
       expect(find.widgetWithText(TextFormField, 'Value *'), findsOneWidget);
       expect(find.text('1 of 3 flagged'), findsOneWidget);
+      expect(find.text('Save or cancel to move on'), findsNothing);
 
       await tester.tap(find.byTooltip('Next flagged'));
       await pumpUntilPageImage(tester);
@@ -718,7 +742,7 @@ void main() {
       expect(
         tester
             .widget<TextButton>(
-              inCheckSheet(find.widgetWithText(TextButton, 'Approve')),
+              inCheckPage(find.widgetWithText(TextButton, 'Approve')),
             )
             .onPressed,
         isNull,
@@ -731,6 +755,15 @@ void main() {
         '2.5',
       );
       await tester.pump();
+      expect(find.text('Save or cancel to move on'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              inCheckPage(find.widgetWithText(TextButton, 'Approve')),
+            )
+            .onPressed,
+        isNull,
+      );
       expect(
         tester
             .widget<IconButton>(
@@ -764,9 +797,7 @@ void main() {
       await pumpUntilPageImage(tester);
       expect(find.widgetWithText(TextFormField, 'Hemoglobin'), findsOneWidget);
       expect(find.text('1 of 1 flagged'), findsOneWidget);
-      await tester.tap(
-        inCheckSheet(find.widgetWithText(TextButton, 'Approve')),
-      );
+      await tester.tap(inCheckPage(find.widgetWithText(TextButton, 'Approve')));
       await tester.pumpAndSettle();
       expect(find.text('Check result'), findsNothing);
 
@@ -788,21 +819,53 @@ void main() {
   );
 
   testWidgets(
-    'keeps the source page visible in the Check sheet on a small phone with the keyboard open',
+    'keeps card actions on one row with a readable page label, and the source page visible in the Check page on a small phone with the keyboard open',
     (tester) async {
       await pumpFlaggedImport(tester);
-      tester.view.physicalSize = const Size(360, 640);
+      final hbCard = cardFor('Hemoglobin');
+      Finder inHbCard(Finder f) => find.descendant(of: hbCard, matching: f);
+
+      Future<void> showHbCardAt(Size size) async {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          checkButtonIn(hbCard),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      void expectActionsOnOneRowWithWholePageLabel() {
+        final actionRowY = tester.getCenter(checkButtonIn(hbCard)).dy;
+        expect(tester.getCenter(approveButtonIn(hbCard)).dy, actionRowY);
+        expect(
+          tester.getCenter(inHbCard(find.byTooltip('Remove result'))).dy,
+          actionRowY,
+        );
+        final pageLabel = inHbCard(find.text('Page 1'));
+        expect(tester.getCenter(pageLabel).dy, closeTo(actionRowY, 2));
+        expect(
+          tester.renderObject<RenderParagraph>(pageLabel).didExceedMaxLines,
+          isFalse,
+        );
+      }
+
+      await showHbCardAt(const Size(600, 915));
+      expect(inHbCard(find.text('Approve')), findsOneWidget);
+      expect(inHbCard(find.text('Check')), findsOneWidget);
+      expectActionsOnOneRowWithWholePageLabel();
+
+      await showHbCardAt(const Size(412, 915));
+      expectActionsOnOneRowWithWholePageLabel();
+
       tester.platformDispatcher.textScaleFactorTestValue = 1.3;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await tester.pumpAndSettle();
-
-      await tester.scrollUntilVisible(
-        checkButtonIn(cardFor('Hemoglobin')),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(checkButtonIn(cardFor('Hemoglobin')));
+      await showHbCardAt(const Size(360, 640));
+      expect(inHbCard(find.text('Approve')), findsNothing);
+      expect(inHbCard(find.text('Check')), findsNothing);
+      expectActionsOnOneRowWithWholePageLabel();
+      await tester.tap(checkButtonIn(hbCard));
       await pumpUntilPageImage(tester);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Value *'),
@@ -817,6 +880,52 @@ void main() {
       expect(find.byType(RawImage), findsOneWidget);
       expect(tester.getSize(find.byType(RawImage)).height, greaterThan(60));
       expect(find.widgetWithText(FilledButton, 'Save'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'asks before discarding unsaved Check page edits and closes after saving an unflagged result',
+    (tester) async {
+      await pumpFlaggedImport(tester);
+
+      await tester.ensureVisible(checkButtonIn(cardFor('Hemoglobin')));
+      await tester.pumpAndSettle();
+      await tester.tap(checkButtonIn(cardFor('Hemoglobin')));
+      await pumpUntilPageImage(tester);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '13.1',
+      );
+      await tester.pump();
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.text('Discard changes?'), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pump();
+      await pumpUntilPageImage(tester);
+      expect(find.text('Check result'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, '13.1'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      expect(find.text('Discard changes?'), findsOneWidget);
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Check result'), findsNothing);
+      expect(find.text('14 g/dL'), findsOneWidget);
+
+      await scrollToTop(tester);
+      await tester.tap(checkButtonIn(cardFor('Fasting Glucose')));
+      await pumpUntilPageImage(tester);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '93',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Check result'), findsNothing);
+      expect(find.text('93 mg/dL'), findsOneWidget);
     },
   );
 }

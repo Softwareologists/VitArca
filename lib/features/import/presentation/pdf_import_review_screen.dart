@@ -6,7 +6,7 @@ import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/widgets/clinical_status_badge.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
-import 'package:vitarca/features/import/presentation/observation_check_sheet.dart';
+import 'package:vitarca/features/import/presentation/observation_check_page.dart';
 import 'package:vitarca/features/import/presentation/observation_editor_sheet.dart';
 import 'package:vitarca/features/import/presentation/observation_review_card.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
@@ -152,10 +152,10 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
     );
   }
 
-  Future<void> _openCheckSheet(ExtractedObservationDraft obs) async {
+  Future<void> _openCheckPage(ExtractedObservationDraft obs) async {
     final doc = ref.read(pdfImportControllerProvider).document;
     if (doc == null) return;
-    await showObservationCheckSheet(
+    await openObservationCheckPage(
       context,
       observationId: obs.id,
       document: doc,
@@ -170,6 +170,24 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
     if (input != null && mounted) {
       ref.read(pdfImportControllerProvider.notifier).addObservation(input);
     }
+  }
+
+  void _approveObservation(ExtractedObservationDraft obs) {
+    final controller = ref.read(pdfImportControllerProvider.notifier);
+    final previous = controller.approveObservation(obs.id);
+    if (previous == null) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Approved ${previous.rawLabel}'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => controller.restoreObservation(previous),
+          ),
+        ),
+      );
   }
 
   void _removeObservation(ExtractedObservationDraft obs) {
@@ -459,9 +477,9 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
               key: ValueKey(obs.id),
               observation: obs,
               interpretation: controller.evaluateInterpretation(obs),
-              onCheck: () => _openCheckSheet(obs),
+              onCheck: () => _openCheckPage(obs),
               onRemove: () => _removeObservation(obs),
-              onApprove: () => controller.approveObservation(obs.id),
+              onApprove: () => _approveObservation(obs),
             ),
             const SizedBox(height: 10),
           ],

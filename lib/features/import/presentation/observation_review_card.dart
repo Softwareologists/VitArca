@@ -136,43 +136,97 @@ class ObservationReviewCard extends StatelessWidget {
             const SizedBox(height: 10),
             Divider(height: 1, color: colors.outlineVariant),
             const SizedBox(height: 6),
-            Row(
-              children: [
-                Text(
-                  'Page ${observation.sourcePage}',
-                  style: theme.textTheme.bodySmall,
-                ),
-                Expanded(
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 4,
-                    children: [
-                      if (needsAttention)
-                        TextButton.icon(
-                          onPressed: observation.hasValue ? onApprove : null,
-                          icon: const Icon(Icons.check_rounded, size: 18),
-                          label: const Text('Approve'),
-                        ),
-                      OutlinedButton.icon(
-                        onPressed: onCheck,
-                        icon: const Icon(Icons.fact_check_outlined, size: 17),
-                        label: const Text('Check'),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final compact =
+                    constraints.maxWidth <
+                    _labelledActionsWidth(context, needsAttention);
+                final canApprove = observation.hasValue ? onApprove : null;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Page ${observation.sourcePage}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
                       ),
-                      IconButton(
-                        tooltip: 'Remove result',
-                        onPressed: onRemove,
-                        icon: Icon(Icons.delete_outline, color: colors.error),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                    if (needsAttention)
+                      compact
+                          ? IconButton(
+                              tooltip: 'Approve',
+                              onPressed: canApprove,
+                              color: colors.primary,
+                              icon: const Icon(Icons.check_rounded),
+                            )
+                          : TextButton.icon(
+                              onPressed: canApprove,
+                              icon: const Icon(Icons.check_rounded, size: 18),
+                              label: const Text('Approve'),
+                            ),
+                    const SizedBox(width: 4),
+                    compact
+                        ? IconButton.outlined(
+                            tooltip: 'Check',
+                            onPressed: onCheck,
+                            icon: const Icon(Icons.fact_check_outlined),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: onCheck,
+                            icon: const Icon(
+                              Icons.fact_check_outlined,
+                              size: 17,
+                            ),
+                            label: const Text('Check'),
+                          ),
+                    IconButton(
+                      tooltip: 'Remove result',
+                      onPressed: onRemove,
+                      icon: Icon(Icons.delete_outline, color: colors.error),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),
       ),
     );
+  }
+
+  /// Estimates the width the action row needs with text labels on Approve
+  /// and Check, at the current text size, with the page label shown whole.
+  /// The chrome widths are the buttons' padding and icon under the app theme.
+  double _labelledActionsWidth(BuildContext context, bool withApprove) {
+    final textTheme = Theme.of(context).textTheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    double labelWidth(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    const approveChrome = 50;
+    const checkChrome = 57;
+    const removeButtonWidth = 40;
+    const gap = 4;
+    var width =
+        labelWidth('Page ${observation.sourcePage}', textTheme.bodySmall) +
+        labelWidth('Check', textTheme.labelLarge) +
+        checkChrome +
+        gap +
+        removeButtonWidth;
+    if (withApprove) {
+      width += labelWidth('Approve', textTheme.labelLarge) + approveChrome;
+    }
+    return width;
   }
 
   static String _formatNumber(double value) {

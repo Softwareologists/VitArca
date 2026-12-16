@@ -285,21 +285,39 @@ class PdfImportController extends Notifier<PdfImportState> {
     state = state.copyWith(draft: current.copyWith(observations: updated));
   }
 
-  /// Marks a flagged entry as checked by the user without changing its value.
-  /// Entries with no value cannot be approved.
-  void approveObservation(String id) {
+  /// Marks a flagged entry as checked by the user without changing its value,
+  /// and returns the entry as it was, for undo. Entries with no value cannot
+  /// be approved; then nothing changes and null is returned.
+  ExtractedObservationDraft? approveObservation(String id) {
+    final current = state.draft;
+    if (current == null) return null;
+    final previous = current.observations.where((o) => o.id == id).firstOrNull;
+    if (previous == null || !previous.hasValue) return null;
+    _replaceObservation(
+      current,
+      previous.copyWith(
+        userConfirmed: true,
+        needsReview: false,
+        reviewReasons: const [],
+      ),
+    );
+    return previous;
+  }
+
+  /// Puts back an entry as returned by [approveObservation].
+  void restoreObservation(ExtractedObservationDraft previous) {
     final current = state.draft;
     if (current == null) return;
+    _replaceObservation(current, previous);
+  }
+
+  void _replaceObservation(
+    ParsedReportDraft current,
+    ExtractedObservationDraft replacement,
+  ) {
     final updated = [
       for (final obs in current.observations)
-        if (obs.id == id && obs.hasValue)
-          obs.copyWith(
-            userConfirmed: true,
-            needsReview: false,
-            reviewReasons: const [],
-          )
-        else
-          obs,
+        if (obs.id == replacement.id) replacement else obs,
     ];
     state = state.copyWith(draft: current.copyWith(observations: updated));
   }
