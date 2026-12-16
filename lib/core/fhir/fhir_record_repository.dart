@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
@@ -18,6 +19,8 @@ class IndexedObservation extends Equatable {
     this.normalizedRefLow,
     this.normalizedRefHigh,
     this.interpretation,
+    this.specimen = Specimen.unknown,
+    this.sectionPanel,
   });
 
   final FhirObservation observation;
@@ -31,9 +34,13 @@ class IndexedObservation extends Equatable {
   final double? normalizedRefLow;
   final double? normalizedRefHigh;
   final ObservationInterpretation? interpretation;
+  final Specimen specimen;
+  final String? sectionPanel;
 
   @override
   List<Object?> get props => [
+    specimen,
+    sectionPanel,
     observation,
     canonicalCode,
     canonicalDisplayName,
@@ -74,6 +81,8 @@ class ProfileMetricOverview extends Equatable {
     this.latestOriginalUnit,
     this.latestNormalizationStatus = ValueNormalizationStatus.normalized,
     this.interpretation,
+    this.specimen = Specimen.unknown,
+    this.sectionPanel,
   });
 
   final String canonicalCode;
@@ -87,9 +96,13 @@ class ProfileMetricOverview extends Equatable {
   final ObservationInterpretation? interpretation;
   final int observationCount;
   final DateTime latestDate;
+  final Specimen specimen;
+  final String? sectionPanel;
 
   @override
   List<Object?> get props => [
+    specimen,
+    sectionPanel,
     canonicalCode,
     displayName,
     latestValue,

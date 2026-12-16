@@ -1,0 +1,134 @@
+[
+  {
+    "package": "SQLCipher",
+    "title": "SQLCipher 4.21.0",
+    "file": "sqlcipher.txt"
+  },
+  {
+    "package": "OpenSSL",
+    "title": "OpenSSL 4.1.1, built into SQLCipher",
+    "file": "openssl.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "PDFium binaries chromium/8125",
+    "file": "pdfium-binaries.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "abseil, built into PDFium",
+    "file": "pdfium_abseil.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "agg23, built into PDFium",
+    "file": "pdfium_agg23.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "catapult, built into PDFium",
+    "file": "pdfium_catapult.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "cpu_features, built into PDFium",
+    "file": "pdfium_cpu_features.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "dragonbox-Apache2-LLVM, built into PDFium",
+    "file": "pdfium_dragonbox-Apache2-LLVM.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "dragonbox-Boost, built into PDFium",
+    "file": "pdfium_dragonbox-Boost.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "fast_float, built into PDFium",
+    "file": "pdfium_fast_float.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "freetype, built into PDFium",
+    "file": "pdfium_freetype.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "harfbuzz, built into PDFium",
+    "file": "pdfium_harfbuzz.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "highway, built into PDFium",
+    "file": "pdfium_highway.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "icu, built into PDFium",
+    "file": "pdfium_icu.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "lcms, built into PDFium",
+    "file": "pdfium_lcms.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "libjpeg_turbo, built into PDFium",
+    "file": "pdfium_libjpeg_turbo.ijg"
+  },
+  {
+    "package": "PDFium",
+    "title": "libjpeg_turbo, built into PDFium",
+    "file": "pdfium_libjpeg_turbo.md"
+  },
+  {
+    "package": "PDFium",
+    "title": "libopenjpeg, built into PDFium",
+    "file": "pdfium_libopenjpeg.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "libpng, built into PDFium",
+    "file": "pdfium_libpng.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "libunwind, built into PDFium",
+    "file": "pdfium_libunwind.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "llvm-libc, built into PDFium",
+    "file": "pdfium_llvm-libc.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "PDFium",
+    "file": "pdfium_pdfium.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "simdutf, built into PDFium",
+    "file": "pdfium_simdutf.txt"
+  },
+  {
+    "package": "PDFium",
+    "title": "zlib, built into PDFium",
+    "file": "pdfium_zlib.txt"
+  },
+  {
+    "package": "Android libraries",
+    "file": "android.txt"
+  },
+  {
+    "package": "Android libraries",
+    "file": "android_protobuf.txt"
+  },
+  {
+    "package": "Android libraries",
+    "file": "android_checker_qual.txt"
+  }
+]

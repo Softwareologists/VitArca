@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
@@ -8,6 +10,11 @@ import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/match_rule_providers.dart';
+import 'package:vitarca/core/normalization/match_rule_repository.dart';
+import 'package:vitarca/core/normalization/match_rule_service.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/storage/attachment_blob_store.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
@@ -15,7 +22,9 @@ import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
+import 'package:vitarca/features/import/domain/metric_match_ai.dart';
 import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
+import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
 import 'package:vitarca/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_file_picker.dart';
@@ -27,6 +36,7 @@ import 'package:vitarca/features/parsing/domain/heuristic_report_extractor.dart'
 import 'package:vitarca/features/parsing/domain/layout_fingerprinter.dart';
 import 'package:vitarca/features/parsing/domain/layout_template_learner.dart';
 import 'package:vitarca/features/parsing/domain/learned_template_extractor.dart';
+import 'package:vitarca/features/parsing/domain/llm_page_extraction_runner.dart';
 import 'package:vitarca/features/parsing/domain/ocr_engine.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 import 'package:vitarca/features/parsing/domain/parsing_pipeline.dart';
@@ -47,6 +57,8 @@ void main() {
   late DriftLayoutTemplateRepository templateRepo;
   late MetricNormalizer normalizer;
   late ReportImportWorkflowService workflow;
+  late ReportImportWorkflowService Function(MetricMatchAiAdvisor advisor)
+  withAdvisor;
 
   setUpAll(verifyHostSqlCipher);
 
@@ -88,19 +100,23 @@ void main() {
     );
     final heuristicExtractor = HeuristicReportExtractor(normalizer);
 
-    workflow = ReportImportWorkflowService(
-      pdfIngestionService: ingestionService,
-      parsingPipeline: ParsingPipeline(
-        extractors: [learnedExtractor, heuristicExtractor],
-      ),
-      draftToFhirMapper: DraftToFhirMapper(normalizer),
-      layoutTemplateLearner: LayoutTemplateLearner(
-        fingerprinter: fingerprinter,
-        repository: templateRepo,
-      ),
-      retentionSettingsRepository: retentionRepo,
-      metricNormalizer: normalizer,
-    );
+    ReportImportWorkflowService build({MetricMatchAiAdvisor? advisor}) =>
+        ReportImportWorkflowService(
+          pdfIngestionService: ingestionService,
+          parsingPipeline: ParsingPipeline(
+            extractors: [learnedExtractor, heuristicExtractor],
+          ),
+          draftToFhirMapper: DraftToFhirMapper(normalizer),
+          layoutTemplateLearner: LayoutTemplateLearner(
+            fingerprinter: fingerprinter,
+            repository: templateRepo,
+          ),
+          retentionSettingsRepository: retentionRepo,
+          metricNormalizer: normalizer,
+          matchAdvisor: advisor,
+        );
+    workflow = build();
+    withAdvisor = (advisor) => build(advisor: advisor);
 
     await fhirRepo.savePatient(
       const FhirPatient(
@@ -408,7 +424,7 @@ void main() {
     expect(hb.unit, equals('mg/L'));
     expect(hb.needsReview, isTrue);
     expect(
-      hb.reviewReasons.any((r) => r.contains('Unrecognized unit "mg/L"')),
+      hb.reviewReasons.any((r) => r.contains('Unusual unit "mg/L"')),
       isTrue,
     );
 
@@ -436,6 +452,294 @@ void main() {
     );
     expect(mapped.observations.single.valueQuantity?.unit, equals(''));
   });
+
+  test('keeps urine results out of blood metrics', () async {
+    final pdfBytes = await _buildPagedLabPdf([
+      const [
+        'City Diagnostics',
+        'Date: 2026-09-12',
+        'BIOCHEMISTRY',
+        'Test | Result | Unit | Reference Range',
+        'Glucose | 92 | mg/dL | 70 - 99',
+        'Protein | 7.1 | g/dL | 6.0 - 8.3',
+        'URINE EXAMINATION',
+        'Glucose | Absent',
+      ],
+      const ['Protein | Nil', 'Bilirubin | Negative'],
+    ]);
+
+    final prepared = await workflow.extractFromPdf(
+      file: PickedPdfFile(fileName: 'sections.pdf', bytes: pdfBytes),
+    );
+    final import = (prepared as Success<PreparedPdfImport>).value;
+    final committed = await workflow.commitReviewedImport(
+      patientId: 'p1',
+      pdfBytes: import.pdfBytes,
+      document: import.document,
+      reviewedDraft: import.initialDraft,
+      retainPdf: false,
+      learnLayoutTemplate: false,
+    );
+    expect(committed, isA<Success<CommittedReportImport>>());
+
+    final rows = await db.select(db.observationsIndex).get();
+    final codeByValue = {
+      for (final row in rows)
+        row.valueText ?? '${row.originalValue ?? row.valueNumeric}':
+            row.canonicalCode,
+    };
+    expect(codeByValue, {
+      '92.0': '2345-7',
+      '7.1': 'custom:protein',
+      'Absent': 'custom:urine:glucose',
+      'Nil': 'custom:urine:protein',
+      'Negative': 'custom:urine:bilirubin',
+    });
+  });
+
+  test(
+    'an accepted match on an imported row is undone with its rule',
+    () async {
+      final pdfBytes = await _buildPagedLabPdf([
+        const [
+          'City Diagnostics',
+          'Date: 2026-09-12',
+          'Test | Result | Unit | Reference Range',
+          'Creat Enzymatic | 1.0 | mg/dL | 0.6 - 1.2',
+        ],
+      ]);
+      final rules = MatchRuleService(
+        repository: MatchRuleRepository(db),
+        normalizer: normalizer,
+        reindex: fhirRepo.reindexObservationsFromFhirBlobs,
+      );
+      const creatinine = MatchCandidate(
+        code: '2160-0',
+        name: 'Creatinine',
+        tier: MatchTier.fuzzy,
+      );
+
+      final prepared = await workflow.extractFromPdf(
+        file: PickedPdfFile(fileName: 'creat.pdf', bytes: pdfBytes),
+      );
+      final import = (prepared as Success<PreparedPdfImport>).value;
+      final row = import.initialDraft.observations.single;
+      final accepted = await rules.acceptMatch(
+        label: row.rawLabel,
+        specimen: row.specimen,
+        candidate: creatinine,
+      );
+      final committed = await workflow.commitReviewedImport(
+        patientId: 'p1',
+        pdfBytes: import.pdfBytes,
+        document: import.document,
+        reviewedDraft: import.initialDraft.copyWith(
+          observations: [
+            row.copyWith(
+              canonicalCode: creatinine.code,
+              canonicalName: creatinine.name,
+            ),
+          ],
+        ),
+        retainPdf: false,
+        learnLayoutTemplate: true,
+      );
+      expect(committed, isA<Success<CommittedReportImport>>());
+      Future<List<String>> storedCodes() async => [
+        for (final r in await db.select(db.observationsIndex).get())
+          r.canonicalCode,
+      ];
+      expect(await storedCodes(), ['2160-0']);
+
+      await rules.removeRule((accepted as Success<MatchRule>).value.id);
+      expect(await storedCodes(), [startsWith('custom:')]);
+
+      final again = await workflow.extractFromPdf(
+        file: PickedPdfFile(fileName: 'creat-2.pdf', bytes: pdfBytes),
+      );
+      final next = (again as Success<PreparedPdfImport>).value;
+      await workflow.commitReviewedImport(
+        patientId: 'p1',
+        pdfBytes: next.pdfBytes,
+        document: next.document,
+        reviewedDraft: next.initialDraft,
+        retainPdf: false,
+        learnLayoutTemplate: false,
+      );
+      expect(await storedCodes(), everyElement(startsWith('custom:')));
+    },
+  );
+
+  group('import review with a slow model', () {
+    late List<Completer<Result<String>>> replies;
+    late ProviderContainer container;
+    late PdfImportController controller;
+
+    Future<void> open({LabelReindexer? reindex}) async {
+      final pdfBytes = await _buildPagedLabPdf([
+        const [
+          'City Diagnostics',
+          'Date: 2026-09-12',
+          'Test | Result | Unit | Reference Range',
+          'Glucose Post Prandial | 143 | mg/dL | 70 - 140',
+        ],
+      ]);
+      replies = [];
+      Future<Result<String>> model({
+        required String systemPrompt,
+        required String userPrompt,
+        required String jsonSchema,
+      }) {
+        final reply = Completer<Result<String>>();
+        replies.add(reply);
+        return reply.future;
+      }
+
+      container = ProviderContainer(
+        overrides: [
+          reportImportWorkflowServicePortProvider.overrideWithValue(
+            withAdvisor(MetricMatchAiAdvisor(generator: () async => model)),
+          ),
+          pdfFilePickerPortProvider.overrideWithValue(
+            _FixedPdfFilePicker(pdfBytes),
+          ),
+          matchRuleServiceProvider.overrideWithValue(
+            MatchRuleService(
+              repository: MatchRuleRepository(db),
+              normalizer: normalizer,
+              reindex: reindex ?? fhirRepo.reindexObservationsFromFhirBlobs,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final keepAlive = container.listen(
+        pdfImportControllerProvider,
+        (_, _) {},
+      );
+      addTearDown(keepAlive.close);
+      controller = container.read(pdfImportControllerProvider.notifier);
+    }
+
+    ExtractedObservationDraft row() =>
+        container.read(pdfImportControllerProvider).draft!.observations.single;
+
+    const answer = Success<String>('{"matches":[{"id":"r1","code":"2345-7"}]}');
+
+    test(
+      'a late answer from an earlier import never lands on the next one',
+      () async {
+        await open();
+        await controller.pickAndExtract();
+        await controller.pickAndExtract();
+        await pumpEventQueue();
+        expect(replies, hasLength(2));
+
+        replies.first.complete(answer);
+        await pumpEventQueue();
+        expect(row().matchSuggestions, isEmpty);
+        expect(row().matchPending, isTrue);
+
+        replies.last.complete(answer);
+        await pumpEventQueue();
+        expect(row().matchSuggestions.single.code, '2345-7');
+      },
+    );
+
+    test('a match that could not be saved stays a suggestion', () async {
+      await open(
+        reindex: ({normalizedLabel}) async =>
+            const Failure(StorageFailure('disk full')),
+      );
+      await controller.pickAndExtract();
+      await pumpEventQueue();
+      replies.single.complete(answer);
+      await pumpEventQueue();
+      final suggestion = row().matchSuggestions.single;
+
+      expect(await controller.acceptMatch(row().id, suggestion), isFalse);
+      expect(row().canonicalCode, isNull);
+      expect(row().matchSuggestions, [suggestion]);
+    });
+  });
+
+  test('AI suggestions never block review and send no values', () async {
+    final pdfBytes = await _buildPagedLabPdf([
+      const [
+        'City Diagnostics',
+        'Patient: Priya Sharma',
+        'Date: 2026-09-12',
+        'Test | Result | Unit | Reference Range',
+        'Glucose Post Prandial | 143 | mg/dL | 70 - 140',
+      ],
+    ]);
+    final prompts = <String>[];
+    ReportImportWorkflowService withModel(LlmStructuredJsonGenerator model) =>
+        withAdvisor(
+          MetricMatchAiAdvisor(
+            generator: () async => model,
+            timeout: const Duration(milliseconds: 50),
+          ),
+        );
+    Future<Result<String>> silent({
+      required String systemPrompt,
+      required String userPrompt,
+      required String jsonSchema,
+    }) => Completer<Result<String>>().future;
+    Future<Result<String>> answering({
+      required String systemPrompt,
+      required String userPrompt,
+      required String jsonSchema,
+    }) async {
+      prompts.add(userPrompt);
+      return const Success('{"matches":[{"id":"r1","code":"2345-7"}]}');
+    }
+
+    final hanging = withModel(silent);
+    final prepared = await hanging.extractFromPdf(
+      file: PickedPdfFile(fileName: 'pp.pdf', bytes: pdfBytes),
+    );
+    final import = (prepared as Success<PreparedPdfImport>).value;
+    final row = import.initialDraft.observations.single;
+    expect(row.matchPending, isTrue);
+    expect(await hanging.suggestMatchesWithAi(import.initialDraft), {
+      row.id: null,
+    });
+    final committed = await hanging.commitReviewedImport(
+      patientId: 'p1',
+      pdfBytes: import.pdfBytes,
+      document: import.document,
+      reviewedDraft: import.initialDraft,
+      retainPdf: false,
+      learnLayoutTemplate: false,
+    );
+    expect(committed, isA<Success<CommittedReportImport>>());
+
+    final suggested = await withModel(answering)
+        .suggestMatchesWithAi(import.initialDraft);
+    expect(suggested[row.id]?.code, '2345-7');
+    expect(suggested[row.id]?.tier, MatchTier.ai);
+    expect(prompts.single, contains('Glucose Post Prandial'));
+    for (final secret in ['143', '2026', '09-12', 'Priya', 'Sharma']) {
+      expect(prompts.single, isNot(contains(secret)));
+    }
+  });
+}
+
+Future<Uint8List> _buildPagedLabPdf(List<List<String>> pages) async {
+  final doc = pw.Document();
+  for (final lines in pages) {
+    doc.addPage(
+      pw.Page(
+        pageFormat: pw_pdf.PdfPageFormat.a4,
+        build: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [for (final line in lines) pw.Text(line)],
+        ),
+      ),
+    );
+  }
+  return doc.save();
 }
 
 Future<Uint8List> _buildPipeLabPdf({
@@ -524,4 +828,14 @@ class _LabTextOcrEngine implements OcrEngine {
       'Fasting Glucose | 92 | mg/dL | 70 - 99',
     );
   }
+}
+
+class _FixedPdfFilePicker implements PdfFilePicker {
+  _FixedPdfFilePicker(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  Future<Result<PickedPdfFile?>> pickPdf() async =>
+      Success(PickedPdfFile(fileName: 'pp.pdf', bytes: bytes));
 }

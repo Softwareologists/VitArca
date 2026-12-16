@@ -8,9 +8,10 @@ import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/features/trends/domain/trend_models.dart';
 
 class TrendSparkline extends StatelessWidget {
-  const TrendSparkline({super.key, required this.points});
+  const TrendSparkline({super.key, required this.points, this.stepped = false});
 
   final List<TrendSparkPoint> points;
+  final bool stepped;
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +63,10 @@ class TrendSparkline extends StatelessWidget {
       LineChartBarData(
         spots: dataSpots,
         isCurved: false,
+        isStepLineChart: stepped,
+        lineChartStepData: const LineChartStepData(
+          stepDirection: LineChartStepData.stepDirectionForward,
+        ),
         color: colors.primary,
         barWidth: 1.8,
         isStrokeCapRound: true,
@@ -169,6 +174,7 @@ class MetricTrendChart extends StatelessWidget {
     final colors = theme.colorScheme;
     final clinical = context.clinicalColors;
     final points = detail.visiblePoints;
+    final gradeLabels = detail.gradeLabels;
 
     if (points.isEmpty) {
       return const SizedBox.shrink();
@@ -205,6 +211,10 @@ class MetricTrendChart extends StatelessWidget {
       LineChartBarData(
         spots: dataSpots,
         isCurved: false,
+        isStepLineChart: gradeLabels != null,
+        lineChartStepData: const LineChartStepData(
+          stepDirection: LineChartStepData.stepDirectionForward,
+        ),
         color: colors.primary,
         barWidth: points.length > 1 ? 2.2 : 0,
         isStrokeCapRound: true,
@@ -272,14 +282,21 @@ class MetricTrendChart extends StatelessWidget {
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
-                    reservedSize: 42,
+                    reservedSize: gradeLabels != null ? 76 : 42,
                     interval: detail.yInterval,
                     getTitlesWidget: (value, meta) {
+                      final index = value.round();
+                      if (gradeLabels != null &&
+                          (index < 0 || index >= gradeLabels.length)) {
+                        return const SizedBox.shrink();
+                      }
                       return SideTitleWidget(
                         meta: meta,
                         space: 6,
                         child: Text(
-                          _formatAxisNumber(value),
+                          gradeLabels != null
+                              ? gradeLabels[index]
+                              : _formatAxisNumber(value),
                           style: theme.textTheme.bodySmall?.copyWith(
                             fontSize: 11.5,
                             fontFeatures: const [FontFeature.tabularFigures()],

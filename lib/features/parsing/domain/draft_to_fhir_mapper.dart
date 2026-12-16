@@ -1,7 +1,11 @@
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:vitarca/core/normalization/status_interpretation.dart';
+import 'package:vitarca/core/normalization/status_vocabulary.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
 class DraftToFhirMapper {
@@ -9,6 +13,9 @@ class DraftToFhirMapper {
 
   final MetricNormalizer _normalizer;
 
+  /// Builds the report and its observations from a reviewed draft. A code
+  /// that a saved test name match supplies is not stored as a coding, so the
+  /// reading regroups when the user removes that match.
   ({FhirDiagnosticReport report, List<FhirObservation> observations}) map({
     required ParsedReportDraft draft,
     required String patientId,
@@ -33,13 +40,18 @@ class DraftToFhirMapper {
 
       final resolved = _normalizer.resolveMetric(
         item.canonicalCode ?? item.rawLabel,
+        specimen: item.specimen,
       );
       final loincCode = item.canonicalCode ?? resolved?.loincCode;
       final displayName =
           item.canonicalName ?? resolved?.canonicalName ?? item.rawLabel;
 
+      final rule = _normalizer.matchRules.lookup(item.rawLabel, item.specimen);
+      final fromRule =
+          rule?.decision == MatchDecision.accept &&
+          rule?.targetCode == loincCode;
       final coding = <FhirCoding>[
-        if (loincCode != null && !loincCode.startsWith('custom:'))
+        if (loincCode != null && !loincCode.startsWith('custom:') && !fromRule)
           FhirCoding(
             system: MetricNormalizer.loincSystem,
             code: loincCode,
@@ -67,13 +79,7 @@ class DraftToFhirMapper {
           ),
       ];
 
-      final interpretation = item.numericValue != null
-          ? _normalizer.evaluateInterpretation(
-              value: item.numericValue!,
-              refLow: item.refLow,
-              refHigh: item.refHigh,
-            )
-          : null;
+      final interpretation = interpretDraft(item);
 
       observations.add(
         FhirObservation(
@@ -88,6 +94,8 @@ class DraftToFhirMapper {
           interpretation: interpretation == ObservationInterpretation.unknown
               ? null
               : interpretation,
+          specimen: item.specimen == Specimen.unknown ? null : item.specimen,
+          sectionHeading: item.sectionHeading,
           provenance: provenance,
         ),
       );
@@ -104,5 +112,53 @@ class DraftToFhirMapper {
     );
 
     return (report: report, observations: observations);
+  }
+
+  /// The interpretation a draft row is saved with: numbers against their
+  /// range, count ranges by their midpoint, statuses by [interpretStatus],
+  /// and the printed flag when nothing else decides.
+  ObservationInterpretation? interpretDraft(ExtractedObservationDraft item) {
+    final catalogExpected = _normalizer
+        .resolveMetric(
+          item.canonicalCode ?? item.rawLabel,
+          specimen: item.specimen,
+        )
+        ?.expectedStatus;
+    final hasRange = item.refLow != null || item.refHigh != null;
+    final numeric = item.numericValue;
+    if (numeric != null) {
+      final computed = hasRange
+          ? _normalizer.evaluateInterpretation(
+              value: numeric,
+              refLow: item.refLow,
+              refHigh: item.refHigh,
+            )
+          : null;
+      if (computed != null && computed != ObservationInterpretation.unknown) {
+        return computed;
+      }
+      return interpretPrintedFlag(item.printedFlag);
+    }
+    final text = item.textValue;
+    if (text == null) return null;
+    final midpoint = StatusVocabulary.parse(text)?.midpoint;
+    if (midpoint != null) {
+      if (!hasRange) return interpretPrintedFlag(item.printedFlag);
+      return _normalizer.evaluateInterpretation(
+        value: midpoint,
+        refLow: item.refLow,
+        refHigh: item.refHigh,
+      );
+    }
+    return interpretStatus(
+      value: text,
+      printedFlag: item.printedFlag,
+      referenceText: item.rawReferenceText,
+      expectedStatus: expectedStatusOf(
+        label: item.rawLabel,
+        specimen: item.specimen,
+        catalogExpected: catalogExpected,
+      ),
+    );
   }
 }

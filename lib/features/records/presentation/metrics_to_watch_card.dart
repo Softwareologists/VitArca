@@ -120,7 +120,10 @@ class _WatchMetricRow extends StatelessWidget {
     final isLow =
         item.interpretation == ObservationInterpretation.low ||
         item.interpretation == ObservationInterpretation.criticalLow;
-    final statusLabel = isLow ? 'Below range' : 'Above range';
+    final statusLabel =
+        item.interpretation == ObservationInterpretation.abnormal
+        ? 'Abnormal'
+        : (isLow ? 'Below range' : 'Above range');
 
     return InkWell(
       key: ValueKey('watch_metric_row_${item.canonicalCode}'),

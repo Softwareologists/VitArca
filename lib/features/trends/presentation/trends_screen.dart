@@ -337,6 +337,9 @@ class _TrendMetricCard extends StatelessWidget {
       );
     }
 
-    return TrendSparkline(points: metric.sparkPoints);
+    return TrendSparkline(
+      points: metric.sparkPoints,
+      stepped: metric.gradeLabels != null,
+    );
   }
 }

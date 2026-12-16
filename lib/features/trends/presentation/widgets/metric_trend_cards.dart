@@ -168,7 +168,8 @@ class MetricChartSectionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (detail.kind == TrendMetricKind.numeric) ...[
+            if (detail.kind == TrendMetricKind.numeric ||
+                detail.kind == TrendMetricKind.graded) ...[
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -277,7 +278,8 @@ class MetricChartSectionCard extends StatelessWidget {
                       'Only one reading so far. Import another report with ${detail.displayName} to see a trend.',
                   clinical: clinical,
                 ),
-              ] else if (!detail.hasAnyReferenceRange) ...[
+              ] else if (detail.gradeLabels == null &&
+                  !detail.hasAnyReferenceRange) ...[
                 const SizedBox(height: 10),
                 _ChartHintBanner(
                   message: 'These reports didn\'t include a reference range, so readings aren\'t marked high or low.',

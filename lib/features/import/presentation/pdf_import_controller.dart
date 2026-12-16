@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/match_rule_providers.dart';
+import 'package:vitarca/core/normalization/match_rule_service.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
@@ -38,6 +43,7 @@ class PdfImportState extends Equatable {
     this.retainPdf = true,
     this.filterLowConfidenceOnly = false,
     this.nextManualIdCounter = 1,
+    this.savedMatchCount = 0,
   });
 
   factory PdfImportState.initial() => const PdfImportState();
@@ -52,6 +58,10 @@ class PdfImportState extends Equatable {
   final bool retainPdf;
   final bool filterLowConfidenceOnly;
   final int nextManualIdCounter;
+
+  /// Test name matches saved during this import. They stay saved when the
+  /// import is discarded.
+  final int savedMatchCount;
 
   int get reviewCount {
     final current = draft;
@@ -84,6 +94,7 @@ class PdfImportState extends Equatable {
     bool? retainPdf,
     bool? filterLowConfidenceOnly,
     int? nextManualIdCounter,
+    int? savedMatchCount,
   }) {
     return PdfImportState(
       stage: stage ?? this.stage,
@@ -101,6 +112,7 @@ class PdfImportState extends Equatable {
       filterLowConfidenceOnly:
           filterLowConfidenceOnly ?? this.filterLowConfidenceOnly,
       nextManualIdCounter: nextManualIdCounter ?? this.nextManualIdCounter,
+      savedMatchCount: savedMatchCount ?? this.savedMatchCount,
     );
   }
 
@@ -116,11 +128,13 @@ class PdfImportState extends Equatable {
     retainPdf,
     filterLowConfidenceOnly,
     nextManualIdCounter,
+    savedMatchCount,
   ];
 }
 
 class PdfImportController extends Notifier<PdfImportState> {
   bool _disposed = false;
+  int _importGeneration = 0;
 
   @override
   PdfImportState build() {
@@ -130,6 +144,7 @@ class PdfImportController extends Notifier<PdfImportState> {
   }
 
   Future<bool> pickAndExtract() async {
+    _importGeneration += 1;
     state = PdfImportState.initial().copyWith(
       stage: PdfImportStage.picking,
       statusMessage: 'Opening file picker...',
@@ -223,10 +238,116 @@ class PdfImportController extends Notifier<PdfImportState> {
       clearStatusMessage: true,
       clearErrorMessage: true,
     );
+    unawaited(_runAiMatching(extracted.draft));
     return true;
   }
 
+  /// Asks the AI tier about rows nothing else matched, in the background.
+  /// Rows the user changed meanwhile keep the user's change, and answers that
+  /// arrive after another import started are dropped.
+  Future<void> _runAiMatching(ParsedReportDraft draft) async {
+    if (!draft.observations.any((o) => o.matchPending)) return;
+    final generation = _importGeneration;
+    var answers = const <String, MatchCandidate?>{};
+    try {
+      answers = await ref
+          .read(reportImportWorkflowServicePortProvider)
+          .suggestMatchesWithAi(draft);
+    } on Object {
+      answers = const {};
+    }
+    if (_disposed || generation != _importGeneration) return;
+    final current = state.draft;
+    if (current == null) return;
+    final updated = [
+      for (final obs in current.observations)
+        if (obs.matchPending)
+          obs.copyWith(
+            matchPending: false,
+            matchSuggestions: answers[obs.id] == null
+                ? obs.matchSuggestions
+                : [answers[obs.id]!],
+          )
+        else
+          obs,
+    ];
+    state = state.copyWith(draft: current.copyWith(observations: updated));
+  }
+
+  /// Joins the entry to [candidate] and saves the match as a rule, so past
+  /// and future readings with the same printed name join too. Returns false
+  /// when the rule could not be saved, and the entry goes back to its
+  /// suggestions.
+  Future<bool> acceptMatch(String id, MatchCandidate candidate) async {
+    final current = state.draft;
+    if (current == null) return false;
+    final row = current.observations.where((o) => o.id == id).firstOrNull;
+    if (row == null) return false;
+    return _decide(
+      row,
+      row.copyWith(
+        canonicalCode: candidate.code,
+        canonicalName: candidate.name,
+        matchSuggestions: const [],
+        matchPending: false,
+      ),
+      (service) => service.acceptMatch(
+        label: row.rawLabel,
+        specimen: row.specimen,
+        candidate: candidate,
+      ),
+    );
+  }
+
+  /// Keeps the entry apart from the suggested metrics and saves that as a
+  /// rule, so the suggestion does not come back.
+  Future<bool> keepSeparate(String id) async {
+    final current = state.draft;
+    if (current == null) return false;
+    final row = current.observations.where((o) => o.id == id).firstOrNull;
+    if (row == null) return false;
+    final source = row.matchSuggestions.isEmpty
+        ? MatchSource.manual
+        : row.matchSuggestions.first.ruleSource;
+    return _decide(
+      row,
+      row.copyWith(matchSuggestions: const [], matchPending: false),
+      (service) => service.keepSeparate(
+        label: row.rawLabel,
+        specimen: row.specimen,
+        source: source,
+      ),
+    );
+  }
+
+  /// Shows [decided] in place of [row] while the rule saves. When the save
+  /// fails, [row] comes back unless the user changed the entry meanwhile.
+  Future<bool> _decide(
+    ExtractedObservationDraft row,
+    ExtractedObservationDraft decided,
+    Future<Result<MatchRule>> Function(MatchRuleService service) save,
+  ) async {
+    _replaceObservation(state.draft!, decided);
+    var saved = false;
+    try {
+      final result = await save(ref.read(matchRuleServiceProvider));
+      saved = result is Success<MatchRule>;
+    } on Object {
+      saved = false;
+    }
+    if (_disposed) return saved;
+    if (saved) {
+      state = state.copyWith(savedMatchCount: state.savedMatchCount + 1);
+      return true;
+    }
+    final current = state.draft;
+    final now = current?.observations.where((o) => o.id == row.id).firstOrNull;
+    if (current != null && now == decided) _replaceObservation(current, row);
+    return false;
+  }
+
   void startManualEntry() {
+    _importGeneration += 1;
     final doc = state.document;
     if (doc == null || state.pdfBytes == null) return;
     final workflow = ref.read(reportImportWorkflowServicePortProvider);
@@ -281,6 +402,43 @@ class PdfImportController extends Notifier<PdfImportState> {
           workflow.applyUserEdit(input: input, existing: obs, id: id)
         else
           obs,
+    ];
+    state = state.copyWith(draft: current.copyWith(observations: updated));
+  }
+
+  /// Marks a flagged entry as checked by the user without changing its value,
+  /// and returns the entry as it was, for undo. Entries with no value cannot
+  /// be approved; then nothing changes and null is returned.
+  ExtractedObservationDraft? approveObservation(String id) {
+    final current = state.draft;
+    if (current == null) return null;
+    final previous = current.observations.where((o) => o.id == id).firstOrNull;
+    if (previous == null || !previous.hasValue) return null;
+    _replaceObservation(
+      current,
+      previous.copyWith(
+        userConfirmed: true,
+        needsReview: false,
+        reviewReasons: const [],
+      ),
+    );
+    return previous;
+  }
+
+  /// Puts back an entry as returned by [approveObservation].
+  void restoreObservation(ExtractedObservationDraft previous) {
+    final current = state.draft;
+    if (current == null) return;
+    _replaceObservation(current, previous);
+  }
+
+  void _replaceObservation(
+    ParsedReportDraft current,
+    ExtractedObservationDraft replacement,
+  ) {
+    final updated = [
+      for (final obs in current.observations)
+        if (obs.id == replacement.id) replacement else obs,
     ];
     state = state.copyWith(draft: current.copyWith(observations: updated));
   }

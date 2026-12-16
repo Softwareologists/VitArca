@@ -1,9 +1,12 @@
 import 'package:drift/drift.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/match_rule_repository.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
@@ -20,6 +23,7 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
   final CompressedPayloadCodec _payloadCodec;
   final MetricNormalizer _normalizer;
   Future<void>? _backfillFuture;
+  bool _rulesLoaded = false;
 
   static const String _backfillPendingKey =
       'observations_index_backfill_v2_pending';
@@ -28,7 +32,19 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
     return _backfillFuture ??= _runPendingBackfill();
   }
 
+  /// Loads the saved test name match rules into the normalizer once, before
+  /// the first observation is normalized or read.
+  Future<void> _ensureRulesLoaded() async {
+    if (_rulesLoaded) return;
+    final loaded = await MatchRuleRepository(_db).listRules();
+    if (loaded is Success<List<MatchRule>> && !_rulesLoaded) {
+      _normalizer.matchRules.replaceAll(loaded.value);
+      _rulesLoaded = true;
+    }
+  }
+
   Future<void> _runPendingBackfill() async {
+    await _ensureRulesLoaded();
     try {
       final row = await (_db.select(
         _db.syncState,
@@ -43,7 +59,13 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
     }
   }
 
-  Future<Result<int>> reindexObservationsFromFhirBlobs() async {
+  /// Re-normalizes stored observations and rewrites their index rows. With
+  /// [normalizedLabel], only rows whose printed test name normalizes to it
+  /// are rewritten, as after a test name match rule changes.
+  Future<Result<int>> reindexObservationsFromFhirBlobs({
+    String? normalizedLabel,
+  }) async {
+    await _ensureRulesLoaded();
     try {
       final rows = await _db.select(_db.observationsIndex).get();
       final updates = <(String, ObservationsIndexCompanion)>[];
@@ -56,6 +78,11 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
         final observation = FhirObservation.fromJson(
           (decoded as Success<Map<String, Object?>>).value,
         );
+        if (normalizedLabel != null &&
+            normalizeMetricLabel(observation.code.text ?? '') !=
+                normalizedLabel) {
+          continue;
+        }
         final normalized = _normalizer.normalizeObservation(observation);
         final reEncoded = await _payloadCodec.encodeJson(
           normalized.observation.toJson(),
@@ -76,6 +103,8 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
           refLow: Value(normalized.normalizedRefLow),
           refHigh: Value(normalized.normalizedRefHigh),
           interpretation: Value(normalized.interpretation?.code),
+          specimen: Value(normalized.specimen?.wireValue),
+          panelName: Value(normalized.sectionPanel),
           fhirPayload: Value(blob),
         );
         updates.add((row.id, companion));
@@ -87,9 +116,11 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
             _db.observationsIndex,
           )..where((o) => o.id.equals(id))).write(companion);
         }
-        await (_db.delete(
-          _db.syncState,
-        )..where((s) => s.key.equals(_backfillPendingKey))).go();
+        if (normalizedLabel == null) {
+          await (_db.delete(
+            _db.syncState,
+          )..where((s) => s.key.equals(_backfillPendingKey))).go();
+        }
       });
 
       return Success(updates.length);
@@ -157,6 +188,7 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
     required FhirDiagnosticReport report,
     required List<FhirObservation> observations,
   }) async {
+    await _ensureRulesLoaded();
     for (final obs in observations) {
       if (obs.patientId != report.patientId) {
         return Failure(
@@ -190,6 +222,8 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
               interpretation: obs.interpretation,
               status: obs.status,
               category: obs.category,
+              specimen: obs.specimen,
+              sectionHeading: obs.sectionHeading,
               provenance: obs.provenance,
             );
       final normalized = _normalizer.normalizeObservation(scoped);
@@ -246,6 +280,7 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
   Future<Result<void>> saveStandaloneObservation(
     FhirObservation observation,
   ) async {
+    await _ensureRulesLoaded();
     final normalized = _normalizer.normalizeObservation(observation);
     final encoded = await _payloadCodec.encodeJson(
       normalized.observation.toJson(),
@@ -272,6 +307,7 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
   Future<Result<void>> saveStandaloneObservations(
     List<FhirObservation> observations,
   ) async {
+    await _ensureRulesLoaded();
     final prepared = <(_NormalizedRow, Uint8List)>[];
     for (final observation in observations) {
       final normalized = _normalizer.normalizeObservation(observation);
@@ -464,14 +500,23 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
 
       final grouped = <String, _MetricSeriesAccumulator>{};
       for (final row in rows) {
+        final plottable =
+            ValueNormalizationStatus.fromWire(row.normalizationStatus) !=
+            ValueNormalizationStatus.unconvertible;
         final existing = grouped[row.canonicalCode];
         if (existing == null) {
           grouped[row.canonicalCode] = _MetricSeriesAccumulator(
             latestRow: row,
             count: 1,
+            latestIsPlottable: plottable,
           );
         } else {
           existing.count += 1;
+          if (!existing.latestIsPlottable && plottable) {
+            existing
+              ..latestRow = row
+              ..latestIsPlottable = true;
+          }
         }
       }
 
@@ -492,6 +537,8 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
               ? ObservationInterpretation.fromCode(latest.interpretation!)
               : null,
           observationCount: entry.count,
+          specimen: Specimen.fromWire(latest.specimen),
+          sectionPanel: latest.panelName,
           latestDate: DateTime.fromMillisecondsSinceEpoch(
             latest.effectiveDate,
             isUtc: true,
@@ -684,16 +731,25 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
         interpretation: row.interpretation != null
             ? ObservationInterpretation.fromCode(row.interpretation!)
             : null,
+        specimen: Specimen.fromWire(row.specimen),
+        sectionPanel: row.panelName,
       ),
     );
   }
 }
 
+/// Counts a metric's readings and holds the one its overview shows: the
+/// newest reading that can be plotted, or the newest reading when none can.
 class _MetricSeriesAccumulator {
-  _MetricSeriesAccumulator({required this.latestRow, required this.count});
+  _MetricSeriesAccumulator({
+    required this.latestRow,
+    required this.count,
+    required this.latestIsPlottable,
+  });
 
-  final ObservationsIndexData latestRow;
+  ObservationsIndexData latestRow;
   int count;
+  bool latestIsPlottable;
 }
 
 class _NormalizedRow {
@@ -718,6 +774,8 @@ class _NormalizedRow {
       refLow: Value(normalized.normalizedRefLow),
       refHigh: Value(normalized.normalizedRefHigh),
       interpretation: Value(normalized.interpretation?.code),
+      specimen: Value(normalized.specimen?.wireValue),
+      panelName: Value(normalized.sectionPanel),
       effectiveDate: obs.effectiveDateTime.millisecondsSinceEpoch,
       sourceType: obs.provenance.sourceType.wireValue,
       sourceName: obs.provenance.sourceName,

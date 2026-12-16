@@ -9,6 +9,7 @@ import 'package:vitarca/features/profiles/presentation/manage_profiles_screen.da
 import 'package:vitarca/features/profiles/presentation/onboarding_profile_screen.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 import 'package:vitarca/features/security/presentation/app_lock_settings_screen.dart';
+import 'package:vitarca/features/settings/presentation/match_rules_screen.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void trigger() => notifyListeners();
@@ -112,6 +113,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/cloud-backup',
         builder: (context, state) => const CloudBackupRoute(),
+      ),
+      GoRoute(
+        path: '/settings/match-rules',
+        builder: (context, state) => const MatchRulesScreen(),
       ),
       GoRoute(
         path: '/settings/health-sync',

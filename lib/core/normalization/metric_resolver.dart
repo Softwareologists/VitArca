@@ -1,0 +1,412 @@
+import 'package:equatable/equatable.dart';
+import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
+import 'package:vitarca/core/normalization/metric_catalog.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:vitarca/core/utils/result.dart';
+
+/// The matching step that produced a match or a suggestion.
+enum MatchTier { rule, overlay, loinc, fuzzy, ai }
+
+/// A metric a printed test name may belong to.
+class MatchCandidate extends Equatable {
+  const MatchCandidate({
+    required this.code,
+    required this.name,
+    required this.tier,
+    this.panelName,
+  });
+
+  final String code;
+  final String name;
+  final String? panelName;
+  final MatchTier tier;
+
+  /// The rule source to record when the user accepts this candidate.
+  MatchSource get ruleSource => switch (tier) {
+    MatchTier.fuzzy => MatchSource.fuzzy,
+    MatchTier.ai => MatchSource.ai,
+    MatchTier.loinc => MatchSource.loinc,
+    MatchTier.rule || MatchTier.overlay => MatchSource.manual,
+  };
+
+  @override
+  List<Object?> get props => [code, name, panelName, tier];
+}
+
+sealed class MatchOutcome {
+  const MatchOutcome();
+}
+
+final class MatchedOutcome extends MatchOutcome {
+  const MatchedOutcome(this.candidate);
+
+  final MatchCandidate candidate;
+}
+
+final class SuggestedOutcome extends MatchOutcome {
+  const SuggestedOutcome(this.candidates);
+
+  final List<MatchCandidate> candidates;
+}
+
+final class NoMatchOutcome extends MatchOutcome {
+  const NoMatchOutcome({this.keptSeparate = false});
+
+  /// True when a user rule keeps this name apart; no tier may suggest.
+  final bool keptSeparate;
+}
+
+/// Finds the metric a printed test name belongs to, trying the user's rules,
+/// the curated catalog, exact LOINC names and then similar names.
+///
+/// Only rules, the catalog and a single exact LOINC term match outright.
+/// Several exact LOINC terms, or similar names, come back as suggestions
+/// the user must accept.
+class MetricResolver {
+  MetricResolver({
+    required this.normalizer,
+    this.knowledgeBase,
+    this.customMetrics = const [],
+  });
+
+  final MetricNormalizer normalizer;
+  final LoincKnowledgeBase? knowledgeBase;
+
+  /// The profile's own tests outside the catalog, as fuzzy candidates.
+  final List<MatchCandidate> customMetrics;
+
+  static const double fuzzyThreshold = 0.5;
+  static const int maxSuggestions = 3;
+
+  static const _stopTokens = {
+    'in',
+    'of',
+    'or',
+    'and',
+    'the',
+    'by',
+    'serum',
+    'plasma',
+    'blood',
+    'urine',
+    'level',
+    'levels',
+    'test',
+    'value',
+  };
+  static const _bloodPrefixes = {'s', 'sr', 'serum', 'plasma', 'blood', 'b'};
+  static const _trailingNoise = {'level', 'levels', 'test', 'value'};
+  static const _abbreviations = {'vit': 'vitamin'};
+
+  static final Expando<Map<String, List<LoincTerm>>> _tokenIndex = Expando();
+
+  MatchOutcome resolve({
+    required String label,
+    Specimen specimen = Specimen.unknown,
+    String? unit,
+    bool isStatus = false,
+  }) {
+    final rule = normalizer.matchRules.lookup(label, specimen);
+    final ownCode = MetricNormalizer.customCodeForLabel(label, specimen);
+    specimen = specimenFromLabel(label, specimen);
+    if (rule != null) {
+      final target = rule.targetCode;
+      if (rule.decision == MatchDecision.separate || target == null) {
+        return const NoMatchOutcome(keptSeparate: true);
+      }
+      final def = normalizer.definitionForCode(target);
+      return MatchedOutcome(
+        MatchCandidate(
+          code: target,
+          name: rule.targetName ?? def?.canonicalName ?? target,
+          panelName: def?.panelName,
+          tier: MatchTier.rule,
+        ),
+      );
+    }
+
+    final cleaned = cleanLabel(label, specimen);
+    final overlay =
+        normalizer.resolveMetric(label, specimen: specimen) ??
+        (cleaned.isEmpty
+            ? null
+            : normalizer.resolveMetric(cleaned, specimen: specimen));
+    if (overlay != null) {
+      return MatchedOutcome(_fromDefinition(overlay, MatchTier.overlay));
+    }
+
+    final kb = knowledgeBase;
+    if (kb != null && !kb.isEmpty) {
+      final exact = <String, LoincTerm>{
+        for (final term in [
+          ...kb.exactMatches(label),
+          if (cleaned.isNotEmpty) ...kb.exactMatches(cleaned),
+        ])
+          if (_fits(term, specimen, unit, isStatus)) term.code: term,
+      }.values.toList()..sort(_byRank);
+      if (exact.length == 1) {
+        return MatchedOutcome(_fromTerm(exact.single, MatchTier.loinc));
+      }
+      if (exact.length > 1) {
+        return SuggestedOutcome([
+          for (final term in exact.take(maxSuggestions))
+            _fromTerm(term, MatchTier.loinc),
+        ]);
+      }
+    }
+
+    final fuzzy = _fuzzy(cleaned, specimen, unit, isStatus, ownCode);
+    if (fuzzy.isNotEmpty) return SuggestedOutcome(fuzzy);
+    return const NoMatchOutcome();
+  }
+
+  /// Candidates sharing any meaningful word with [label], most common first,
+  /// for the AI tier to choose from.
+  List<MatchCandidate> aiCandidates({
+    required String label,
+    Specimen specimen = Specimen.unknown,
+    String? unit,
+    bool isStatus = false,
+    int limit = 15,
+  }) {
+    specimen = specimenFromLabel(label, specimen);
+    final tokens = _tokens(cleanLabel(label, specimen));
+    if (tokens.isEmpty) return const [];
+    final byCode = <String, MatchCandidate>{};
+    for (final def in normalizer.definitions) {
+      if (isStatus || !MetricNormalizer.matchesSpecimen(def, specimen)) {
+        continue;
+      }
+      final names = [def.canonicalName, ...def.aliases];
+      if (names.any((n) => _tokens(n).intersection(tokens).isNotEmpty)) {
+        byCode[def.loincCode] = _fromDefinition(def, MatchTier.ai);
+      }
+    }
+    final kb = knowledgeBase;
+    if (kb != null && !kb.isEmpty) {
+      final index = _indexFor(kb);
+      final terms = <String, LoincTerm>{
+        for (final token in tokens)
+          for (final term in index[token] ?? const <LoincTerm>[])
+            if (_fits(term, specimen, unit, isStatus)) term.code: term,
+      }.values.toList()..sort(_byRank);
+      for (final term in terms) {
+        if (byCode.length >= limit) break;
+        byCode.putIfAbsent(term.code, () => _fromTerm(term, MatchTier.ai));
+      }
+    }
+    return byCode.values.take(limit).toList();
+  }
+
+  /// The specimen a label names itself, as in "Urine Glucose", when the
+  /// report section gave none.
+  static Specimen specimenFromLabel(String label, Specimen specimen) {
+    if (specimen != Specimen.unknown) return specimen;
+    final words = normalizeMetricLabel(label).split(' ').toSet();
+    if (words.intersection(_urineWords).isNotEmpty) return Specimen.urine;
+    if (words.intersection(_stoolWords).isNotEmpty) return Specimen.stool;
+    return specimen;
+  }
+
+  static const _urineWords = {'urine', 'urinary', 'ur'};
+  static const _stoolWords = {'stool', 'faecal', 'fecal', 'faeces', 'feces'};
+
+  /// The label with specimen prefixes, regional spellings and filler words
+  /// removed, as in "S. Haemoglobin level" to "hemoglobin".
+  static String cleanLabel(String label, Specimen specimen) {
+    var text = normalizeMetricLabel(label)
+        .replaceAll('haemo', 'hemo')
+        .replaceAll('haema', 'hema')
+        .replaceAll('leuco', 'leuko')
+        .replaceAll('oe', 'e')
+        .replaceAll('ae', 'e');
+    final words = [
+      for (final word in text.split(' '))
+        if (word.isNotEmpty) _abbreviations[word] ?? word,
+    ];
+    final bloodLike =
+        specimen == Specimen.blood || specimen == Specimen.unknown;
+    while (bloodLike &&
+        words.length > 1 &&
+        _bloodPrefixes.contains(words.first)) {
+      words.removeAt(0);
+    }
+    while (words.length > 1 && _trailingNoise.contains(words.last)) {
+      words.removeLast();
+    }
+    text = words.join(' ');
+    return text;
+  }
+
+  /// Similar names from the profile's own tests, the catalog and LOINC,
+  /// leaving out [ownCode], the trend the name already belongs to.
+  List<MatchCandidate> _fuzzy(
+    String cleaned,
+    Specimen specimen,
+    String? unit,
+    bool isStatus,
+    String ownCode,
+  ) {
+    final tokens = _tokens(cleaned);
+    if (tokens.isEmpty) return const [];
+    final scored = <(double, int, MatchCandidate)>[];
+    final seen = <String>{};
+    void consider(double score, int rank, MatchCandidate candidate) {
+      if (score < fuzzyThreshold || !seen.add(candidate.code)) return;
+      scored.add((score, rank, candidate));
+    }
+
+    final effective = MatchRule.ruleSpecimen(specimen);
+    for (final custom in customMetrics) {
+      if (custom.code == ownCode || _customSpecimen(custom.code) != effective) {
+        continue;
+      }
+      consider(_similarity(tokens, custom.name, specimen), 0, custom);
+    }
+    for (final def in normalizer.definitions) {
+      if (isStatus || !MetricNormalizer.matchesSpecimen(def, specimen)) {
+        continue;
+      }
+      final best = [
+        def.canonicalName,
+        ...def.aliases,
+      ].map((n) => _similarity(tokens, n, specimen)).fold(0.0, _max);
+      consider(best, 0, _fromDefinition(def, MatchTier.fuzzy));
+    }
+    final kb = knowledgeBase;
+    if (kb != null && !kb.isEmpty) {
+      final index = _indexFor(kb);
+      final terms = <String, LoincTerm>{
+        for (final token in tokens)
+          for (final term in index[token] ?? const <LoincTerm>[])
+            term.code: term,
+      };
+      for (final term in terms.values) {
+        if (!_fits(term, specimen, unit, isStatus)) continue;
+        consider(
+          _termSimilarity(tokens, term, specimen),
+          term.commonTestRank,
+          _fromTerm(term, MatchTier.fuzzy),
+        );
+      }
+    }
+    scored.sort((a, b) {
+      final byScore = b.$1.compareTo(a.$1);
+      if (byScore != 0) return byScore;
+      return _rankOrder(a.$2).compareTo(_rankOrder(b.$2));
+    });
+    return [for (final s in scored.take(maxSuggestions)) s.$3];
+  }
+
+  static double _max(double a, double b) => a > b ? a : b;
+
+  /// The specimen a custom code carries, as in `custom:urine:protein`;
+  /// codes without one are blood.
+  static Specimen _customSpecimen(String code) {
+    final parts = code.split(':');
+    return parts.length >= 3
+        ? MatchRule.ruleSpecimen(Specimen.fromWire(parts[1]))
+        : Specimen.blood;
+  }
+
+  static int _rankOrder(int rank) => rank <= 0 ? 1 << 30 : rank;
+
+  static int _byRank(LoincTerm a, LoincTerm b) =>
+      _rankOrder(a.commonTestRank).compareTo(_rankOrder(b.commonTestRank));
+
+  static double _similarity(Set<String> tokens, String name, Specimen s) {
+    final other = _tokens(cleanLabel(name, s));
+    if (other.isEmpty) return 0;
+    final shared = tokens.intersection(other).length;
+    if (shared == 0) return 0;
+    return shared / tokens.union(other).length;
+  }
+
+  /// How closely [tokens] match the best of [term]'s names. The words of a
+  /// multi-word LOINC synonym that the printed name contains whole, such as
+  /// "Post prandial", count as shared.
+  static double _termSimilarity(
+    Set<String> tokens,
+    LoincTerm term,
+    Specimen specimen,
+  ) {
+    final phrases = <String>{
+      for (final related in term.relatedNames)
+        if (_tokens(related) case final words
+            when words.length > 1 && tokens.containsAll(words))
+          ...words,
+    };
+    var best = 0.0;
+    for (final name in [term.component, term.shortName, term.longCommonName]) {
+      final other = _tokens(cleanLabel(name, specimen));
+      if (other.isEmpty) continue;
+      final shared = tokens.intersection(other.union(phrases)).length;
+      if (shared == 0) continue;
+      best = _max(best, shared / tokens.union(other).length);
+    }
+    return best;
+  }
+
+  static Set<String> _tokens(String text) => {
+    for (final word in normalizeMetricLabel(text).split(' '))
+      if (word.isNotEmpty && !_stopTokens.contains(word)) word,
+  };
+
+  bool _fits(LoincTerm term, Specimen specimen, String? unit, bool isStatus) {
+    final effective = MatchRule.ruleSpecimen(specimen);
+    if (MatchRule.ruleSpecimen(term.specimen) != effective) return false;
+    final kind = term.valueKind;
+    if (isStatus) {
+      if (kind != LoincValueKind.graded && kind != LoincValueKind.status) {
+        return false;
+      }
+    } else if (kind != LoincValueKind.numeric) {
+      return false;
+    }
+    final printedUnit = unit?.trim() ?? '';
+    if (isStatus || printedUnit.isEmpty || term.exampleUcumUnits.isEmpty) {
+      return true;
+    }
+    return term.exampleUcumUnits.any(
+      (example) =>
+          normalizer.convertUnits(value: 1, from: printedUnit, to: example)
+              is Success<double>,
+    );
+  }
+
+  Map<String, List<LoincTerm>> _indexFor(LoincKnowledgeBase kb) {
+    final cached = _tokenIndex[kb];
+    if (cached != null) return cached;
+    final index = <String, List<LoincTerm>>{};
+    for (final term in kb.terms) {
+      final tokens = <String>{for (final name in term.names) ..._tokens(name)};
+      for (final token in tokens) {
+        (index[token] ??= <LoincTerm>[]).add(term);
+      }
+    }
+    _tokenIndex[kb] = index;
+    return index;
+  }
+
+  MatchCandidate _fromDefinition(MetricDefinition def, MatchTier tier) =>
+      MatchCandidate(
+        code: def.loincCode,
+        name: def.canonicalName,
+        panelName: def.panelName,
+        tier: tier,
+      );
+
+  MatchCandidate _fromTerm(LoincTerm term, MatchTier tier) {
+    final def = normalizer.definitionForCode(term.code);
+    if (def != null) return _fromDefinition(def, tier);
+    return MatchCandidate(
+      code: term.code,
+      name: term.longCommonName.isNotEmpty
+          ? term.longCommonName
+          : term.shortName,
+      tier: tier,
+    );
+  }
+}

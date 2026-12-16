@@ -1708,6 +1708,28 @@ class $ObservationsIndexTable extends ObservationsIndex
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _specimenMeta = const VerificationMeta(
+    'specimen',
+  );
+  @override
+  late final GeneratedColumn<String> specimen = GeneratedColumn<String>(
+    'specimen',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _panelNameMeta = const VerificationMeta(
+    'panelName',
+  );
+  @override
+  late final GeneratedColumn<String> panelName = GeneratedColumn<String>(
+    'panel_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _effectiveDateMeta = const VerificationMeta(
     'effectiveDate',
   );
@@ -1780,6 +1802,8 @@ class $ObservationsIndexTable extends ObservationsIndex
     refLow,
     refHigh,
     interpretation,
+    specimen,
+    panelName,
     effectiveDate,
     sourceType,
     sourceName,
@@ -1908,6 +1932,18 @@ class $ObservationsIndexTable extends ObservationsIndex
         ),
       );
     }
+    if (data.containsKey('specimen')) {
+      context.handle(
+        _specimenMeta,
+        specimen.isAcceptableOrUnknown(data['specimen']!, _specimenMeta),
+      );
+    }
+    if (data.containsKey('panel_name')) {
+      context.handle(
+        _panelNameMeta,
+        panelName.isAcceptableOrUnknown(data['panel_name']!, _panelNameMeta),
+      );
+    }
     if (data.containsKey('effective_date')) {
       context.handle(
         _effectiveDateMeta,
@@ -2019,6 +2055,14 @@ class $ObservationsIndexTable extends ObservationsIndex
         DriftSqlType.string,
         data['${effectivePrefix}interpretation'],
       ),
+      specimen: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}specimen'],
+      ),
+      panelName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}panel_name'],
+      ),
       effectiveDate: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}effective_date'],
@@ -2064,6 +2108,8 @@ class ObservationsIndexData extends DataClass
   final double? refLow;
   final double? refHigh;
   final String? interpretation;
+  final String? specimen;
+  final String? panelName;
   final int effectiveDate;
   final String sourceType;
   final String sourceName;
@@ -2084,6 +2130,8 @@ class ObservationsIndexData extends DataClass
     this.refLow,
     this.refHigh,
     this.interpretation,
+    this.specimen,
+    this.panelName,
     required this.effectiveDate,
     required this.sourceType,
     required this.sourceName,
@@ -2125,6 +2173,12 @@ class ObservationsIndexData extends DataClass
     if (!nullToAbsent || interpretation != null) {
       map['interpretation'] = Variable<String>(interpretation);
     }
+    if (!nullToAbsent || specimen != null) {
+      map['specimen'] = Variable<String>(specimen);
+    }
+    if (!nullToAbsent || panelName != null) {
+      map['panel_name'] = Variable<String>(panelName);
+    }
     map['effective_date'] = Variable<int>(effectiveDate);
     map['source_type'] = Variable<String>(sourceType);
     map['source_name'] = Variable<String>(sourceName);
@@ -2165,6 +2219,12 @@ class ObservationsIndexData extends DataClass
       interpretation: interpretation == null && nullToAbsent
           ? const Value.absent()
           : Value(interpretation),
+      specimen: specimen == null && nullToAbsent
+          ? const Value.absent()
+          : Value(specimen),
+      panelName: panelName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(panelName),
       effectiveDate: Value(effectiveDate),
       sourceType: Value(sourceType),
       sourceName: Value(sourceName),
@@ -2195,6 +2255,8 @@ class ObservationsIndexData extends DataClass
       refLow: serializer.fromJson<double?>(json['refLow']),
       refHigh: serializer.fromJson<double?>(json['refHigh']),
       interpretation: serializer.fromJson<String?>(json['interpretation']),
+      specimen: serializer.fromJson<String?>(json['specimen']),
+      panelName: serializer.fromJson<String?>(json['panelName']),
       effectiveDate: serializer.fromJson<int>(json['effectiveDate']),
       sourceType: serializer.fromJson<String>(json['sourceType']),
       sourceName: serializer.fromJson<String>(json['sourceName']),
@@ -2220,6 +2282,8 @@ class ObservationsIndexData extends DataClass
       'refLow': serializer.toJson<double?>(refLow),
       'refHigh': serializer.toJson<double?>(refHigh),
       'interpretation': serializer.toJson<String?>(interpretation),
+      'specimen': serializer.toJson<String?>(specimen),
+      'panelName': serializer.toJson<String?>(panelName),
       'effectiveDate': serializer.toJson<int>(effectiveDate),
       'sourceType': serializer.toJson<String>(sourceType),
       'sourceName': serializer.toJson<String>(sourceName),
@@ -2243,6 +2307,8 @@ class ObservationsIndexData extends DataClass
     Value<double?> refLow = const Value.absent(),
     Value<double?> refHigh = const Value.absent(),
     Value<String?> interpretation = const Value.absent(),
+    Value<String?> specimen = const Value.absent(),
+    Value<String?> panelName = const Value.absent(),
     int? effectiveDate,
     String? sourceType,
     String? sourceName,
@@ -2267,6 +2333,8 @@ class ObservationsIndexData extends DataClass
     interpretation: interpretation.present
         ? interpretation.value
         : this.interpretation,
+    specimen: specimen.present ? specimen.value : this.specimen,
+    panelName: panelName.present ? panelName.value : this.panelName,
     effectiveDate: effectiveDate ?? this.effectiveDate,
     sourceType: sourceType ?? this.sourceType,
     sourceName: sourceName ?? this.sourceName,
@@ -2303,6 +2371,8 @@ class ObservationsIndexData extends DataClass
       interpretation: data.interpretation.present
           ? data.interpretation.value
           : this.interpretation,
+      specimen: data.specimen.present ? data.specimen.value : this.specimen,
+      panelName: data.panelName.present ? data.panelName.value : this.panelName,
       effectiveDate: data.effectiveDate.present
           ? data.effectiveDate.value
           : this.effectiveDate,
@@ -2336,6 +2406,8 @@ class ObservationsIndexData extends DataClass
           ..write('refLow: $refLow, ')
           ..write('refHigh: $refHigh, ')
           ..write('interpretation: $interpretation, ')
+          ..write('specimen: $specimen, ')
+          ..write('panelName: $panelName, ')
           ..write('effectiveDate: $effectiveDate, ')
           ..write('sourceType: $sourceType, ')
           ..write('sourceName: $sourceName, ')
@@ -2346,7 +2418,7 @@ class ObservationsIndexData extends DataClass
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     profileId,
     reportId,
@@ -2361,12 +2433,14 @@ class ObservationsIndexData extends DataClass
     refLow,
     refHigh,
     interpretation,
+    specimen,
+    panelName,
     effectiveDate,
     sourceType,
     sourceName,
     $driftBlobEquality.hash(fhirPayload),
     createdAt,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2385,6 +2459,8 @@ class ObservationsIndexData extends DataClass
           other.refLow == this.refLow &&
           other.refHigh == this.refHigh &&
           other.interpretation == this.interpretation &&
+          other.specimen == this.specimen &&
+          other.panelName == this.panelName &&
           other.effectiveDate == this.effectiveDate &&
           other.sourceType == this.sourceType &&
           other.sourceName == this.sourceName &&
@@ -2408,6 +2484,8 @@ class ObservationsIndexCompanion
   final Value<double?> refLow;
   final Value<double?> refHigh;
   final Value<String?> interpretation;
+  final Value<String?> specimen;
+  final Value<String?> panelName;
   final Value<int> effectiveDate;
   final Value<String> sourceType;
   final Value<String> sourceName;
@@ -2429,6 +2507,8 @@ class ObservationsIndexCompanion
     this.refLow = const Value.absent(),
     this.refHigh = const Value.absent(),
     this.interpretation = const Value.absent(),
+    this.specimen = const Value.absent(),
+    this.panelName = const Value.absent(),
     this.effectiveDate = const Value.absent(),
     this.sourceType = const Value.absent(),
     this.sourceName = const Value.absent(),
@@ -2451,6 +2531,8 @@ class ObservationsIndexCompanion
     this.refLow = const Value.absent(),
     this.refHigh = const Value.absent(),
     this.interpretation = const Value.absent(),
+    this.specimen = const Value.absent(),
+    this.panelName = const Value.absent(),
     required int effectiveDate,
     required String sourceType,
     required String sourceName,
@@ -2481,6 +2563,8 @@ class ObservationsIndexCompanion
     Expression<double>? refLow,
     Expression<double>? refHigh,
     Expression<String>? interpretation,
+    Expression<String>? specimen,
+    Expression<String>? panelName,
     Expression<int>? effectiveDate,
     Expression<String>? sourceType,
     Expression<String>? sourceName,
@@ -2504,6 +2588,8 @@ class ObservationsIndexCompanion
       if (refLow != null) 'ref_low': refLow,
       if (refHigh != null) 'ref_high': refHigh,
       if (interpretation != null) 'interpretation': interpretation,
+      if (specimen != null) 'specimen': specimen,
+      if (panelName != null) 'panel_name': panelName,
       if (effectiveDate != null) 'effective_date': effectiveDate,
       if (sourceType != null) 'source_type': sourceType,
       if (sourceName != null) 'source_name': sourceName,
@@ -2528,6 +2614,8 @@ class ObservationsIndexCompanion
     Value<double?>? refLow,
     Value<double?>? refHigh,
     Value<String?>? interpretation,
+    Value<String?>? specimen,
+    Value<String?>? panelName,
     Value<int>? effectiveDate,
     Value<String>? sourceType,
     Value<String>? sourceName,
@@ -2550,6 +2638,8 @@ class ObservationsIndexCompanion
       refLow: refLow ?? this.refLow,
       refHigh: refHigh ?? this.refHigh,
       interpretation: interpretation ?? this.interpretation,
+      specimen: specimen ?? this.specimen,
+      panelName: panelName ?? this.panelName,
       effectiveDate: effectiveDate ?? this.effectiveDate,
       sourceType: sourceType ?? this.sourceType,
       sourceName: sourceName ?? this.sourceName,
@@ -2604,6 +2694,12 @@ class ObservationsIndexCompanion
     if (interpretation.present) {
       map['interpretation'] = Variable<String>(interpretation.value);
     }
+    if (specimen.present) {
+      map['specimen'] = Variable<String>(specimen.value);
+    }
+    if (panelName.present) {
+      map['panel_name'] = Variable<String>(panelName.value);
+    }
     if (effectiveDate.present) {
       map['effective_date'] = Variable<int>(effectiveDate.value);
     }
@@ -2642,6 +2738,8 @@ class ObservationsIndexCompanion
           ..write('refLow: $refLow, ')
           ..write('refHigh: $refHigh, ')
           ..write('interpretation: $interpretation, ')
+          ..write('specimen: $specimen, ')
+          ..write('panelName: $panelName, ')
           ..write('effectiveDate: $effectiveDate, ')
           ..write('sourceType: $sourceType, ')
           ..write('sourceName: $sourceName, ')
@@ -3348,6 +3446,585 @@ class SyncStateCompanion extends UpdateCompanion<SyncStateData> {
   }
 }
 
+class $MetricMatchRulesTable extends MetricMatchRules
+    with TableInfo<$MetricMatchRulesTable, MetricMatchRule> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MetricMatchRulesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _normalizedLabelMeta = const VerificationMeta(
+    'normalizedLabel',
+  );
+  @override
+  late final GeneratedColumn<String> normalizedLabel = GeneratedColumn<String>(
+    'normalized_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _printedLabelMeta = const VerificationMeta(
+    'printedLabel',
+  );
+  @override
+  late final GeneratedColumn<String> printedLabel = GeneratedColumn<String>(
+    'printed_label',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _specimenMeta = const VerificationMeta(
+    'specimen',
+  );
+  @override
+  late final GeneratedColumn<String> specimen = GeneratedColumn<String>(
+    'specimen',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetCodeMeta = const VerificationMeta(
+    'targetCode',
+  );
+  @override
+  late final GeneratedColumn<String> targetCode = GeneratedColumn<String>(
+    'target_code',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _targetNameMeta = const VerificationMeta(
+    'targetName',
+  );
+  @override
+  late final GeneratedColumn<String> targetName = GeneratedColumn<String>(
+    'target_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _decisionMeta = const VerificationMeta(
+    'decision',
+  );
+  @override
+  late final GeneratedColumn<String> decision = GeneratedColumn<String>(
+    'decision',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    normalizedLabel,
+    printedLabel,
+    specimen,
+    targetCode,
+    targetName,
+    decision,
+    source,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'metric_match_rules';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MetricMatchRule> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('normalized_label')) {
+      context.handle(
+        _normalizedLabelMeta,
+        normalizedLabel.isAcceptableOrUnknown(
+          data['normalized_label']!,
+          _normalizedLabelMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_normalizedLabelMeta);
+    }
+    if (data.containsKey('printed_label')) {
+      context.handle(
+        _printedLabelMeta,
+        printedLabel.isAcceptableOrUnknown(
+          data['printed_label']!,
+          _printedLabelMeta,
+        ),
+      );
+    }
+    if (data.containsKey('specimen')) {
+      context.handle(
+        _specimenMeta,
+        specimen.isAcceptableOrUnknown(data['specimen']!, _specimenMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_specimenMeta);
+    }
+    if (data.containsKey('target_code')) {
+      context.handle(
+        _targetCodeMeta,
+        targetCode.isAcceptableOrUnknown(data['target_code']!, _targetCodeMeta),
+      );
+    }
+    if (data.containsKey('target_name')) {
+      context.handle(
+        _targetNameMeta,
+        targetName.isAcceptableOrUnknown(data['target_name']!, _targetNameMeta),
+      );
+    }
+    if (data.containsKey('decision')) {
+      context.handle(
+        _decisionMeta,
+        decision.isAcceptableOrUnknown(data['decision']!, _decisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_decisionMeta);
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {normalizedLabel, specimen},
+  ];
+  @override
+  MetricMatchRule map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MetricMatchRule(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      normalizedLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}normalized_label'],
+      )!,
+      printedLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}printed_label'],
+      ),
+      specimen: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}specimen'],
+      )!,
+      targetCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_code'],
+      ),
+      targetName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_name'],
+      ),
+      decision: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}decision'],
+      )!,
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $MetricMatchRulesTable createAlias(String alias) {
+    return $MetricMatchRulesTable(attachedDatabase, alias);
+  }
+}
+
+class MetricMatchRule extends DataClass implements Insertable<MetricMatchRule> {
+  final String id;
+  final String normalizedLabel;
+  final String? printedLabel;
+  final String specimen;
+  final String? targetCode;
+  final String? targetName;
+  final String decision;
+  final String source;
+  final int createdAt;
+  const MetricMatchRule({
+    required this.id,
+    required this.normalizedLabel,
+    this.printedLabel,
+    required this.specimen,
+    this.targetCode,
+    this.targetName,
+    required this.decision,
+    required this.source,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['normalized_label'] = Variable<String>(normalizedLabel);
+    if (!nullToAbsent || printedLabel != null) {
+      map['printed_label'] = Variable<String>(printedLabel);
+    }
+    map['specimen'] = Variable<String>(specimen);
+    if (!nullToAbsent || targetCode != null) {
+      map['target_code'] = Variable<String>(targetCode);
+    }
+    if (!nullToAbsent || targetName != null) {
+      map['target_name'] = Variable<String>(targetName);
+    }
+    map['decision'] = Variable<String>(decision);
+    map['source'] = Variable<String>(source);
+    map['created_at'] = Variable<int>(createdAt);
+    return map;
+  }
+
+  MetricMatchRulesCompanion toCompanion(bool nullToAbsent) {
+    return MetricMatchRulesCompanion(
+      id: Value(id),
+      normalizedLabel: Value(normalizedLabel),
+      printedLabel: printedLabel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(printedLabel),
+      specimen: Value(specimen),
+      targetCode: targetCode == null && nullToAbsent
+          ? const Value.absent()
+          : Value(targetCode),
+      targetName: targetName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(targetName),
+      decision: Value(decision),
+      source: Value(source),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory MetricMatchRule.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MetricMatchRule(
+      id: serializer.fromJson<String>(json['id']),
+      normalizedLabel: serializer.fromJson<String>(json['normalizedLabel']),
+      printedLabel: serializer.fromJson<String?>(json['printedLabel']),
+      specimen: serializer.fromJson<String>(json['specimen']),
+      targetCode: serializer.fromJson<String?>(json['targetCode']),
+      targetName: serializer.fromJson<String?>(json['targetName']),
+      decision: serializer.fromJson<String>(json['decision']),
+      source: serializer.fromJson<String>(json['source']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'normalizedLabel': serializer.toJson<String>(normalizedLabel),
+      'printedLabel': serializer.toJson<String?>(printedLabel),
+      'specimen': serializer.toJson<String>(specimen),
+      'targetCode': serializer.toJson<String?>(targetCode),
+      'targetName': serializer.toJson<String?>(targetName),
+      'decision': serializer.toJson<String>(decision),
+      'source': serializer.toJson<String>(source),
+      'createdAt': serializer.toJson<int>(createdAt),
+    };
+  }
+
+  MetricMatchRule copyWith({
+    String? id,
+    String? normalizedLabel,
+    Value<String?> printedLabel = const Value.absent(),
+    String? specimen,
+    Value<String?> targetCode = const Value.absent(),
+    Value<String?> targetName = const Value.absent(),
+    String? decision,
+    String? source,
+    int? createdAt,
+  }) => MetricMatchRule(
+    id: id ?? this.id,
+    normalizedLabel: normalizedLabel ?? this.normalizedLabel,
+    printedLabel: printedLabel.present ? printedLabel.value : this.printedLabel,
+    specimen: specimen ?? this.specimen,
+    targetCode: targetCode.present ? targetCode.value : this.targetCode,
+    targetName: targetName.present ? targetName.value : this.targetName,
+    decision: decision ?? this.decision,
+    source: source ?? this.source,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  MetricMatchRule copyWithCompanion(MetricMatchRulesCompanion data) {
+    return MetricMatchRule(
+      id: data.id.present ? data.id.value : this.id,
+      normalizedLabel: data.normalizedLabel.present
+          ? data.normalizedLabel.value
+          : this.normalizedLabel,
+      printedLabel: data.printedLabel.present
+          ? data.printedLabel.value
+          : this.printedLabel,
+      specimen: data.specimen.present ? data.specimen.value : this.specimen,
+      targetCode: data.targetCode.present
+          ? data.targetCode.value
+          : this.targetCode,
+      targetName: data.targetName.present
+          ? data.targetName.value
+          : this.targetName,
+      decision: data.decision.present ? data.decision.value : this.decision,
+      source: data.source.present ? data.source.value : this.source,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MetricMatchRule(')
+          ..write('id: $id, ')
+          ..write('normalizedLabel: $normalizedLabel, ')
+          ..write('printedLabel: $printedLabel, ')
+          ..write('specimen: $specimen, ')
+          ..write('targetCode: $targetCode, ')
+          ..write('targetName: $targetName, ')
+          ..write('decision: $decision, ')
+          ..write('source: $source, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    normalizedLabel,
+    printedLabel,
+    specimen,
+    targetCode,
+    targetName,
+    decision,
+    source,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MetricMatchRule &&
+          other.id == this.id &&
+          other.normalizedLabel == this.normalizedLabel &&
+          other.printedLabel == this.printedLabel &&
+          other.specimen == this.specimen &&
+          other.targetCode == this.targetCode &&
+          other.targetName == this.targetName &&
+          other.decision == this.decision &&
+          other.source == this.source &&
+          other.createdAt == this.createdAt);
+}
+
+class MetricMatchRulesCompanion extends UpdateCompanion<MetricMatchRule> {
+  final Value<String> id;
+  final Value<String> normalizedLabel;
+  final Value<String?> printedLabel;
+  final Value<String> specimen;
+  final Value<String?> targetCode;
+  final Value<String?> targetName;
+  final Value<String> decision;
+  final Value<String> source;
+  final Value<int> createdAt;
+  final Value<int> rowid;
+  const MetricMatchRulesCompanion({
+    this.id = const Value.absent(),
+    this.normalizedLabel = const Value.absent(),
+    this.printedLabel = const Value.absent(),
+    this.specimen = const Value.absent(),
+    this.targetCode = const Value.absent(),
+    this.targetName = const Value.absent(),
+    this.decision = const Value.absent(),
+    this.source = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MetricMatchRulesCompanion.insert({
+    required String id,
+    required String normalizedLabel,
+    this.printedLabel = const Value.absent(),
+    required String specimen,
+    this.targetCode = const Value.absent(),
+    this.targetName = const Value.absent(),
+    required String decision,
+    required String source,
+    required int createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       normalizedLabel = Value(normalizedLabel),
+       specimen = Value(specimen),
+       decision = Value(decision),
+       source = Value(source),
+       createdAt = Value(createdAt);
+  static Insertable<MetricMatchRule> custom({
+    Expression<String>? id,
+    Expression<String>? normalizedLabel,
+    Expression<String>? printedLabel,
+    Expression<String>? specimen,
+    Expression<String>? targetCode,
+    Expression<String>? targetName,
+    Expression<String>? decision,
+    Expression<String>? source,
+    Expression<int>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (normalizedLabel != null) 'normalized_label': normalizedLabel,
+      if (printedLabel != null) 'printed_label': printedLabel,
+      if (specimen != null) 'specimen': specimen,
+      if (targetCode != null) 'target_code': targetCode,
+      if (targetName != null) 'target_name': targetName,
+      if (decision != null) 'decision': decision,
+      if (source != null) 'source': source,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MetricMatchRulesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? normalizedLabel,
+    Value<String?>? printedLabel,
+    Value<String>? specimen,
+    Value<String?>? targetCode,
+    Value<String?>? targetName,
+    Value<String>? decision,
+    Value<String>? source,
+    Value<int>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return MetricMatchRulesCompanion(
+      id: id ?? this.id,
+      normalizedLabel: normalizedLabel ?? this.normalizedLabel,
+      printedLabel: printedLabel ?? this.printedLabel,
+      specimen: specimen ?? this.specimen,
+      targetCode: targetCode ?? this.targetCode,
+      targetName: targetName ?? this.targetName,
+      decision: decision ?? this.decision,
+      source: source ?? this.source,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (normalizedLabel.present) {
+      map['normalized_label'] = Variable<String>(normalizedLabel.value);
+    }
+    if (printedLabel.present) {
+      map['printed_label'] = Variable<String>(printedLabel.value);
+    }
+    if (specimen.present) {
+      map['specimen'] = Variable<String>(specimen.value);
+    }
+    if (targetCode.present) {
+      map['target_code'] = Variable<String>(targetCode.value);
+    }
+    if (targetName.present) {
+      map['target_name'] = Variable<String>(targetName.value);
+    }
+    if (decision.present) {
+      map['decision'] = Variable<String>(decision.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MetricMatchRulesCompanion(')
+          ..write('id: $id, ')
+          ..write('normalizedLabel: $normalizedLabel, ')
+          ..write('printedLabel: $printedLabel, ')
+          ..write('specimen: $specimen, ')
+          ..write('targetCode: $targetCode, ')
+          ..write('targetName: $targetName, ')
+          ..write('decision: $decision, ')
+          ..write('source: $source, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3360,6 +4037,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $SyncStateTable syncState = $SyncStateTable(this);
+  late final $MetricMatchRulesTable metricMatchRules = $MetricMatchRulesTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3371,6 +4051,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     observationsIndex,
     layoutTemplates,
     syncState,
+    metricMatchRules,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -4805,6 +5486,8 @@ typedef $$ObservationsIndexTableCreateCompanionBuilder =
       Value<double?> refLow,
       Value<double?> refHigh,
       Value<String?> interpretation,
+      Value<String?> specimen,
+      Value<String?> panelName,
       required int effectiveDate,
       required String sourceType,
       required String sourceName,
@@ -4828,6 +5511,8 @@ typedef $$ObservationsIndexTableUpdateCompanionBuilder =
       Value<double?> refLow,
       Value<double?> refHigh,
       Value<String?> interpretation,
+      Value<String?> specimen,
+      Value<String?> panelName,
       Value<int> effectiveDate,
       Value<String> sourceType,
       Value<String> sourceName,
@@ -4950,6 +5635,16 @@ class $$ObservationsIndexTableFilterComposer
 
   ColumnFilters<String> get interpretation => $composableBuilder(
     column: $table.interpretation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get specimen => $composableBuilder(
+    column: $table.specimen,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get panelName => $composableBuilder(
+    column: $table.panelName,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5094,6 +5789,16 @@ class $$ObservationsIndexTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get specimen => $composableBuilder(
+    column: $table.specimen,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get panelName => $composableBuilder(
+    column: $table.panelName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get effectiveDate => $composableBuilder(
     column: $table.effectiveDate,
     builder: (column) => ColumnOrderings(column),
@@ -5225,6 +5930,12 @@ class $$ObservationsIndexTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get specimen =>
+      $composableBuilder(column: $table.specimen, builder: (column) => column);
+
+  GeneratedColumn<String> get panelName =>
+      $composableBuilder(column: $table.panelName, builder: (column) => column);
+
   GeneratedColumn<int> get effectiveDate => $composableBuilder(
     column: $table.effectiveDate,
     builder: (column) => column,
@@ -5342,6 +6053,8 @@ class $$ObservationsIndexTableTableManager
                 Value<double?> refLow = const Value.absent(),
                 Value<double?> refHigh = const Value.absent(),
                 Value<String?> interpretation = const Value.absent(),
+                Value<String?> specimen = const Value.absent(),
+                Value<String?> panelName = const Value.absent(),
                 Value<int> effectiveDate = const Value.absent(),
                 Value<String> sourceType = const Value.absent(),
                 Value<String> sourceName = const Value.absent(),
@@ -5363,6 +6076,8 @@ class $$ObservationsIndexTableTableManager
                 refLow: refLow,
                 refHigh: refHigh,
                 interpretation: interpretation,
+                specimen: specimen,
+                panelName: panelName,
                 effectiveDate: effectiveDate,
                 sourceType: sourceType,
                 sourceName: sourceName,
@@ -5386,6 +6101,8 @@ class $$ObservationsIndexTableTableManager
                 Value<double?> refLow = const Value.absent(),
                 Value<double?> refHigh = const Value.absent(),
                 Value<String?> interpretation = const Value.absent(),
+                Value<String?> specimen = const Value.absent(),
+                Value<String?> panelName = const Value.absent(),
                 required int effectiveDate,
                 required String sourceType,
                 required String sourceName,
@@ -5407,6 +6124,8 @@ class $$ObservationsIndexTableTableManager
                 refLow: refLow,
                 refHigh: refHigh,
                 interpretation: interpretation,
+                specimen: specimen,
+                panelName: panelName,
                 effectiveDate: effectiveDate,
                 sourceType: sourceType,
                 sourceName: sourceName,
@@ -5903,6 +6622,305 @@ typedef $$SyncStateTableProcessedTableManager =
       SyncStateData,
       PrefetchHooks Function()
     >;
+typedef $$MetricMatchRulesTableCreateCompanionBuilder =
+    MetricMatchRulesCompanion Function({
+      required String id,
+      required String normalizedLabel,
+      Value<String?> printedLabel,
+      required String specimen,
+      Value<String?> targetCode,
+      Value<String?> targetName,
+      required String decision,
+      required String source,
+      required int createdAt,
+      Value<int> rowid,
+    });
+typedef $$MetricMatchRulesTableUpdateCompanionBuilder =
+    MetricMatchRulesCompanion Function({
+      Value<String> id,
+      Value<String> normalizedLabel,
+      Value<String?> printedLabel,
+      Value<String> specimen,
+      Value<String?> targetCode,
+      Value<String?> targetName,
+      Value<String> decision,
+      Value<String> source,
+      Value<int> createdAt,
+      Value<int> rowid,
+    });
+
+class $$MetricMatchRulesTableFilterComposer
+    extends Composer<_$AppDatabase, $MetricMatchRulesTable> {
+  $$MetricMatchRulesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get normalizedLabel => $composableBuilder(
+    column: $table.normalizedLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get printedLabel => $composableBuilder(
+    column: $table.printedLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get specimen => $composableBuilder(
+    column: $table.specimen,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetCode => $composableBuilder(
+    column: $table.targetCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetName => $composableBuilder(
+    column: $table.targetName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get decision => $composableBuilder(
+    column: $table.decision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MetricMatchRulesTableOrderingComposer
+    extends Composer<_$AppDatabase, $MetricMatchRulesTable> {
+  $$MetricMatchRulesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get normalizedLabel => $composableBuilder(
+    column: $table.normalizedLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get printedLabel => $composableBuilder(
+    column: $table.printedLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get specimen => $composableBuilder(
+    column: $table.specimen,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetCode => $composableBuilder(
+    column: $table.targetCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetName => $composableBuilder(
+    column: $table.targetName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get decision => $composableBuilder(
+    column: $table.decision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MetricMatchRulesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MetricMatchRulesTable> {
+  $$MetricMatchRulesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get normalizedLabel => $composableBuilder(
+    column: $table.normalizedLabel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get printedLabel => $composableBuilder(
+    column: $table.printedLabel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get specimen =>
+      $composableBuilder(column: $table.specimen, builder: (column) => column);
+
+  GeneratedColumn<String> get targetCode => $composableBuilder(
+    column: $table.targetCode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get targetName => $composableBuilder(
+    column: $table.targetName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get decision =>
+      $composableBuilder(column: $table.decision, builder: (column) => column);
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$MetricMatchRulesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MetricMatchRulesTable,
+          MetricMatchRule,
+          $$MetricMatchRulesTableFilterComposer,
+          $$MetricMatchRulesTableOrderingComposer,
+          $$MetricMatchRulesTableAnnotationComposer,
+          $$MetricMatchRulesTableCreateCompanionBuilder,
+          $$MetricMatchRulesTableUpdateCompanionBuilder,
+          (
+            MetricMatchRule,
+            BaseReferences<
+              _$AppDatabase,
+              $MetricMatchRulesTable,
+              MetricMatchRule
+            >,
+          ),
+          MetricMatchRule,
+          PrefetchHooks Function()
+        > {
+  $$MetricMatchRulesTableTableManager(
+    _$AppDatabase db,
+    $MetricMatchRulesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MetricMatchRulesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MetricMatchRulesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MetricMatchRulesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> normalizedLabel = const Value.absent(),
+                Value<String?> printedLabel = const Value.absent(),
+                Value<String> specimen = const Value.absent(),
+                Value<String?> targetCode = const Value.absent(),
+                Value<String?> targetName = const Value.absent(),
+                Value<String> decision = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MetricMatchRulesCompanion(
+                id: id,
+                normalizedLabel: normalizedLabel,
+                printedLabel: printedLabel,
+                specimen: specimen,
+                targetCode: targetCode,
+                targetName: targetName,
+                decision: decision,
+                source: source,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String normalizedLabel,
+                Value<String?> printedLabel = const Value.absent(),
+                required String specimen,
+                Value<String?> targetCode = const Value.absent(),
+                Value<String?> targetName = const Value.absent(),
+                required String decision,
+                required String source,
+                required int createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => MetricMatchRulesCompanion.insert(
+                id: id,
+                normalizedLabel: normalizedLabel,
+                printedLabel: printedLabel,
+                specimen: specimen,
+                targetCode: targetCode,
+                targetName: targetName,
+                decision: decision,
+                source: source,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MetricMatchRulesTable, MetricMatchRule>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $MetricMatchRulesTable,
+                    MetricMatchRule
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MetricMatchRulesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MetricMatchRulesTable,
+      MetricMatchRule,
+      $$MetricMatchRulesTableFilterComposer,
+      $$MetricMatchRulesTableOrderingComposer,
+      $$MetricMatchRulesTableAnnotationComposer,
+      $$MetricMatchRulesTableCreateCompanionBuilder,
+      $$MetricMatchRulesTableUpdateCompanionBuilder,
+      (
+        MetricMatchRule,
+        BaseReferences<_$AppDatabase, $MetricMatchRulesTable, MetricMatchRule>,
+      ),
+      MetricMatchRule,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5919,4 +6937,6 @@ class $AppDatabaseManager {
       $$LayoutTemplatesTableTableManager(_db, _db.layoutTemplates);
   $$SyncStateTableTableManager get syncState =>
       $$SyncStateTableTableManager(_db, _db.syncState);
+  $$MetricMatchRulesTableTableManager get metricMatchRules =>
+      $$MetricMatchRulesTableTableManager(_db, _db.metricMatchRules);
 }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vitarca/core/fhir/fhir_port_providers.dart';
 import 'package:vitarca/core/fhir/fhir_providers.dart';
+import 'package:vitarca/core/normalization/loinc_providers.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/features/trends/domain/trend_models.dart';
 import 'package:vitarca/features/trends/domain/trends_service.dart';
@@ -12,6 +13,7 @@ final trendsServiceProvider = Provider<TrendsService>(
     recordRepository: ref.watch(fhirRecordRepositoryPortProvider),
     metricNormalizer: ref.watch(metricNormalizerProvider),
     formatter: ref.watch(metricDisplayFormatterProvider),
+    knowledgeBase: ref.watch(loincKnowledgeBaseProvider).value,
     nowProvider: ref.watch(trendsNowProvider),
   ),
 );

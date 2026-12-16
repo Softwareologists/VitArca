@@ -3,10 +3,16 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/match_rule_repository.dart';
+import 'package:vitarca/core/normalization/match_rule_service.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
 import 'package:vitarca/core/normalization/metric_display_formatter.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
 import 'package:vitarca/core/normalization/unit_preferences.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
@@ -412,11 +418,14 @@ void main() {
       canonicalCode: 'custom:urine_protein',
       preferences: conventionalPrefs,
     ) as Success<MetricTrendDetail?>).value!;
-    expect(urine.kind, equals(TrendMetricKind.qualitative));
-    expect(urine.allPoints, isEmpty);
-    expect(urine.qualitativeReadings, hasLength(2));
-    expect(urine.qualitativeReadings.first.isFlagged, isTrue);
-    expect(urine.qualitativeReadings.last.isFlagged, isFalse);
+    expect(urine.kind, equals(TrendMetricKind.graded));
+    expect(urine.qualitativeReadings, isEmpty);
+    expect(urine.visiblePoints.map((p) => p.formattedValue), [
+      'Trace',
+      'Negative',
+    ]);
+    expect(urine.visiblePoints.first.status, TrendPointStatus.high);
+    expect(urine.visiblePoints.last.status, TrendPointStatus.normal);
 
     // No reference range
     final customNoRange = (await service.loadMetricDetail(
@@ -451,5 +460,262 @@ void main() {
       gluUnplotted.unplottedReadings.last.reason,
       contains('Missing unit'),
     );
+  });
+
+  test(
+    'groups urine results under Urine Analysis with a specimen tag',
+    () async {
+      const lab = SourceProvenance(
+        sourceType: RecordSourceType.labPdf,
+        sourceName: 'City Lab',
+      );
+      FhirObservation ph(String id, double value, Specimen? specimen) =>
+          FhirObservation(
+            id: id,
+            patientId: 'p1',
+            code: const FhirCodeableConcept(text: 'pH'),
+            effectiveDateTime: DateTime.utc(2026, 6, 1),
+            valueQuantity: FhirQuantity(value: value, unit: ''),
+            specimen: specimen,
+            sectionHeading: specimen == Specimen.urine
+                ? 'URINE EXAMINATION'
+                : null,
+            provenance: lab,
+          );
+      await fhirRepo.saveDiagnosticReport(
+        report: FhirDiagnosticReport(
+          id: 'r-ph',
+          patientId: 'p1',
+          title: 'Routine',
+          effectiveDateTime: DateTime.utc(2026, 6, 1),
+          observationIds: const ['o-ph-urine', 'o-ph-blood'],
+          provenance: lab,
+        ),
+        observations: [
+          ph('o-ph-urine', 6.0, Specimen.urine),
+          ph('o-ph-blood', 7.4, null),
+        ],
+      );
+
+      final result = await service.loadTrendsOverview(
+        profileId: 'p1',
+        preferences: conventionalPrefs,
+      );
+
+      final overview = (result as Success<TrendsOverviewData>).value;
+      final namesByPanel = {
+        for (final panel in overview.panels)
+          panel.panelName: [for (final card in panel.metrics) card.displayName],
+      };
+      expect(namesByPanel['Urine Analysis'], ['pH · Urine']);
+      expect(namesByPanel['Other Results'], ['pH']);
+    },
+  );
+
+  test('charts dipstick results as grades', () async {
+    const lab = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'City Lab',
+    );
+    for (final (id, month, text) in [
+      ('o-prot-1', 1, 'Trace'),
+      ('o-prot-2', 2, '1+'),
+      ('o-prot-3', 3, '2+'),
+    ]) {
+      await fhirRepo.saveStandaloneObservation(
+        FhirObservation(
+          id: id,
+          patientId: 'p1',
+          code: const FhirCodeableConcept(text: 'Protein'),
+          effectiveDateTime: DateTime.utc(2026, month, 1),
+          valueString: text,
+          provenance: lab,
+        ),
+      );
+    }
+
+    final detail = (await service.loadMetricDetail(
+      profileId: 'p1',
+      canonicalCode: 'custom:protein',
+      preferences: conventionalPrefs,
+    ) as Success<MetricTrendDetail?>).value!;
+
+    expect(detail.kind, TrendMetricKind.graded);
+    expect(detail.allPoints.map((p) => p.value), [1, 2, 3]);
+    expect(detail.allPoints.map((p) => p.formattedValue), [
+      'Trace',
+      '1+',
+      '2+',
+    ]);
+    expect(detail.gradeLabels!.take(3), ['Nil', 'Trace', '1+']);
+
+    final overview = (await service.loadTrendsOverview(
+      profileId: 'p1',
+      preferences: conventionalPrefs,
+    ) as Success<TrendsOverviewData>).value;
+    final card = overview.panels
+        .expand((panel) => panel.metrics)
+        .singleWhere((m) => m.canonicalCode == 'custom:protein');
+    expect(card.kind, TrendMetricKind.graded);
+    expect(card.sparkPoints.map((p) => p.value), [1, 2, 3]);
+    expect(card.formattedLatestValue, '2+');
+  });
+
+  test('plots a count range at its midpoint', () async {
+    await fhirRepo.saveStandaloneObservation(
+      FhirObservation(
+        id: 'o-pus-1',
+        patientId: 'p1',
+        code: const FhirCodeableConcept(text: 'Pus Cells'),
+        effectiveDateTime: DateTime.utc(2026, 4, 1),
+        valueString: '2-4 /hpf',
+        provenance: const SourceProvenance(
+          sourceType: RecordSourceType.labPdf,
+          sourceName: 'City Lab',
+        ),
+      ),
+    );
+    final overview = (await service.loadTrendsOverview(
+      profileId: 'p1',
+      preferences: conventionalPrefs,
+    ) as Success<TrendsOverviewData>).value;
+    final card = overview.panels.expand((panel) => panel.metrics).single;
+
+    final detail = (await service.loadMetricDetail(
+      profileId: 'p1',
+      canonicalCode: card.canonicalCode,
+      preferences: conventionalPrefs,
+    ) as Success<MetricTrendDetail?>).value!;
+
+    expect(detail.kind, TrendMetricKind.numeric);
+    expect(detail.allPoints, hasLength(1));
+    expect(detail.allPoints.single.value, 3);
+    expect(detail.allPoints.single.formattedValue, '2-4 /hpf');
+  });
+
+  test('joins a custom metric reported in two units', () async {
+    const lab = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'City Lab',
+    );
+    FhirObservation ferritin(
+      String id,
+      DateTime date,
+      double value,
+      String unit,
+      double low,
+      double high,
+    ) => FhirObservation(
+      id: id,
+      patientId: 'p1',
+      code: const FhirCodeableConcept(text: 'Ferritin'),
+      effectiveDateTime: date,
+      valueQuantity: FhirQuantity(value: value, unit: unit),
+      referenceRange: [
+        FhirReferenceRange(
+          low: FhirQuantity(value: low, unit: unit),
+          high: FhirQuantity(value: high, unit: unit),
+        ),
+      ],
+      provenance: lab,
+    );
+    final dates = [
+      DateTime.utc(2026, 1, 5),
+      DateTime.utc(2026, 4, 5),
+      DateTime.utc(2026, 8, 5),
+    ];
+    await fhirRepo.saveDiagnosticReport(
+      report: FhirDiagnosticReport(
+        id: 'r-ferritin',
+        patientId: 'p1',
+        title: 'Iron studies',
+        effectiveDateTime: dates.first,
+        observationIds: const ['f1', 'f2', 'f3'],
+        provenance: lab,
+      ),
+      observations: [
+        ferritin('f1', dates[0], 100, 'ng/mL', 30, 400),
+        ferritin('f2', dates[1], 0.12, 'mg/L', 0.02, 0.3),
+        ferritin('f3', dates[2], 90, 'ng/mL', 30, 400),
+      ],
+    );
+
+    final result = await service.loadMetricDetail(
+      profileId: 'p1',
+      canonicalCode: 'custom:ferritin',
+      preferences: conventionalPrefs,
+    );
+
+    final detail = (result as Success<MetricTrendDetail?>).value!;
+    expect(detail.activeUnit, 'ng/mL');
+    expect(detail.unplottedReadings, isEmpty);
+    final values = [for (final p in detail.allPoints) p.value];
+    expect(values[0], closeTo(100, 1e-9));
+    expect(values[1], closeTo(120, 1e-9));
+    expect(values[2], closeTo(90, 1e-9));
+    expect(detail.allPoints[1].refLow, closeTo(20, 1e-9));
+    expect(detail.allPoints[1].refHigh, closeTo(300, 1e-9));
+  });
+
+  test('merges past readings when a match is accepted and splits them when removed', () async {
+    const lab = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'City Lab',
+    );
+    FhirObservation creatinine(String id, String label, DateTime date) =>
+        FhirObservation(
+          id: id,
+          patientId: 'p1',
+          code: FhirCodeableConcept(text: label),
+          effectiveDateTime: date,
+          valueQuantity: const FhirQuantity(value: 1.0, unit: 'mg/dL'),
+          provenance: lab,
+        );
+    await fhirRepo.saveDiagnosticReport(
+      report: FhirDiagnosticReport(
+        id: 'r-kidney',
+        patientId: 'p1',
+        title: 'Kidney panel',
+        effectiveDateTime: DateTime.utc(2026, 3, 1),
+        observationIds: const ['c1', 'c2'],
+        provenance: lab,
+      ),
+      observations: [
+        creatinine('c1', 'Creatinine', DateTime.utc(2026, 3, 1)),
+        creatinine('c2', 'Creat Enzymatic', DateTime.utc(2026, 6, 1)),
+      ],
+    );
+    final rules = MatchRuleService(
+      repository: MatchRuleRepository(db),
+      normalizer: normalizer,
+      reindex: fhirRepo.reindexObservationsFromFhirBlobs,
+    );
+    Future<Map<String, int>> countsByCode() async {
+      final overviews = (await fhirRepo.listMetricSeriesOverviews(
+        'p1',
+      ) as Success<List<ProfileMetricOverview>>).value;
+      return {for (final o in overviews) o.canonicalCode: o.observationCount};
+    }
+
+    expect((await countsByCode())['2160-0'], 1);
+
+    final accepted = await rules.acceptMatch(
+      label: 'Creat Enzymatic',
+      specimen: Specimen.unknown,
+      candidate: const MatchCandidate(
+        code: '2160-0',
+        name: 'Creatinine',
+        tier: MatchTier.fuzzy,
+      ),
+    );
+    final merged = await countsByCode();
+    expect(merged['2160-0'], 2);
+    expect(merged.keys.where((c) => c.startsWith('custom:')), isEmpty);
+
+    final rule = (accepted as Success<MatchRule>).value;
+    expect(await rules.removeRule(rule.id), isA<Success<void>>());
+    final split = await countsByCode();
+    expect(split['2160-0'], 1);
+    expect(split.keys.where((c) => c.startsWith('custom:')), hasLength(1));
   });
 }

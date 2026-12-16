@@ -4,6 +4,7 @@ import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
 import 'package:vitarca/core/normalization/clinical_panel_order.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/storage/attachment_store.dart';
@@ -18,8 +19,11 @@ class RecordsService {
     required this.metricNormalizer,
     this.attachmentStore,
     this.pdfEngine,
+    this.knowledgeBase,
     DateTime Function()? nowProvider,
   }) : _nowProvider = nowProvider ?? DateTime.now;
+
+  final LoincKnowledgeBase? knowledgeBase;
 
   static const List<String> _monthNames = [
     'January',
@@ -432,15 +436,12 @@ class RecordsService {
     return false;
   }
 
-  String _resolvePanelName(IndexedObservation obs) {
-    final def = metricNormalizer.definitionForCode(obs.canonicalCode);
-    if (def != null) return def.panelName;
-    return switch (obs.observation.category) {
-      'vital-signs' => 'Vitals & Cardiovascular',
-      'activity' => 'Activity',
-      _ => kFallbackPanelName,
-    };
-  }
+  String _resolvePanelName(IndexedObservation obs) => resolvePanelName(
+    definition: metricNormalizer.definitionForCode(obs.canonicalCode),
+    sectionPanel: obs.sectionPanel,
+    loincClass: knowledgeBase?.byCode(obs.canonicalCode)?.loincClass,
+    category: obs.observation.category,
+  );
 
   static int _comparePanelNames(String a, String b) =>
       compareClinicalPanelNames(a, b);
