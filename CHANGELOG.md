@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/Softwareologists/VitArca/compare/v1.4.0...v1.4.1) (2026-12-16)
+
+
+### Maintenance
+
+* **fdroid:** point the recipe at v1.4.0 and pin the signing key ([#31](https://github.com/Softwareologists/VitArca/issues/31)) ([cd70006](https://github.com/Softwareologists/VitArca/commit/cd7000622f7f9eafa1780fc267e162b7f9c4bbc0))
+
 ## [1.4.0](https://github.com/Softwareologists/VitArca/compare/v1.3.1...v1.4.0) (2026-12-16)
 
 
