@@ -1,9 +1,11 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show LicenseRegistry;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/app/vitarca_provider_scope.dart';
 import 'package:vitarca/app/app.dart';
+import 'package:vitarca/app/app_version.dart';
 import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
@@ -351,4 +353,68 @@ void main() {
 
     expect(find.textContaining('Regenstrief Institute'), findsOneWidget);
   });
+
+  testWidgets('settings opens the open source licences page', (tester) async {
+    tester.view.physicalSize = const Size(384, 832);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final service = ProfileService(repository: profileRepo);
+    await service.createProfile(
+      const ProfileInput(displayName: 'Priya Sharma'),
+    );
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    final licencesRow = find.byKey(const ValueKey('settings_licenses_row'));
+    await tester.scrollUntilVisible(
+      licencesRow,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(licencesRow);
+    await pumpUntilFound(tester, find.text('SQLCipher'));
+
+    expect(find.byType(LicensePage), findsOneWidget);
+    expect(find.text(appVersion), findsOneWidget);
+    for (final package in [
+      'Android libraries',
+      'LOINC',
+      'OpenSSL',
+      'PDFium',
+      'SQLCipher',
+    ]) {
+      await tester.scrollUntilVisible(
+        find.text(package),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text(package), findsOneWidget, reason: package);
+    }
+    final packages = await tester.runAsync(
+      () => LicenseRegistry.licenses.expand((e) => e.packages).toSet(),
+    );
+    expect(
+      packages!.contains('Google ML Kit'),
+      File('assets/licenses/mlkit.json.gz').existsSync(),
+    );
+
+    await tester.tap(find.text('SQLCipher'));
+    await pumpUntilFound(tester, find.textContaining('ZETETIC'));
+    expect(find.textContaining('ZETETIC'), findsWidgets);
+  });
+}
+
+/// Pumps frames, letting real asset reads finish between them, until [finder]
+/// matches. The licences page loads one entry per frame.
+Future<void> pumpUntilFound(WidgetTester tester, Finder finder) async {
+  for (var i = 0; i < 3000 && finder.evaluate().isEmpty; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+  }
 }

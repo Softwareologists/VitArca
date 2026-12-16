@@ -55,6 +55,7 @@ flutter:
   assets:
     - assets/branding/
     - assets/illustrations/
+    - assets/licenses/
     - assets/loinc/
 
   # To add assets to your application, add an assets section, like this:

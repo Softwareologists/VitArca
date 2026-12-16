@@ -28,6 +28,7 @@ class SettingsScreen extends StatelessWidget {
     this.loincVersion,
     this.onOpenLoincNotice,
     this.onOpenMatchRules,
+    this.onOpenLicenses,
   });
 
   final int profileCount;
@@ -49,6 +50,7 @@ class SettingsScreen extends StatelessWidget {
   final String? loincVersion;
   final VoidCallback? onOpenLoincNotice;
   final VoidCallback? onOpenMatchRules;
+  final VoidCallback? onOpenLicenses;
 
   @override
   Widget build(BuildContext context) {
@@ -310,6 +312,16 @@ class SettingsScreen extends StatelessWidget {
                   ? 'LOINC $loincVersion'
                   : 'LOINC data not bundled',
               onTap: onOpenLoincNotice ?? () {},
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: _SettingsRow(
+              key: const ValueKey('settings_licenses_row'),
+              icon: Icons.article_outlined,
+              title: 'Open source licences',
+              subtitle: 'Software VitArca is built with',
+              onTap: onOpenLicenses ?? () {},
             ),
           ),
           const SizedBox(height: 28),

@@ -23,6 +23,7 @@ fi
 
 cp -R tool/fdroid/overlay/. .
 rm -f lib/features/parsing/data/mlkit_ocr_engine.dart
+rm -f assets/licenses/mlkit.json.gz
 
 if grep -rq 'google_mlkit' lib; then
   echo 'strip-ocr: lib/ still references google_mlkit.' >&2
