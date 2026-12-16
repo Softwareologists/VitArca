@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0](https://github.com/Softwareologists/VitArca/compare/v1.3.1...v1.4.0) (2026-12-16)
+
+
+### Features
+
+* **import:** approve flagged results and check them against the sour… ([#28](https://github.com/Softwareologists/VitArca/issues/28)) ([2fb61b8](https://github.com/Softwareologists/VitArca/commit/2fb61b8f2ecccba3ae056caf42b21527b92dbb32))
+
+
+### Bug Fixes
+
+* **fdroid:** install C headers and add the F-Droid listing ([#27](https://github.com/Softwareologists/VitArca/issues/27)) ([2488d81](https://github.com/Softwareologists/VitArca/commit/2488d81393532f868669f00625503e5bf0cd9c05))
+
 ## [1.3.1](https://github.com/Softwareologists/VitArca/compare/v1.3.0...v1.3.1) (2026-12-16)
 
 

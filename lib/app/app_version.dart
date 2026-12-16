@@ -1,3 +1,3 @@
 /// The release version shown on the licences page. release-please updates it
 /// with `pubspec.yaml`.
-const appVersion = '1.3.1'; // x-release-please-version
+const appVersion = '1.4.0'; // x-release-please-version
