@@ -31,7 +31,7 @@ void main() {
   );
   const siPrefs = UnitPreferences(defaultSystem: UnitSystem.si);
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_trends_svc_');

@@ -256,7 +256,7 @@ Future<({String pdfSha, Uint8List pdfBytes})> _seedSampleVault(
 void main() {
   setUpAll(() {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    registerHostSqlCipher();
+    verifyHostSqlCipher();
   });
 
   group('FHIR R4 Bundle export and import', () {

@@ -24,7 +24,7 @@ void main() {
   late AppDatabase db;
   late DriftFhirRecordRepository repository;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_fhir_repo_');
@@ -370,7 +370,7 @@ void main() {
         ],
       );
     } finally {
-      rawDb.dispose();
+      rawDb.close();
     }
 
     final upgradedDb = AppDatabase(

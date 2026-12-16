@@ -43,7 +43,7 @@ void main() {
   late PdfIngestionService ingestionService;
   late String aaravId;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_records_ui_');

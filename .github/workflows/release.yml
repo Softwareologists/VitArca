@@ -94,7 +94,16 @@ jobs:
           key: android-build-tools-ubuntu24.04-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle.kts', 'pubspec.lock') }}-v1
           restore-keys: android-build-tools-ubuntu24.04-${{ runner.arch }}-
       - run: flutter pub get --enforce-lockfile
+      - name: Detect SQLCipher native assets
+        id: sqlcipher-assets
+        run: |
+          if grep -Eq '^      source: sqlcipher$' pubspec.yaml; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore SQLCipher test library
+        if: steps.sqlcipher-assets.outputs.enabled != 'true'
         id: sqlcipher-cache
         uses: actions/cache/restore@v6
         with:
@@ -103,7 +112,15 @@ jobs:
       - name: Prepare native test libraries
         env:
           SQLCIPHER_CACHE_HIT: ${{ steps.sqlcipher-cache.outputs.cache-hit }}
+          SQLCIPHER_NATIVE_ASSETS: ${{ steps.sqlcipher-assets.outputs.enabled }}
         run: |
+          if ! ldconfig -p | grep 'libzstd.so.1' >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --yes libzstd1
+          fi
+          if [[ "$SQLCIPHER_NATIVE_ASSETS" == 'true' ]]; then
+            exit 0
+          fi
           if [[ "$SQLCIPHER_CACHE_HIT" != 'true' ]]; then
             sudo apt-get update
             sudo apt-get install --yes build-essential libssl-dev libzstd1 tcl
@@ -114,15 +131,11 @@ jobs:
             make -j2
             make install
           fi
-          if ! ldconfig -p | grep 'libzstd.so.1' >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install --yes libzstd1
-          fi
           test -f "$HOME/.cache/vitarca/sqlcipher/lib/libsqlcipher.so"
           LD_LIBRARY_PATH="$HOME/.cache/vitarca/sqlcipher/lib" "$HOME/.cache/vitarca/sqlcipher/bin/sqlcipher" ':memory:' 'PRAGMA cipher_version;'
           echo "LD_LIBRARY_PATH=$HOME/.cache/vitarca/sqlcipher/lib" >> "$GITHUB_ENV"
       - name: Save SQLCipher test library
-        if: steps.sqlcipher-cache.outputs.cache-hit != 'true'
+        if: steps.sqlcipher-assets.outputs.enabled != 'true' && steps.sqlcipher-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/vitarca/sqlcipher

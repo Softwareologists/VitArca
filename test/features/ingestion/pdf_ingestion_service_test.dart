@@ -34,7 +34,7 @@ void main() {
   late DriftPdfRetentionSettingsRepository retentionSettings;
   late PdfIngestionService service;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_ingest_test_');

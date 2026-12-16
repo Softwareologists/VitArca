@@ -151,7 +151,7 @@ void main() {
   late HealthSyncPreferencesRepository preferences;
   late HealthSyncOrchestrator orchestrator;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_adapters_');

@@ -20,7 +20,7 @@ void main() {
 
   const validPassphrase = 'correct-horse-battery-staple-99';
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_db_test_');
@@ -71,6 +71,19 @@ void main() {
     final rawDiskBytes = await dbFile.readAsBytes();
     final needle = utf8.encode(secretPatientName);
     expect(_containsSubsequence(rawDiskBytes, needle), isFalse);
+    expect(
+      utf8.decode(rawDiskBytes.take(16).toList(), allowMalformed: true),
+      isNot('SQLite format 3\u0000'),
+    );
+    final withoutKey = sqlite3.open(dbFile.path);
+    try {
+      expect(
+        () => withoutKey.select('SELECT * FROM profiles;'),
+        throwsA(isA<SqliteException>()),
+      );
+    } finally {
+      withoutKey.close();
+    }
 
     final reopened = AppDatabase(
       await openEncryptedExecutor(
@@ -89,40 +102,203 @@ void main() {
     await reopened.close();
   });
 
-  test('fails to open encrypted database when passphrase is wrong', () async {
-    final db = AppDatabase(
-      await openEncryptedExecutor(
-        file: dbFile,
-        passphrase: validPassphrase,
-        runInBackground: false,
-      ),
-    );
-    await db
-        .into(db.syncState)
-        .insert(
-          SyncStateCompanion.insert(
-            key: 'initialized',
-            value: 'true',
-            updatedAt: 1000,
+  for (final runInBackground in [false, true]) {
+    test(
+      'rejects a wrong key with background execution $runInBackground',
+      () async {
+        final db = AppDatabase(
+          await openEncryptedExecutor(
+            file: dbFile,
+            passphrase: validPassphrase,
+            runInBackground: runInBackground,
           ),
         );
-    await db.close();
+        await db
+            .into(db.syncState)
+            .insert(
+              SyncStateCompanion.insert(
+                key: 'initialized',
+                value: 'true',
+                updatedAt: 1000,
+              ),
+            );
+        await db.close();
 
-    final wrongDb = AppDatabase(
-      await openEncryptedExecutor(
-        file: dbFile,
-        passphrase: 'wrong-passphrase-attempt',
-        runInBackground: false,
-      ),
+        final wrongDb = AppDatabase(
+          await openEncryptedExecutor(
+            file: dbFile,
+            passphrase: 'wrong-passphrase-attempt',
+            runInBackground: runInBackground,
+          ),
+        );
+        try {
+          final wrongKeyError = isA<SqliteException>().having(
+            (error) => error.resultCode,
+            'resultCode',
+            26,
+          );
+          await expectLater(
+            wrongDb.select(wrongDb.syncState).get(),
+            throwsA(
+              runInBackground
+                  ? isException.having(
+                      (error) => error.toString(),
+                      'remote database error',
+                      allOf(
+                        contains('SqliteException(26)'),
+                        contains('file is not a database'),
+                      ),
+                    )
+                  : wrongKeyError,
+            ),
+          );
+        } finally {
+          await wrongDb.close();
+        }
+      },
+    );
+  }
+
+  test(
+    'opens and updates a legacy SQLCipher 4 vault in the background',
+    () async {
+      await File('test/fixtures/sqlcipher/legacy_v4.db').copy(dbFile.path);
+      final db = AppDatabase(
+        await openEncryptedExecutor(
+          file: dbFile,
+          passphrase: 'legacy-vault-test-key',
+        ),
+      );
+      try {
+        final legacy = await db
+            .customSelect('SELECT value FROM legacy_records;')
+            .getSingle();
+        expect(legacy.read<String>('value'), 'Synthetic legacy patient');
+        await db
+            .into(db.syncState)
+            .insert(
+              SyncStateCompanion.insert(
+                key: 'migrated',
+                value: 'true',
+                updatedAt: 1000,
+              ),
+            );
+        await db.customStatement(
+          'UPDATE legacy_records SET value = ? WHERE id = ?;',
+          ['Updated synthetic patient', 'patient-1'],
+        );
+      } finally {
+        await db.close();
+      }
+
+      final diskBytes = await dbFile.readAsBytes();
+      expect(
+        _containsSubsequence(
+          diskBytes,
+          utf8.encode('Updated synthetic patient'),
+        ),
+        isFalse,
+      );
+      final reopened = AppDatabase(
+        await openEncryptedExecutor(
+          file: dbFile,
+          passphrase: 'legacy-vault-test-key',
+        ),
+      );
+      try {
+        final legacy = await reopened
+            .customSelect('SELECT value FROM legacy_records;')
+            .getSingle();
+        expect(legacy.read<String>('value'), 'Updated synthetic patient');
+        expect(
+          (await reopened.select(reopened.syncState).getSingle()).value,
+          'true',
+        );
+      } finally {
+        await reopened.close();
+      }
+    },
+  );
+
+  test(
+    'round-trips a key containing quotes through the background executor',
+    () async {
+      const quotedKey = "a-key-with-'quotes'-and-;SQL";
+      final db = AppDatabase(
+        await openEncryptedExecutor(file: dbFile, passphrase: quotedKey),
+      );
+      try {
+        await db
+            .into(db.syncState)
+            .insert(
+              SyncStateCompanion.insert(
+                key: 'quoted-key',
+                value: 'preserved',
+                updatedAt: 1000,
+              ),
+            );
+      } finally {
+        await db.close();
+      }
+      final reopened = AppDatabase(
+        await openEncryptedExecutor(file: dbFile, passphrase: quotedKey),
+      );
+      try {
+        expect(
+          (await reopened.select(reopened.syncState).getSingle()).value,
+          'preserved',
+        );
+      } finally {
+        await reopened.close();
+      }
+    },
+  );
+
+  test('rejects an empty key without creating a vault file', () async {
+    await expectLater(
+      openEncryptedExecutor(file: dbFile, passphrase: ''),
+      throwsArgumentError,
+    );
+    expect(await dbFile.exists(), isFalse);
+  });
+
+  test('rejects an existing plaintext database without modifying it', () async {
+    final plaintext = sqlite3.open(dbFile.path);
+    try {
+      plaintext.execute('CREATE TABLE records (value TEXT NOT NULL);');
+      plaintext.execute('INSERT INTO records VALUES (?);', [
+        'Plaintext record',
+      ]);
+    } finally {
+      plaintext.close();
+    }
+    final originalBytes = await dbFile.readAsBytes();
+    expect(
+      utf8.decode(originalBytes.take(16).toList()),
+      'SQLite format 3\u0000',
+    );
+
+    final db = AppDatabase(
+      await openEncryptedExecutor(file: dbFile, passphrase: validPassphrase),
     );
     try {
       await expectLater(
-        wrongDb.select(wrongDb.syncState).get(),
-        throwsA(isA<SqliteException>()),
+        db.select(db.syncState).get(),
+        throwsA(
+          isException.having(
+            (error) => error.toString(),
+            'remote database error',
+            allOf(
+              contains('SqliteException(26)'),
+              contains('file is not a database'),
+            ),
+          ),
+        ),
       );
     } finally {
-      await wrongDb.close();
+      await db.close();
     }
+    expect(await dbFile.readAsBytes(), originalBytes);
   });
 
   test('deleting a profile cascades to its reports and observations', () async {

@@ -3432,7 +3432,7 @@ final class $$ProfilesTableReferences
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
     db.reports,
-    aliasName: $_aliasNameGenerator(db.profiles.id, db.reports.profileId),
+    aliasName: 'profiles__id__reports__profile_id',
   );
 
   $$ReportsTableProcessedTableManager get reportsRefs {
@@ -3454,10 +3454,7 @@ final class $$ProfilesTableReferences
   _observationsIndexRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.observationsIndex,
-        aliasName: $_aliasNameGenerator(
-          db.profiles.id,
-          db.observationsIndex.profileId,
-        ),
+        aliasName: 'profiles__id__observations_index__profile_id',
       );
 
   $$ObservationsIndexTableProcessedTableManager get observationsIndexRefs {
@@ -3753,7 +3750,7 @@ class $$ProfilesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$ProfilesTable, Profile>(table),
                   $$ProfilesTableReferences(db, table, e),
                 ),
               )
@@ -3770,10 +3767,11 @@ class $$ProfilesTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (reportsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Profile,
                           $ProfilesTable,
-                          Report
+                          Report,
+                          $ReportsTable
                         >(
                           currentTable: table,
                           referencedTable: $$ProfilesTableReferences
@@ -3784,17 +3782,16 @@ class $$ProfilesTableTableManager
                                 table,
                                 p0,
                               ).reportsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.profileId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'profile_id',
                           typedResults: items,
                         ),
                       if (observationsIndexRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Profile,
                           $ProfilesTable,
-                          ObservationsIndexData
+                          ObservationsIndexData,
+                          $ObservationsIndexTable
                         >(
                           currentTable: table,
                           referencedTable: $$ProfilesTableReferences
@@ -3805,10 +3802,8 @@ class $$ProfilesTableTableManager
                                 table,
                                 p0,
                               ).observationsIndexRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.profileId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'profile_id',
                           typedResults: items,
                         ),
                     ];
@@ -3864,10 +3859,7 @@ final class $$AttachmentsTableReferences
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
     db.reports,
-    aliasName: $_aliasNameGenerator(
-      db.attachments.sha256,
-      db.reports.attachmentSha256,
-    ),
+    aliasName: 'attachments__sha256__reports__attachment_sha256',
   );
 
   $$ReportsTableProcessedTableManager get reportsRefs {
@@ -4131,7 +4123,7 @@ class $$AttachmentsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$AttachmentsTable, Attachment>(table),
                   $$AttachmentsTableReferences(db, table, e),
                 ),
               )
@@ -4144,10 +4136,11 @@ class $$AttachmentsTableTableManager
               getPrefetchedDataCallback: (items) async {
                 return [
                   if (reportsRefs)
-                    await $_getPrefetchedData<
+                    await $_getPrefetchedDataByColumns<
                       Attachment,
                       $AttachmentsTable,
-                      Report
+                      Report,
+                      $ReportsTable
                     >(
                       currentTable: table,
                       referencedTable: $$AttachmentsTableReferences
@@ -4158,10 +4151,8 @@ class $$AttachmentsTableTableManager
                             table,
                             p0,
                           ).reportsRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where(
-                            (e) => e.attachmentSha256 == item.sha256,
-                          ),
+                      currentColumn: 'sha256',
+                      referencedColumn: 'attachment_sha256',
                       typedResults: items,
                     ),
                 ];
@@ -4217,8 +4208,8 @@ final class $$ReportsTableReferences
     extends BaseReferences<_$AppDatabase, $ReportsTable, Report> {
   $$ReportsTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $ProfilesTable _profileIdTable(_$AppDatabase db) => db.profiles
-      .createAlias($_aliasNameGenerator(db.reports.profileId, db.profiles.id));
+  static $ProfilesTable _profileIdTable(_$AppDatabase db) =>
+      db.profiles.createAlias('reports__profile_id__profiles__id');
 
   $$ProfilesTableProcessedTableManager get profileId {
     final $_column = $_itemColumn<String>('profile_id')!;
@@ -4234,13 +4225,9 @@ final class $$ReportsTableReferences
     );
   }
 
-  static $AttachmentsTable _attachmentSha256Table(_$AppDatabase db) =>
-      db.attachments.createAlias(
-        $_aliasNameGenerator(
-          db.reports.attachmentSha256,
-          db.attachments.sha256,
-        ),
-      );
+  static $AttachmentsTable _attachmentSha256Table(_$AppDatabase db) => db
+      .attachments
+      .createAlias('reports__attachment_sha256__attachments__sha256');
 
   $$AttachmentsTableProcessedTableManager? get attachmentSha256 {
     final $_column = $_itemColumn<String>('attachment_sha256');
@@ -4263,10 +4250,7 @@ final class $$ReportsTableReferences
   _observationsIndexRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.observationsIndex,
-        aliasName: $_aliasNameGenerator(
-          db.reports.id,
-          db.observationsIndex.reportId,
-        ),
+        aliasName: 'reports__id__observations_index__report_id',
       );
 
   $$ObservationsIndexTableProcessedTableManager get observationsIndexRefs {
@@ -4700,7 +4684,7 @@ class $$ReportsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$ReportsTable, Report>(table),
                   $$ReportsTableReferences(db, table, e),
                 ),
               )
@@ -4760,10 +4744,11 @@ class $$ReportsTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (observationsIndexRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Report,
                           $ReportsTable,
-                          ObservationsIndexData
+                          ObservationsIndexData,
+                          $ObservationsIndexTable
                         >(
                           currentTable: table,
                           referencedTable: $$ReportsTableReferences
@@ -4774,10 +4759,8 @@ class $$ReportsTableTableManager
                                 table,
                                 p0,
                               ).observationsIndexRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.reportId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'report_id',
                           typedResults: items,
                         ),
                     ];
@@ -4867,9 +4850,7 @@ final class $$ObservationsIndexTableReferences
   );
 
   static $ProfilesTable _profileIdTable(_$AppDatabase db) =>
-      db.profiles.createAlias(
-        $_aliasNameGenerator(db.observationsIndex.profileId, db.profiles.id),
-      );
+      db.profiles.createAlias('observations_index__profile_id__profiles__id');
 
   $$ProfilesTableProcessedTableManager get profileId {
     final $_column = $_itemColumn<String>('profile_id')!;
@@ -4886,9 +4867,7 @@ final class $$ObservationsIndexTableReferences
   }
 
   static $ReportsTable _reportIdTable(_$AppDatabase db) =>
-      db.reports.createAlias(
-        $_aliasNameGenerator(db.observationsIndex.reportId, db.reports.id),
-      );
+      db.reports.createAlias('observations_index__report_id__reports__id');
 
   $$ReportsTableProcessedTableManager? get reportId {
     final $_column = $_itemColumn<String>('report_id');
@@ -5438,7 +5417,9 @@ class $$ObservationsIndexTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$ObservationsIndexTable, ObservationsIndexData>(
+                    table,
+                  ),
                   $$ObservationsIndexTableReferences(db, table, e),
                 ),
               )
@@ -5720,7 +5701,16 @@ class $$LayoutTemplatesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$LayoutTemplatesTable, LayoutTemplate>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $LayoutTemplatesTable,
+                    LayoutTemplate
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -5880,7 +5870,16 @@ class $$SyncStateTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$SyncStateTable, SyncStateData>(table),
+                  BaseReferences<_$AppDatabase, $SyncStateTable, SyncStateData>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),

@@ -42,7 +42,7 @@ void main() {
   final now = DateTime.utc(2026, 12, 15, 12);
   final yesterday = DateTime.utc(2026, 12, 14, 8, 30);
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   Future<void> bootstrap({
     HealthDataTypeRegistry? customRegistry,
