@@ -226,11 +226,8 @@ jobs:
           retention-days: 14
 
   fdroid:
-    needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 360
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -271,21 +268,25 @@ jobs:
             --out "release/VitArca-$RELEASE_TAG-fdroid.apk" \
             build/app/outputs/flutter-apk/app-release.apk
           "$apksigner" verify --print-certs "release/VitArca-$RELEASE_TAG-fdroid.apk"
-      - name: Attach the F-Droid APK to the release
+      - name: Checksum the F-Droid APK
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           cd release
           sha256sum "VitArca-$RELEASE_TAG-fdroid.apk" > "VitArca-$RELEASE_TAG-fdroid.apk.sha256"
-          gh release upload "$RELEASE_TAG" "VitArca-$RELEASE_TAG-fdroid.apk" "VitArca-$RELEASE_TAG-fdroid.apk.sha256" --clobber
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fdroid-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/vitarca-release.jks"
 
   publish:
-    needs: [build, ios]
+    needs: [build, ios, fdroid]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.ios.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -308,6 +309,7 @@ jobs:
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" release/* --clobber
+            gh release edit "$RELEASE_TAG" --draft=false
           else
             args=(--verify-tag --generate-notes --notes-file release/CHANGELOG.md --title "VitArca $RELEASE_TAG")
             if [[ "$RELEASE_TAG" == *-* ]]; then
