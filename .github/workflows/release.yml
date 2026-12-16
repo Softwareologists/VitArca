@@ -68,7 +68,7 @@ jobs:
           echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
       - name: Restore Android SDK and NDK
         id: android-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             ${{ steps.toolchain.outputs.android_home }}/ndk/${{ steps.toolchain.outputs.ndk }}
@@ -79,14 +79,14 @@ jobs:
           packages: platform-tools platforms;android-${{ steps.toolchain.outputs.sdk }} ndk;${{ steps.toolchain.outputs.ndk }}
       - name: Save Android SDK and NDK
         if: steps.android-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: |
             ${{ steps.toolchain.outputs.android_home }}/ndk/${{ steps.toolchain.outputs.ndk }}
             ${{ steps.toolchain.outputs.android_home }}/platforms/android-${{ steps.toolchain.outputs.sdk }}
           key: ${{ steps.android-cache.outputs.cache-primary-key }}
       - name: Cache Android build tools and CMake
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ${{ steps.toolchain.outputs.android_home }}/build-tools
@@ -96,7 +96,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Restore SQLCipher test library
         id: sqlcipher-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/vitarca/sqlcipher
           key: sqlcipher-ubuntu24.04-${{ runner.arch }}-4.6.1-openssl-v1
@@ -123,7 +123,7 @@ jobs:
           echo "LD_LIBRARY_PATH=$HOME/.cache/vitarca/sqlcipher/lib" >> "$GITHUB_ENV"
       - name: Save SQLCipher test library
         if: steps.sqlcipher-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: ~/.cache/vitarca/sqlcipher
           key: ${{ steps.sqlcipher-cache.outputs.cache-primary-key }}
