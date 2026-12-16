@@ -1,8 +1,9 @@
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/app/vitarca_provider_scope.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
@@ -46,13 +47,38 @@ void main() {
   });
 
   Widget buildTestApp() {
-    return ProviderScope(
+    return VitArcaProviderScope(
       overrides: [
         layoutTemplateRepositoryPortProvider.overrideWithValue(repository),
       ],
       child: const MaterialApp(home: LearnedTemplatesScreen()),
     );
   }
+
+  testWidgets(
+    'shows the load failure with a Retry button as soon as a stored template cannot be decoded',
+    (tester) async {
+      await db
+          .into(db.layoutTemplates)
+          .insert(
+            LayoutTemplatesCompanion.insert(
+              id: 'corrupt-vendor',
+              vendorName: 'Corrupt Labs',
+              layoutHash: 'corrupt-vendor-key',
+              templatePayload: Uint8List.fromList([1, 2, 3, 4]),
+              updatedAt: 0,
+            ),
+          );
+
+      await tester.pumpWidget(buildTestApp());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Corrupt Labs'), findsNothing);
+    },
+  );
 
   testWidgets(
     'displays vendor cards with nested page layouts, removes individual page layouts, resets vendors, and resets all',

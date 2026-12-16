@@ -127,7 +127,7 @@ class CloudBackupController extends AsyncNotifier<CloudBackupUiState> {
   Future<void> refresh() async {
     final service = ref.read(cloudBackupServicePortProvider);
     if (service == null) return;
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current != null) {
       state = AsyncValue.data(current.copyWith(isBusy: true));
     }
@@ -279,7 +279,7 @@ class CloudBackupController extends AsyncNotifier<CloudBackupUiState> {
   }
 
   void _setBusy() {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current != null) {
       state = AsyncValue.data(
         current.copyWith(isBusy: true, clearStatusMessage: true),

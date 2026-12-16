@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/app/vitarca_provider_scope.dart';
 import 'package:vitarca/app/theme.dart';
 import 'package:vitarca/core/normalization/unit_preferences.dart';
 import 'package:vitarca/core/widgets/brand_graphics.dart';
@@ -81,7 +82,7 @@ void main() {
     'OnboardingProfileScreen renders VitArca hero SVG and welcome copy',
     (tester) async {
       await tester.pumpWidget(
-        ProviderScope(
+        VitArcaProviderScope(
           child: MaterialApp(
             theme: AppTheme.light(),
             home: const OnboardingProfileScreen(),

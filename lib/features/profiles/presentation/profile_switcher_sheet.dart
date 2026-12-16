@@ -31,7 +31,7 @@ class _ProfileSwitcherSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final snapshot = ref.watch(profilesControllerProvider).valueOrNull;
+    final snapshot = ref.watch(profilesControllerProvider).value;
     final profiles = snapshot?.profiles ?? const <ProfileSummary>[];
     final activeId = snapshot?.activeProfile?.id;
     final theme = Theme.of(context);

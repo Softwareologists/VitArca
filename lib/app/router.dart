@@ -20,8 +20,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     previous,
     next,
   ) {
-    final prevHas = previous?.valueOrNull?.profiles.isNotEmpty;
-    final nextHas = next.valueOrNull?.profiles.isNotEmpty;
+    final prevHas = previous?.value?.profiles.isNotEmpty;
+    final nextHas = next.value?.profiles.isNotEmpty;
     if (prevHas != nextHas) {
       refreshNotifier.trigger();
     }
@@ -35,7 +35,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (profilesState.isLoading || profilesState.hasError) {
         return null;
       }
-      final snapshot = profilesState.valueOrNull;
+      final snapshot = profilesState.value;
       if (snapshot == null) return null;
 
       final hasProfiles = snapshot.profiles.isNotEmpty;

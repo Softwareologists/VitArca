@@ -83,13 +83,15 @@ class PdfReportUiState extends Equatable {
   ];
 }
 
-class PdfReportController
-    extends
-        AutoDisposeFamilyAsyncNotifier<PdfReportUiState, PdfReportInitArgs> {
+class PdfReportController extends AsyncNotifier<PdfReportUiState> {
+  PdfReportController(this.args);
+
+  final PdfReportInitArgs args;
+
   bool _disposed = false;
 
   @override
-  Future<PdfReportUiState> build(PdfReportInitArgs args) async {
+  Future<PdfReportUiState> build() async {
     _disposed = false;
     ref.onDispose(() => _disposed = true);
     final service = ref.watch(pdfReportServicePortProvider);
@@ -118,7 +120,7 @@ class PdfReportController
   }
 
   void setMode(PdfReportMode mode) {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null || current.isGenerating) return;
     state = AsyncData(
       current.copyWith(
@@ -134,7 +136,7 @@ class PdfReportController
     DateTime? customStart,
     DateTime? customEnd,
   }) {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null || current.isGenerating) return;
     state = AsyncData(
       current.copyWith(
@@ -152,7 +154,7 @@ class PdfReportController
   }
 
   void toggleSourceType(RecordSourceType sourceType) {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null || current.isGenerating) return;
     final nextSet = _toggleInclusionSet(
       current: current.filter.includedSourceTypes,
@@ -169,7 +171,7 @@ class PdfReportController
   }
 
   void toggleCanonicalCode(String code) {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null || current.isGenerating) return;
     final allCodes = {
       for (final m in current.availableFilters.metrics) m.canonicalCode,
@@ -214,7 +216,7 @@ class PdfReportController
   }
 
   void clearMetricSelection() {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null || current.isGenerating) return;
     state = AsyncData(
       current.copyWith(
@@ -226,7 +228,7 @@ class PdfReportController
   }
 
   void setOutOfRangeOnly(bool value) {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null || current.isGenerating) return;
     state = AsyncData(
       current.copyWith(
@@ -238,7 +240,7 @@ class PdfReportController
   }
 
   Future<void> generate() async {
-    final current = state.valueOrNull;
+    final current = state.value;
     final service = ref.read(pdfReportServicePortProvider);
     if (current == null || service == null || current.isGenerating) return;
 
@@ -254,7 +256,7 @@ class PdfReportController
     );
     if (_disposed) return;
 
-    final latest = state.valueOrNull ?? current;
+    final latest = state.value ?? current;
     if (latest.filter != targetFilter) {
       if (latest.isGenerating) {
         state = AsyncData(latest.copyWith(isGenerating: false));
@@ -285,7 +287,7 @@ class PdfReportController
   }
 
   Future<void> savePdf() async {
-    final current = state.valueOrNull;
+    final current = state.value;
     final report = current?.generatedReport;
     final sharePort = ref.read(pdfSharePortProvider);
     if (current == null ||
@@ -304,7 +306,7 @@ class PdfReportController
       bytes: report.bytes,
     );
     if (_disposed) return;
-    final latest = state.valueOrNull ?? current;
+    final latest = state.value ?? current;
     switch (result) {
       case Success<String?>(value: final savedPath):
         state = AsyncData(
@@ -328,7 +330,7 @@ class PdfReportController
   }
 
   Future<void> sharePdf() async {
-    final current = state.valueOrNull;
+    final current = state.value;
     final report = current?.generatedReport;
     final sharePort = ref.read(pdfSharePortProvider);
     if (current == null ||
@@ -348,7 +350,7 @@ class PdfReportController
       subject: 'VitArca ${report.data.mode.label} - ${report.data.profileName}',
     );
     if (_disposed) return;
-    final latest = state.valueOrNull ?? current;
+    final latest = state.value ?? current;
     switch (result) {
       case Success<bool>(value: final shared):
         state = AsyncData(
@@ -372,9 +374,7 @@ class PdfReportController
   }
 }
 
-final pdfReportControllerProvider =
-    AutoDisposeAsyncNotifierProviderFamily<
-      PdfReportController,
-      PdfReportUiState,
-      PdfReportInitArgs
-    >(PdfReportController.new);
+final pdfReportControllerProvider = AsyncNotifierProvider.autoDispose
+    .family<PdfReportController, PdfReportUiState, PdfReportInitArgs>(
+      PdfReportController.new,
+    );

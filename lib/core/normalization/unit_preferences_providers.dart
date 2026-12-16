@@ -31,7 +31,7 @@ class UnitPreferencesController extends AsyncNotifier<UnitPreferences> {
 
   Future<Result<void>> setDefaultSystem(UnitSystem system) async {
     final current =
-        state.valueOrNull ??
+        state.value ??
         UnitPreferences(
           defaultSystem: ref.read(deviceDefaultUnitSystemProvider),
         );
@@ -41,7 +41,7 @@ class UnitPreferencesController extends AsyncNotifier<UnitPreferences> {
 
   Future<Result<void>> setMetricUnit(String canonicalCode, String unit) async {
     final current =
-        state.valueOrNull ??
+        state.value ??
         UnitPreferences(
           defaultSystem: ref.read(deviceDefaultUnitSystemProvider),
         );
@@ -51,7 +51,7 @@ class UnitPreferencesController extends AsyncNotifier<UnitPreferences> {
 
   Future<Result<void>> clearMetricOverride(String canonicalCode) async {
     final current =
-        state.valueOrNull ??
+        state.value ??
         UnitPreferences(
           defaultSystem: ref.read(deviceDefaultUnitSystemProvider),
         );
@@ -61,7 +61,7 @@ class UnitPreferencesController extends AsyncNotifier<UnitPreferences> {
 
   Future<Result<void>> clearAllOverrides() async {
     final current =
-        state.valueOrNull ??
+        state.value ??
         UnitPreferences(
           defaultSystem: ref.read(deviceDefaultUnitSystemProvider),
         );
@@ -90,7 +90,7 @@ final unitPreferencesControllerProvider =
 
 final effectiveUnitPreferencesProvider = Provider<UnitPreferences>((ref) {
   final fallback = ref.watch(deviceDefaultUnitSystemProvider);
-  return ref.watch(unitPreferencesControllerProvider).valueOrNull ??
+  return ref.watch(unitPreferencesControllerProvider).value ??
       UnitPreferences(defaultSystem: fallback);
 });
 

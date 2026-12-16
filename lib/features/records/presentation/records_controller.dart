@@ -36,10 +36,13 @@ final recordsTimelineEntriesProvider =
       );
     });
 
-class RecordsFilterNotifier
-    extends FamilyNotifier<RecordsSearchFilter, String> {
+class RecordsFilterNotifier extends Notifier<RecordsSearchFilter> {
+  RecordsFilterNotifier(this.profileId);
+
+  final String profileId;
+
   @override
-  RecordsSearchFilter build(String arg) => const RecordsSearchFilter();
+  RecordsSearchFilter build() => const RecordsSearchFilter();
 
   void setQuery(String query) {
     state = state.copyWith(query: query);

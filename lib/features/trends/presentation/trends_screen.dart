@@ -34,7 +34,7 @@ class TrendsScreen extends StatelessWidget {
     final clinical = context.clinicalColors;
     final layout = context.layoutTokens;
 
-    final overviewData = overviewAsync.valueOrNull;
+    final overviewData = overviewAsync.value;
     final subtitleText = activeProfile == null
         ? null
         : (overviewData != null && overviewData.totalMetricCount > 0

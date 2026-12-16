@@ -12,7 +12,7 @@ class LearnedTemplatesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vendorsAsync = ref.watch(learnedTemplatesControllerProvider);
-    final vendors = vendorsAsync.valueOrNull ?? const [];
+    final vendors = vendorsAsync.value ?? const [];
 
     return Scaffold(
       appBar: AppBar(

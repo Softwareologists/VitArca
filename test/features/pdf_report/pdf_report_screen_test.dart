@@ -2,10 +2,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
+import 'package:vitarca/app/vitarca_provider_scope.dart';
 import 'package:vitarca/app/theme.dart';
 import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
@@ -156,7 +156,7 @@ void main() {
     'switches mode, toggles source filter, generates PDF, and triggers save & share',
     (tester) async {
       await tester.pumpWidget(
-        ProviderScope(
+        VitArcaProviderScope(
           overrides: [
             pdfReportServicePortProvider.overrideWithValue(pdfService),
             pdfSharePortProvider.overrideWithValue(sharePort),
@@ -214,7 +214,7 @@ void main() {
     'initializes initialMode & initialDateRange synchronously and filters metrics with toggleCanonicalCode',
     (tester) async {
       await tester.pumpWidget(
-        ProviderScope(
+        VitArcaProviderScope(
           overrides: [
             pdfReportServicePortProvider.overrideWithValue(pdfService),
             pdfSharePortProvider.overrideWithValue(sharePort),

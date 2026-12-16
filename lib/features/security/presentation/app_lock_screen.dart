@@ -31,7 +31,7 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
     if (isLockedOut && _lockoutTimer == null) {
       _lockoutTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
-        final current = ref.read(appLockControllerProvider).valueOrNull;
+        final current = ref.read(appLockControllerProvider).value;
         final currentNow = ref.read(appLockClockProvider)();
         if (current == null || !current.isLockedOutAt(currentNow)) {
           _lockoutTimer?.cancel();
@@ -100,7 +100,7 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
   @override
   Widget build(BuildContext context) {
     final lockAsync = ref.watch(appLockControllerProvider);
-    final lockState = lockAsync.valueOrNull;
+    final lockState = lockAsync.value;
     if (lockState == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
