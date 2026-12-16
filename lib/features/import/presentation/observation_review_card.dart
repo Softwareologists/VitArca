@@ -1,11 +1,15 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
 import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
 import 'package:vitarca/core/widgets/clinical_status_badge.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
-class ObservationReviewCard extends StatelessWidget {
+/// One result of the import review list. A result the matcher could not
+/// settle shows its suggested metrics with Accept and Keep separate in place of
+/// Approve, and a result still being matched shows a Checking hint.
+class ObservationReviewCard extends StatefulWidget {
   const ObservationReviewCard({
     super.key,
     required this.observation,
@@ -13,6 +17,9 @@ class ObservationReviewCard extends StatelessWidget {
     required this.onCheck,
     required this.onRemove,
     required this.onApprove,
+    required this.onAcceptMatch,
+    required this.onKeepSeparate,
+    this.displayLabel,
   });
 
   final ExtractedObservationDraft observation;
@@ -20,6 +27,20 @@ class ObservationReviewCard extends StatelessWidget {
   final VoidCallback onCheck;
   final VoidCallback onRemove;
   final VoidCallback onApprove;
+  final ValueChanged<MatchCandidate> onAcceptMatch;
+  final VoidCallback onKeepSeparate;
+  final String? displayLabel;
+
+  @override
+  State<ObservationReviewCard> createState() => _ObservationReviewCardState();
+}
+
+class _ObservationReviewCardState extends State<ObservationReviewCard> {
+  var _selectedMatch = 0;
+
+  ExtractedObservationDraft get observation => widget.observation;
+  ObservationInterpretation? get interpretation => widget.interpretation;
+  String? get displayLabel => widget.displayLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +55,10 @@ class ObservationReviewCard extends StatelessWidget {
         observation.canonicalName!.trim().toLowerCase() !=
             observation.rawLabel.trim().toLowerCase();
 
+    final suggestions = observation.matchSuggestions;
+    final selectedMatch = suggestions.isEmpty
+        ? null
+        : suggestions[_selectedMatch.clamp(0, suggestions.length - 1)];
     final valueText = _formatObservationValue(observation);
     final rangeText = _formatReferenceRange(observation);
 
@@ -58,7 +83,7 @@ class ObservationReviewCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        observation.rawLabel,
+                        displayLabel ?? observation.rawLabel,
                         style: theme.textTheme.titleMedium,
                       ),
                       if (hasNormalizedAlias) ...[
@@ -75,7 +100,9 @@ class ObservationReviewCard extends StatelessWidget {
                 if (needsAttention)
                   ClinicalStatusBadge.review(
                     colors: clinical,
-                    label: 'Check value',
+                    label: observationNeedsOnlyMatchChoice(observation)
+                        ? 'Choose match'
+                        : 'Check value',
                   )
                 else if (interpretation != null)
                   ClinicalStatusBadge.fromInterpretation(
@@ -112,6 +139,17 @@ class ObservationReviewCard extends StatelessWidget {
                   ),
               ],
             ),
+            if (selectedMatch != null) ...[
+              const SizedBox(height: 8),
+              MatchSuggestionLine(
+                candidates: suggestions,
+                selected: suggestions.indexOf(selectedMatch),
+                onSelected: (index) => setState(() => _selectedMatch = index),
+              ),
+            ] else if (observation.matchPending) ...[
+              const SizedBox(height: 8),
+              const MatchCheckingHint(),
+            ],
             if (needsAttention && observation.reviewReasons.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
@@ -140,8 +178,17 @@ class ObservationReviewCard extends StatelessWidget {
               builder: (context, constraints) {
                 final compact =
                     constraints.maxWidth <
-                    _labelledActionsWidth(context, needsAttention);
-                final canApprove = observation.hasValue ? onApprove : null;
+                    _labelledActionsWidth(
+                      context,
+                      selectedMatch != null
+                          ? const ['Accept', 'Keep separate']
+                          : needsAttention
+                          ? const ['Approve']
+                          : const [],
+                    );
+                final canApprove = observation.hasValue
+                    ? widget.onApprove
+                    : null;
                 return Row(
                   children: [
                     Expanded(
@@ -152,7 +199,36 @@ class ObservationReviewCard extends StatelessWidget {
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
-                    if (needsAttention)
+                    if (selectedMatch != null) ...[
+                      compact
+                          ? IconButton(
+                              tooltip: 'Accept',
+                              onPressed: () =>
+                                  widget.onAcceptMatch(selectedMatch),
+                              color: colors.primary,
+                              icon: const Icon(Icons.check_rounded),
+                            )
+                          : TextButton.icon(
+                              onPressed: () =>
+                                  widget.onAcceptMatch(selectedMatch),
+                              icon: const Icon(Icons.check_rounded, size: 18),
+                              label: const Text('Accept'),
+                            ),
+                      compact
+                          ? IconButton(
+                              tooltip: 'Keep separate',
+                              onPressed: widget.onKeepSeparate,
+                              icon: const Icon(Icons.link_off_rounded),
+                            )
+                          : TextButton.icon(
+                              onPressed: widget.onKeepSeparate,
+                              icon: const Icon(
+                                Icons.link_off_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Keep separate'),
+                            ),
+                    ] else if (needsAttention)
                       compact
                           ? IconButton(
                               tooltip: 'Approve',
@@ -169,11 +245,11 @@ class ObservationReviewCard extends StatelessWidget {
                     compact
                         ? IconButton.outlined(
                             tooltip: 'Check',
-                            onPressed: onCheck,
+                            onPressed: widget.onCheck,
                             icon: const Icon(Icons.fact_check_outlined),
                           )
                         : OutlinedButton.icon(
-                            onPressed: onCheck,
+                            onPressed: widget.onCheck,
                             icon: const Icon(
                               Icons.fact_check_outlined,
                               size: 17,
@@ -182,7 +258,7 @@ class ObservationReviewCard extends StatelessWidget {
                           ),
                     IconButton(
                       tooltip: 'Remove result',
-                      onPressed: onRemove,
+                      onPressed: widget.onRemove,
                       icon: Icon(Icons.delete_outline, color: colors.error),
                     ),
                   ],
@@ -195,10 +271,14 @@ class ObservationReviewCard extends StatelessWidget {
     );
   }
 
-  /// Estimates the width the action row needs with text labels on Approve
-  /// and Check, at the current text size, with the page label shown whole.
-  /// The chrome widths are the buttons' padding and icon under the app theme.
-  double _labelledActionsWidth(BuildContext context, bool withApprove) {
+  /// Estimates the width the action row needs with text labels on the
+  /// [flaggedLabels] buttons and on Check, at the current text size, with the
+  /// page label shown whole. The chrome widths are the buttons' padding and
+  /// icon under the app theme.
+  double _labelledActionsWidth(
+    BuildContext context,
+    List<String> flaggedLabels,
+  ) {
     final textTheme = Theme.of(context).textTheme;
     final scaler = MediaQuery.textScalerOf(context);
     double labelWidth(String text, TextStyle? style) {
@@ -213,7 +293,7 @@ class ObservationReviewCard extends StatelessWidget {
       return width;
     }
 
-    const approveChrome = 50;
+    const flaggedChrome = 50;
     const checkChrome = 57;
     const removeButtonWidth = 40;
     const gap = 4;
@@ -223,8 +303,8 @@ class ObservationReviewCard extends StatelessWidget {
         checkChrome +
         gap +
         removeButtonWidth;
-    if (withApprove) {
-      width += labelWidth('Approve', textTheme.labelLarge) + approveChrome;
+    for (final label in flaggedLabels) {
+      width += labelWidth(label, textTheme.labelLarge) + flaggedChrome;
     }
     return width;
   }
@@ -265,5 +345,70 @@ class ObservationReviewCard extends StatelessWidget {
       return 'Ref: $raw';
     }
     return null;
+  }
+}
+
+/// The "Looks like" line for a result with suggested metrics: one line for a
+/// single candidate, one choice chip per candidate otherwise.
+class MatchSuggestionLine extends StatelessWidget {
+  const MatchSuggestionLine({
+    super.key,
+    required this.candidates,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<MatchCandidate> candidates;
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  static String candidateLabel(MatchCandidate candidate) =>
+      candidate.panelName == null
+      ? candidate.name
+      : '${candidate.name} (${candidate.panelName})';
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    if (candidates.length == 1) {
+      return Text(
+        'Looks like: ${candidateLabel(candidates.single)}',
+        style: style,
+      );
+    }
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text('Looks like:', style: style),
+        for (var i = 0; i < candidates.length; i++)
+          ChoiceChip(
+            label: Text(candidateLabel(candidates[i])),
+            selected: i == selected,
+            onSelected: (_) => onSelected(i),
+          ),
+      ],
+    );
+  }
+}
+
+/// A small inline hint that the AI match is still running for a result.
+class MatchCheckingHint extends StatelessWidget {
+  const MatchCheckingHint({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(
+          width: 12,
+          height: 12,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        const SizedBox(width: 8),
+        Text('Checking…', style: Theme.of(context).textTheme.bodySmall),
+      ],
+    );
   }
 }

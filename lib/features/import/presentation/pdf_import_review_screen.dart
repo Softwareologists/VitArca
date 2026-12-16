@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/app/route_wrappers.dart';
+import 'package:vitarca/core/normalization/loinc_providers.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
+import 'package:vitarca/core/normalization/specimen_tag_policy.dart';
 import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/widgets/clinical_status_badge.dart';
@@ -99,8 +103,12 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Discard Import?'),
-          content: const Text(
-            'Any extracted results and edits will be discarded. Nothing has been saved.',
+          content: Text(
+            ref.read(pdfImportControllerProvider).savedMatchCount > 0
+                ? 'Any extracted results and edits will be discarded. The '
+                      'test name matches you chose stay saved.'
+                : 'Any extracted results and edits will be discarded. '
+                      'Nothing has been saved.',
           ),
           actions: [
             TextButton(
@@ -188,6 +196,34 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
           ),
         ),
       );
+  }
+
+  Future<void> _acceptMatch(
+    ExtractedObservationDraft obs,
+    MatchCandidate candidate,
+  ) => _finishMatchDecision(
+    ref
+        .read(pdfImportControllerProvider.notifier)
+        .acceptMatch(obs.id, candidate),
+  );
+
+  Future<void> _keepSeparate(ExtractedObservationDraft obs) =>
+      _finishMatchDecision(
+        ref.read(pdfImportControllerProvider.notifier).keepSeparate(obs.id),
+      );
+
+  Future<void> _finishMatchDecision(Future<bool> saving) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = await saving;
+    if (saved) {
+      if (mounted) unawaited(refreshAfterHealthDataImport(ref));
+    } else {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text("Couldn't save the match")),
+        );
+    }
   }
 
   void _removeObservation(ExtractedObservationDraft obs) {
@@ -405,6 +441,12 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
     final visibleObservations = state.filterLowConfidenceOnly
         ? draft.observations.where(observationNeedsAttention).toList()
         : draft.observations;
+    final tagPolicy = SpecimenTagPolicy(
+      observed: [
+        for (final obs in draft.observations) (obs.rawLabel, obs.specimen),
+      ],
+      knowledgeBase: ref.watch(loincKnowledgeBaseProvider).value,
+    );
 
     return ListView(
       padding: EdgeInsets.fromLTRB(
@@ -476,10 +518,13 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
             ObservationReviewCard(
               key: ValueKey(obs.id),
               observation: obs,
+              displayLabel: tagPolicy.label(obs.rawLabel, obs.specimen),
               interpretation: controller.evaluateInterpretation(obs),
               onCheck: () => _openCheckPage(obs),
               onRemove: () => _removeObservation(obs),
               onApprove: () => _approveObservation(obs),
+              onAcceptMatch: (candidate) => _acceptMatch(obs, candidate),
+              onKeepSeparate: () => _keepSeparate(obs),
             ),
             const SizedBox(height: 10),
           ],

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/core/normalization/loinc_providers.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
@@ -412,6 +413,25 @@ class SettingsTab extends ConsumerWidget {
       },
       onOpenLocalBackup: () => context.push('/settings/backup'),
       onOpenHealthSync: () => context.push('/settings/health-sync'),
+      onOpenMatchRules: () => context.push('/settings/match-rules'),
+      loincVersion: ref.watch(loincKnowledgeBaseProvider).value?.version,
+      onOpenLoincNotice: () async {
+        final notice = await ref.read(loincNoticeProvider.future);
+        if (!context.mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('LOINC'),
+            content: SingleChildScrollView(child: Text(notice)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

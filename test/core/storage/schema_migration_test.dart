@@ -1,0 +1,155 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
+import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/match_rule_repository.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:vitarca/core/storage/compressed_payload_codec.dart';
+import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/utils/result.dart';
+
+import '../../support/host_sqlcipher.dart';
+import '../../support/host_zstd_codec.dart';
+
+void main() {
+  setUpAll(verifyHostSqlCipher);
+
+  test('migrates a version 2 database without changing stored codes', () async {
+    final tempDir = await Directory.systemTemp.createTemp('vitarca_v3_mig_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final file = File(p.join(tempDir.path, 'mig.db'));
+    const passphrase = 'v3-migration-key';
+    const lab = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'City Lab',
+    );
+
+    final v2 = AppDatabase(
+      await openEncryptedExecutor(
+        file: file,
+        passphrase: passphrase,
+        runInBackground: false,
+      ),
+    );
+    final repo = DriftFhirRecordRepository(
+      db: v2,
+      payloadCodec: CompressedPayloadCodec(HostZstdCompressionCodec()),
+      normalizer: MetricNormalizer(),
+    );
+    await repo.savePatient(
+      const FhirPatient(id: 'p1', displayName: 'Aarav', provenance: lab),
+    );
+    await repo.saveDiagnosticReport(
+      report: FhirDiagnosticReport(
+        id: 'r1',
+        patientId: 'p1',
+        title: 'Urine Routine',
+        effectiveDateTime: DateTime.utc(2026, 3, 1),
+        observationIds: const ['o-urine-glucose'],
+        provenance: lab,
+      ),
+      observations: [
+        FhirObservation(
+          id: 'o-urine-glucose',
+          patientId: 'p1',
+          code: const FhirCodeableConcept(text: 'Glucose'),
+          effectiveDateTime: DateTime.utc(2026, 3, 1),
+          valueQuantity: const FhirQuantity(value: 0, unit: 'mg/dL'),
+          provenance: lab,
+        ),
+      ],
+    );
+    await v2.customStatement(
+      'ALTER TABLE observations_index DROP COLUMN specimen;',
+    );
+    await v2.customStatement(
+      'ALTER TABLE observations_index DROP COLUMN panel_name;',
+    );
+    await v2.customStatement('DROP TABLE metric_match_rules;');
+    await v2.customStatement('PRAGMA user_version = 2;');
+    await v2.close();
+
+    final v3 = AppDatabase(
+      await openEncryptedExecutor(
+        file: file,
+        passphrase: passphrase,
+        runInBackground: false,
+      ),
+    );
+    addTearDown(v3.close);
+
+    final row = await v3.select(v3.observationsIndex).getSingle();
+    expect(row.canonicalCode, '2345-7');
+    expect(row.specimen, isNull);
+    expect(row.panelName, isNull);
+    expect(await v3.select(v3.metricMatchRules).get(), isEmpty);
+  });
+
+  test(
+    'keeps saved test name matches when a version 4 database upgrades',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('vitarca_v5_mig_');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final file = File(p.join(tempDir.path, 'mig.db'));
+      const passphrase = 'v5-migration-key';
+
+      final v4 = AppDatabase(
+        await openEncryptedExecutor(
+          file: file,
+          passphrase: passphrase,
+          runInBackground: false,
+        ),
+      );
+      await v4.customStatement('DROP TABLE metric_match_rules;');
+      await v4.customStatement(
+        'CREATE TABLE metric_match_rules (id TEXT NOT NULL PRIMARY KEY, '
+        'normalized_label TEXT NOT NULL, specimen TEXT NOT NULL, '
+        'target_code TEXT NULL, target_name TEXT NULL, decision TEXT NOT NULL, '
+        'source TEXT NOT NULL, created_at INTEGER NOT NULL, '
+        'UNIQUE(normalized_label, specimen));',
+      );
+      await v4.customStatement(
+        "INSERT INTO metric_match_rules VALUES ('rule-1', 'hemoglobin total', "
+        "'blood', '718-7', 'Hemoglobin', 'accept', 'fuzzy', 0);",
+      );
+      await v4.customStatement('PRAGMA user_version = 4;');
+      await v4.close();
+
+      final v5 = AppDatabase(
+        await openEncryptedExecutor(
+          file: file,
+          passphrase: passphrase,
+          runInBackground: false,
+        ),
+      );
+      addTearDown(v5.close);
+
+      final repository = MatchRuleRepository(v5);
+      final saved = await repository.saveRule(
+        MatchRule(
+          id: 'rule-2',
+          normalizedLabel: 'glucose random',
+          printedLabel: 'Glucose Random',
+          specimen: Specimen.blood,
+          decision: MatchDecision.separate,
+          source: MatchSource.fuzzy,
+          createdAt: DateTime.utc(2026, 12, 16),
+        ),
+      );
+      expect(saved, isA<Success<void>>());
+      final rules =
+          (await repository.listRules() as Success<List<MatchRule>>).value;
+      expect(
+        {for (final r in rules) r.normalizedLabel: r.printedLabel},
+        {'hemoglobin total': null, 'glucose random': 'Glucose Random'},
+      );
+    },
+  );
+}

@@ -2,7 +2,12 @@ import 'package:equatable/equatable.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
 import 'package:vitarca/core/normalization/metric_catalog.dart';
+import 'package:vitarca/core/normalization/section_classifier.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:vitarca/core/normalization/status_interpretation.dart';
+import 'package:vitarca/core/normalization/ucum_converter.dart';
 import 'package:vitarca/core/utils/result.dart';
 
 enum ValueNormalizationStatus {
@@ -21,6 +26,12 @@ enum ValueNormalizationStatus {
     }
     return ValueNormalizationStatus.normalized;
   }
+}
+
+/// Lowercases a test name and collapses everything but letters and digits to
+/// single spaces, the form every name lookup compares.
+String normalizeMetricLabel(String label) {
+  return label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
 }
 
 class UnitInferenceResult extends Equatable {
@@ -64,6 +75,17 @@ class UnitNormalizer {
     'ml/min/1.73m^2': 'mL/min/1.73m2',
     'u/l': 'U/L',
     'iu/l': 'U/L',
+    'ng/ml': 'ng/mL',
+    'pg/ml': 'pg/mL',
+    'ug/dl': 'ug/dL',
+    'mg/l': 'mg/L',
+    'fl': 'fL',
+    '10^6/ul': '10*6/uL',
+    '10*6/ul': '10*6/uL',
+    'x10^6/ul': '10*6/uL',
+    '10*12/l': '10*12/L',
+    'mm/h': 'mm/h',
+    'mm/hr': 'mm/h',
     'mmhg': 'mm[Hg]',
     'mm[hg]': 'mm[Hg]',
     '/min': '/min',
@@ -104,6 +126,8 @@ class NormalizedObservation extends Equatable {
     this.originalValue,
     this.originalUnit,
     this.normalizationStatus = ValueNormalizationStatus.normalized,
+    this.specimen,
+    this.sectionPanel,
   });
 
   final FhirObservation observation;
@@ -117,9 +141,13 @@ class NormalizedObservation extends Equatable {
   final double? originalValue;
   final String? originalUnit;
   final ValueNormalizationStatus normalizationStatus;
+  final Specimen? specimen;
+  final String? sectionPanel;
 
   @override
   List<Object?> get props => [
+    specimen,
+    sectionPanel,
     observation,
     canonicalCode,
     canonicalDisplayName,
@@ -135,8 +163,9 @@ class NormalizedObservation extends Equatable {
 }
 
 class MetricNormalizer {
-  MetricNormalizer({List<MetricDefinition>? catalog})
-    : _definitions = catalog ?? MetricCatalog.builtIn {
+  MetricNormalizer({List<MetricDefinition>? catalog, MatchRuleBook? matchRules})
+    : _definitions = catalog ?? MetricCatalog.builtIn,
+      matchRules = matchRules ?? MatchRuleBook() {
     for (final def in _definitions) {
       _byLoinc[def.loincCode.toLowerCase()] = def;
       _byAlias[_normalizeLabel(def.canonicalName)] = def;
@@ -148,6 +177,8 @@ class MetricNormalizer {
 
   static const String loincSystem = 'http://loinc.org';
 
+  /// The user's test name match rules; they win over every built-in match.
+  final MatchRuleBook matchRules;
   final List<MetricDefinition> _definitions;
   final Map<String, MetricDefinition> _byLoinc = {};
   final Map<String, MetricDefinition> _byAlias = {};
@@ -155,6 +186,8 @@ class MetricNormalizer {
   MetricDefinition? definitionForCode(String canonicalCode) {
     return _byLoinc[canonicalCode.toLowerCase()];
   }
+
+  List<MetricDefinition> get definitions => List.unmodifiable(_definitions);
 
   List<String> aliasesForCode(String canonicalCode) {
     final def = definitionForCode(canonicalCode);
@@ -185,17 +218,37 @@ class MetricNormalizer {
     return matches;
   }
 
-  MetricDefinition? resolveMetric(String rawLabel) {
+  /// Resolves a printed test name or code to a catalog metric. A name only
+  /// matches a metric measured in [specimen]; an unknown specimen counts as
+  /// blood, as reports without sections are blood panels.
+  MetricDefinition? resolveMetric(
+    String rawLabel, {
+    Specimen specimen = Specimen.unknown,
+  }) {
     final trimmedLower = rawLabel.trim().toLowerCase();
     if (trimmedLower.isEmpty) return null;
     final byExactLoinc = _byLoinc[trimmedLower];
     if (byExactLoinc != null) return byExactLoinc;
     final normalized = _normalizeLabel(rawLabel);
     if (normalized.isEmpty) return null;
-    return _byLoinc[normalized] ?? _byAlias[normalized];
+    final byCode = _byLoinc[normalized];
+    if (byCode != null) return byCode;
+    final byAlias = _byAlias[normalized];
+    if (byAlias == null || !matchesSpecimen(byAlias, specimen)) return null;
+    return byAlias;
   }
 
-  MetricDefinition? resolveCode(FhirCodeableConcept concept) {
+  static bool matchesSpecimen(MetricDefinition definition, Specimen specimen) {
+    final defined = definition.specimen;
+    if (defined == null) return true;
+    final effective = specimen == Specimen.unknown ? Specimen.blood : specimen;
+    return defined == effective;
+  }
+
+  MetricDefinition? resolveCode(
+    FhirCodeableConcept concept, {
+    Specimen specimen = Specimen.unknown,
+  }) {
     for (final coding in concept.coding) {
       if (coding.system == loincSystem) {
         final match = _byLoinc[coding.code.toLowerCase()];
@@ -203,12 +256,12 @@ class MetricNormalizer {
       }
     }
     if (concept.text != null) {
-      final byText = resolveMetric(concept.text!);
+      final byText = resolveMetric(concept.text!, specimen: specimen);
       if (byText != null) return byText;
     }
     for (final coding in concept.coding) {
       if (coding.display != null) {
-        final byDisplay = resolveMetric(coding.display!);
+        final byDisplay = resolveMetric(coding.display!, specimen: specimen);
         if (byDisplay != null) return byDisplay;
       }
     }
@@ -233,29 +286,59 @@ class MetricNormalizer {
     if (from == to) return Success(value);
 
     final toCanonical = def.toCanonicalConverters[from];
-    if (toCanonical == null) {
-      return Failure(
-        ValidationFailure(
-          'Unsupported source unit "$fromUnit" for ${def.canonicalName}.',
-        ),
+    final double canonicalValue;
+    if (toCanonical != null) {
+      canonicalValue = toCanonical(value);
+    } else {
+      final viaUcum = convertUnits(
+        value: value,
+        from: from,
+        to: def.canonicalUnit,
+        molarMassGPerMol: def.molarMassGPerMol,
       );
+      if (viaUcum is! Success<double>) {
+        return Failure(
+          ValidationFailure(
+            'Unsupported source unit "$fromUnit" for ${def.canonicalName}.',
+          ),
+        );
+      }
+      canonicalValue = viaUcum.value;
     }
-    final canonicalValue = toCanonical(value);
 
     if (to == def.canonicalUnit) {
       return Success(canonicalValue);
     }
 
     final fromCanonical = def.fromCanonicalConverters[to];
-    if (fromCanonical == null) {
-      return Failure(
-        ValidationFailure(
-          'Unsupported target unit "$toUnit" for ${def.canonicalName}.',
-        ),
-      );
-    }
-    return Success(fromCanonical(canonicalValue));
+    if (fromCanonical != null) return Success(fromCanonical(canonicalValue));
+    final viaUcum = convertUnits(
+      value: canonicalValue,
+      from: def.canonicalUnit,
+      to: to,
+      molarMassGPerMol: def.molarMassGPerMol,
+    );
+    if (viaUcum is Success<double>) return viaUcum;
+    return Failure(
+      ValidationFailure(
+        'Unsupported target unit "$toUnit" for ${def.canonicalName}.',
+      ),
+    );
   }
+
+  /// Converts between units of the same kind through [UcumConverter], for
+  /// tests outside the catalog and units the catalog lists no converter for.
+  Result<double> convertUnits({
+    required double value,
+    required String from,
+    required String to,
+    double? molarMassGPerMol,
+  }) => const UcumConverter().convert(
+    value,
+    from: from,
+    to: to,
+    molarMassGPerMol: molarMassGPerMol,
+  );
 
   ObservationInterpretation evaluateInterpretation({
     required double value,
@@ -275,17 +358,47 @@ class MetricNormalizer {
   }
 
   NormalizedObservation normalizeObservation(FhirObservation observation) {
-    final definition = resolveCode(observation.code);
+    final specimen = observation.specimen ?? Specimen.unknown;
     final fallbackLabel =
         observation.code.text ??
         (observation.code.coding.isNotEmpty
             ? (observation.code.coding.first.display ??
                   observation.code.coding.first.code)
             : 'unknown');
+    final rule = matchRules.lookup(fallbackLabel, specimen);
+    final ruleTarget = rule?.decision == MatchDecision.accept
+        ? rule!.targetCode
+        : null;
+    final MetricDefinition? definition;
+    FhirCoding? outsideCatalog;
+    if (rule?.decision == MatchDecision.separate) {
+      definition = null;
+    } else if (ruleTarget != null) {
+      definition = definitionForCode(ruleTarget);
+    } else {
+      definition = resolveCode(observation.code, specimen: specimen);
+      if (definition == null) {
+        for (final coding in observation.code.coding) {
+          if (coding.system == loincSystem &&
+              coding.code.isNotEmpty &&
+              !coding.code.startsWith('custom:')) {
+            outsideCatalog = coding;
+            break;
+          }
+        }
+      }
+    }
 
     final canonicalCode =
-        definition?.loincCode ?? _customCodeForLabel(fallbackLabel);
-    final canonicalName = definition?.canonicalName ?? fallbackLabel;
+        definition?.loincCode ??
+        ruleTarget ??
+        outsideCatalog?.code ??
+        customCodeForLabel(fallbackLabel, specimen);
+    final canonicalName =
+        definition?.canonicalName ??
+        (ruleTarget != null ? rule!.targetName : null) ??
+        outsideCatalog?.display ??
+        fallbackLabel;
 
     final quantity = observation.valueQuantity;
     final double? originalValue = quantity?.value;
@@ -301,6 +414,20 @@ class MetricNormalizer {
 
     if (quantity == null) {
       normalizationStatus = ValueNormalizationStatus.qualitative;
+      final text = observation.valueString;
+      if (interpretation == null && text != null) {
+        interpretation = interpretStatus(
+          value: text,
+          referenceText: observation.referenceRange.isEmpty
+              ? null
+              : observation.referenceRange.first.text,
+          expectedStatus: expectedStatusOf(
+            label: fallbackLabel,
+            specimen: specimen,
+            catalogExpected: definition?.expectedStatus,
+          ),
+        );
+      }
     } else if (definition != null) {
       if (rawUnit.isEmpty) {
         normalizationStatus = ValueNormalizationStatus.missingUnit;
@@ -311,7 +438,13 @@ class MetricNormalizer {
           fromUnit: rawUnit,
           toUnit: definition.canonicalUnit,
         );
-        if (converted is Success<double>) {
+        final possible =
+            converted is Success<double> &&
+            (definition.supportedUnits.contains(
+                  UnitNormalizer.canonicalize(rawUnit),
+                ) ||
+                definition.isPossible(converted.value));
+        if (converted is Success<double> && possible) {
           normalizationStatus = ValueNormalizationStatus.normalized;
           normValue = converted.value;
           normUnit = definition.canonicalUnit;
@@ -383,8 +516,9 @@ class MetricNormalizer {
 
     var enrichedCode = observation.code;
     if (definition != null &&
+        ruleTarget == null &&
         !observation.code.coding.any(
-          (c) => c.system == loincSystem && c.code == definition.loincCode,
+          (c) => c.system == loincSystem && c.code == definition!.loincCode,
         )) {
       enrichedCode = FhirCodeableConcept(
         coding: [
@@ -416,6 +550,10 @@ class MetricNormalizer {
       originalValue: originalValue,
       originalUnit: originalUnit,
       normalizationStatus: normalizationStatus,
+      specimen: observation.specimen,
+      sectionPanel: const SectionClassifier()
+          .classify(observation.sectionHeading)
+          ?.panelName,
     );
   }
 
@@ -598,15 +736,23 @@ class MetricNormalizer {
     return distinctCandidates;
   }
 
-  static String _normalizeLabel(String label) {
-    return label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
-  }
+  static String _normalizeLabel(String label) => normalizeMetricLabel(label);
 
-  static String _customCodeForLabel(String label) {
+  /// The code for a test outside the catalog. Results from urine, stool and
+  /// other non-blood specimens carry the specimen, so they never share a code
+  /// with a blood test of the same name.
+  static String customCodeForLabel(
+    String label, [
+    Specimen specimen = Specimen.unknown,
+  ]) {
     final slug = label
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
         .replaceAll(RegExp(r'^_+|_+$'), '');
-    return 'custom:${slug.isEmpty ? 'unknown' : slug}';
+    final name = slug.isEmpty ? 'unknown' : slug;
+    return switch (specimen) {
+      Specimen.blood || Specimen.unknown => 'custom:$name',
+      _ => 'custom:${specimen.wireValue}:$name',
+    };
   }
 }

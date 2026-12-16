@@ -547,6 +547,8 @@ class FhirBundleService {
       interpretation: obs.interpretation,
       status: obs.status,
       category: obs.category,
+      specimen: obs.specimen,
+      sectionHeading: obs.sectionHeading,
       provenance: obs.provenance,
     );
   }
@@ -568,6 +570,8 @@ class FhirBundleService {
       interpretation: obs.interpretation,
       status: obs.status,
       category: obs.category,
+      specimen: obs.specimen,
+      sectionHeading: obs.sectionHeading,
       provenance: obs.provenance,
     );
   }

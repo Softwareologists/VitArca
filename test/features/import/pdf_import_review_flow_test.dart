@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,12 +11,17 @@ import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/match_rule_providers.dart';
+import 'package:vitarca/core/normalization/match_rule_repository.dart';
+import 'package:vitarca/core/normalization/match_rule_service.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
 import 'package:vitarca/core/storage/attachment_blob_store.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
 import 'package:vitarca/features/import/presentation/observation_review_card.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
@@ -162,7 +168,10 @@ void main() {
     );
   }
 
-  Future<void> pumpFlaggedImport(WidgetTester tester) async {
+  Future<void> pumpFlaggedImport(
+    WidgetTester tester, {
+    ReportExtractor? extractor,
+  }) async {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -194,7 +203,7 @@ void main() {
     final flaggedWorkflow = ReportImportWorkflowService(
       pdfIngestionService: ingestionService,
       parsingPipeline: ParsingPipeline(
-        extractors: [_StubFlaggedExtractor()],
+        extractors: [extractor ?? _StubFlaggedExtractor()],
         minConfidenceThreshold: 0.1,
       ),
       draftToFhirMapper: DraftToFhirMapper(normalizer),
@@ -220,6 +229,13 @@ void main() {
           pdfFilePickerPortProvider.overrideWithValue(picker),
           reportImportWorkflowServicePortProvider.overrideWithValue(
             flaggedWorkflow,
+          ),
+          matchRuleServiceProvider.overrideWithValue(
+            MatchRuleService(
+              repository: MatchRuleRepository(db),
+              normalizer: normalizer,
+              reindex: ({normalizedLabel}) async => const Success(0),
+            ),
           ),
         ],
         child: const VitArcaApp(),
@@ -883,6 +899,53 @@ void main() {
     },
   );
 
+  testWidgets('accepts a suggested match from the card', (tester) async {
+    await pumpFlaggedImport(tester, extractor: _StubSuggestionExtractor());
+
+    expect(
+      find.text('Looks like: Creatinine (Kidney Function)'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Approve'), findsNothing);
+    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Choose match'), findsOneWidget);
+    expect(find.text('Check value'), findsNothing);
+
+    await tester.tap(find.byTooltip('Accept'));
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ObservationReviewCard)),
+    );
+    final row = container
+        .read(pdfImportControllerProvider)
+        .draft!
+        .observations
+        .single;
+    expect(row.canonicalCode, '2160-0');
+    expect(find.textContaining('Looks like'), findsNothing);
+    expect(observationNeedsAttention(row), isFalse);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nothing has been saved'), findsNothing);
+    expect(find.textContaining('matches you chose stay saved'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Discard'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    final matchesRow = find.byKey(const ValueKey('settings_match_rules_row'));
+    await tester.scrollUntilVisible(
+      matchesRow,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(matchesRow);
+    await tester.pumpAndSettle();
+    expect(find.text('Serum Creat'), findsOneWidget);
+  });
+
   testWidgets(
     'asks before discarding unsaved Check page edits and closes after saving an unflagged result',
     (tester) async {
@@ -928,6 +991,50 @@ void main() {
       expect(find.text('93 mg/dL'), findsOneWidget);
     },
   );
+}
+
+class _StubSuggestionExtractor implements ReportExtractor {
+  @override
+  String get extractorId => 'stub_suggestion';
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  ExtractionStrategy get strategy => ExtractionStrategy.localLlm;
+
+  @override
+  Future<Result<ParsedReportDraft>> extract(
+    IngestedPdfDocument document,
+  ) async {
+    return Success(
+      ParsedReportDraft(
+        reportTitle: 'Apollo Checkup',
+        vendorName: 'Apollo Diagnostics',
+        reportDate: DateTime.utc(2026, 10, 1),
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.9,
+        observations: const [
+          ExtractedObservationDraft(
+            id: 'obs-1',
+            rawLabel: 'Serum Creat',
+            numericValue: 0.9,
+            unit: 'mg/dL',
+            confidence: 0.95,
+            sourcePage: 1,
+            matchSuggestions: [
+              MatchCandidate(
+                code: '2160-0',
+                name: 'Creatinine',
+                panelName: 'Kidney Function',
+                tier: MatchTier.fuzzy,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _StubFlaggedExtractor implements ReportExtractor {

@@ -6,9 +6,16 @@ import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
 bool observationNeedsAttention(ExtractedObservationDraft obs) {
+  if (obs.matchSuggestions.isNotEmpty) return true;
   if (obs.userConfirmed) return false;
   return obs.needsReview || obs.confidence < 0.75 || !obs.hasValue;
 }
+
+/// True when the entry is flagged only because it has match suggestions to
+/// accept or keep separate, and its value itself needs no check.
+bool observationNeedsOnlyMatchChoice(ExtractedObservationDraft obs) =>
+    obs.matchSuggestions.isNotEmpty &&
+    !observationNeedsAttention(obs.copyWith(matchSuggestions: const []));
 
 /// Returns the id of the first entry after [currentId] that needs attention,
 /// in list order. With [wrap], the search continues from the start of the

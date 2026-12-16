@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/app/route_wrappers.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
 import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/presentation/observation_edit_form.dart';
+import 'package:vitarca/features/import/presentation/observation_review_card.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
 import 'package:vitarca/features/import/presentation/source_page_view.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
@@ -48,6 +53,7 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
   var _formKey = GlobalKey<ObservationEditFormState>();
   var _dirty = false;
   var _confirmingClose = false;
+  var _selectedMatch = 0;
 
   @override
   void initState() {
@@ -63,6 +69,7 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
       _currentId = id;
       _formKey = GlobalKey<ObservationEditFormState>();
       _dirty = false;
+      _selectedMatch = 0;
     });
   }
 
@@ -81,6 +88,32 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
         .approveObservation(_currentId);
     _advance();
   }
+
+  Future<void> _finishMatchDecision(Future<bool> saving) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = await saving;
+    if (!mounted) return;
+    if (!saved) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text("Couldn't save the match")),
+        );
+      return;
+    }
+    unawaited(refreshAfterHealthDataImport(ref));
+    _advance();
+  }
+
+  void _acceptMatch(MatchCandidate candidate) => _finishMatchDecision(
+    ref
+        .read(pdfImportControllerProvider.notifier)
+        .acceptMatch(_currentId, candidate),
+  );
+
+  void _keepSeparate() => _finishMatchDecision(
+    ref.read(pdfImportControllerProvider.notifier).keepSeparate(_currentId),
+  );
 
   void _save() {
     final input = _formKey.currentState?.validateAndBuild();
@@ -144,6 +177,10 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
     if (obs == null) return const Scaffold();
 
     final needsAttention = observationNeedsAttention(obs);
+    final suggestions = obs.matchSuggestions;
+    final selectedMatch = suggestions.isEmpty
+        ? null
+        : suggestions[_selectedMatch.clamp(0, suggestions.length - 1)];
     final (:position, :total) = flaggedPosition(all, _currentId);
     final counter = total == 0
         ? null
@@ -213,6 +250,18 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
+                if (selectedMatch != null) ...[
+                  MatchSuggestionLine(
+                    candidates: suggestions,
+                    selected: suggestions.indexOf(selectedMatch),
+                    onSelected: (index) =>
+                        setState(() => _selectedMatch = index),
+                  ),
+                  const SizedBox(height: 4),
+                ] else if (obs.matchPending) ...[
+                  const MatchCheckingHint(),
+                  const SizedBox(height: 4),
+                ],
                 if (_dirty)
                   Text(
                     'Save or cancel to move on',
@@ -234,7 +283,23 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: 8,
                         children: [
-                          if (needsAttention)
+                          if (selectedMatch != null) ...[
+                            TextButton.icon(
+                              onPressed: _dirty
+                                  ? null
+                                  : () => _acceptMatch(selectedMatch),
+                              icon: const Icon(Icons.check_rounded, size: 18),
+                              label: const Text('Accept'),
+                            ),
+                            TextButton.icon(
+                              onPressed: _dirty ? null : _keepSeparate,
+                              icon: const Icon(
+                                Icons.link_off_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Keep separate'),
+                            ),
+                          ] else if (needsAttention)
                             TextButton.icon(
                               onPressed: _dirty || !obs.hasValue
                                   ? null

@@ -4,8 +4,12 @@ import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
 import 'package:vitarca/core/normalization/clinical_panel_order.dart';
+import 'package:vitarca/core/normalization/custom_unit_alignment.dart';
+import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
 import 'package:vitarca/core/normalization/metric_display_formatter.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/specimen_tag_policy.dart';
+import 'package:vitarca/core/normalization/status_vocabulary.dart';
 import 'package:vitarca/core/normalization/unit_preferences.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/trends/domain/trend_models.dart';
@@ -15,12 +19,14 @@ class TrendsService {
     required this.recordRepository,
     required this.metricNormalizer,
     required this.formatter,
+    this.knowledgeBase,
     DateTime Function()? nowProvider,
   }) : _nowProvider = nowProvider ?? DateTime.now;
 
   final FhirRecordRepository recordRepository;
   final MetricNormalizer metricNormalizer;
   final MetricDisplayFormatter formatter;
+  final LoincKnowledgeBase? knowledgeBase;
   final DateTime Function() _nowProvider;
 
   Future<Result<TrendsOverviewData>> loadTrendsOverview({
@@ -43,12 +49,20 @@ class TrendsService {
           .add(obs);
     }
 
+    final tagPolicy = SpecimenTagPolicy(
+      observed: [
+        for (final obs in observations)
+          (obs.canonicalDisplayName, obs.specimen),
+      ],
+      knowledgeBase: knowledgeBase,
+    );
     final allCards = <TrendMetricCardData>[];
     for (final entry in grouped.entries) {
       final card = _buildCardData(
         canonicalCode: entry.key,
         observations: entry.value,
         preferences: preferences,
+        tagPolicy: tagPolicy,
       );
       allCards.add(card);
     }
@@ -127,22 +141,37 @@ class TrendsService {
       );
 
     final def = metricNormalizer.definitionForCode(canonicalCode);
-    final displayName =
-        def?.canonicalName ?? sortedObs.last.canonicalDisplayName;
-    final panelName = def?.panelName ?? kFallbackPanelName;
+    final overviewsResult = await recordRepository.listMetricSeriesOverviews(
+      profileId,
+    );
+    final overviews = overviewsResult is Success<List<ProfileMetricOverview>>
+        ? overviewsResult.value
+        : const <ProfileMetricOverview>[];
+    final tagPolicy = SpecimenTagPolicy(
+      observed: [
+        for (final overview in overviews)
+          (overview.displayName, overview.specimen),
+      ],
+      knowledgeBase: knowledgeBase,
+    );
+    final latestObs = sortedObs.last;
+    final displayName = tagPolicy.label(
+      def?.canonicalName ?? latestObs.canonicalDisplayName,
+      latestObs.specimen,
+    );
+    final panelName = resolvePanelName(
+      definition: def,
+      sectionPanel: latestObs.sectionPanel,
+      loincClass: knowledgeBase?.byCode(canonicalCode)?.loincClass,
+    );
     final availableUnits = def != null ? def.supportedUnits : const <String>[];
 
     String? anchorCustomUnit;
+    var seriesObs = sortedObs;
     if (def == null) {
-      for (final item in sortedObs.reversed) {
-        if (item.normalizationStatus == ValueNormalizationStatus.normalized &&
-            item.normalizedValue != null &&
-            item.normalizedUnit != null &&
-            item.normalizedUnit!.trim().isNotEmpty) {
-          anchorCustomUnit = item.normalizedUnit!.trim();
-          break;
-        }
-      }
+      final aligned = alignCustomUnits(sortedObs, metricNormalizer);
+      anchorCustomUnit = aligned.unit;
+      seriesObs = aligned.items;
     }
 
     final activeUnit = def != null
@@ -161,7 +190,7 @@ class TrendsService {
     final distinctSources = <String>{};
     final distinctOriginalUnits = <String>{};
 
-    for (final item in sortedObs) {
+    for (final item in seriesObs) {
       final obs = item.observation;
       distinctSources.add(obs.provenance.sourceName);
       final reportId = obs.reportId;
@@ -173,6 +202,30 @@ class TrendsService {
         final valueText = (rawText != null && rawText.isNotEmpty)
             ? rawText
             : '—';
+        final countRange = rawText == null
+            ? null
+            : StatusVocabulary.parse(rawText);
+        if (countRange != null && countRange.isCountRange) {
+          allPoints.add(
+            TrendDataPoint(
+              observationId: obs.id,
+              date: obs.effectiveDateTime,
+              value: countRange.midpoint!,
+              formattedValue: countRange.printed,
+              unit: '',
+              status: TrendPointStatus.noRange,
+              sourceType: obs.provenance.sourceType,
+              sourceName: obs.provenance.sourceName,
+              wasConverted: false,
+              reportedDisplay: countRange.printed,
+              labRangeDisplay: _formatLabReportedRange(obs, canonicalCode),
+              reportId: reportId,
+              reportTitle: reportTitle,
+              interpretation: item.interpretation,
+            ),
+          );
+          continue;
+        }
         final expectedText = obs.referenceRange.isNotEmpty
             ? obs.referenceRange.first.text?.trim()
             : null;
@@ -225,7 +278,8 @@ class TrendsService {
             rawValueDisplay: rawValDisplay,
             reason: activeUnit.isEmpty
                 ? 'Unit "$unitLabel" cannot be converted'
-                : 'Unit "$unitLabel" can\'t be converted to $activeUnit',
+                : 'Unit "$unitLabel" can\'t be shown in $activeUnit — check the '
+                      'report',
             sourceType: obs.provenance.sourceType,
             sourceName: obs.provenance.sourceName,
             reportId: reportId,
@@ -296,7 +350,47 @@ class TrendsService {
       );
     }
 
-    final kind = allPoints.isNotEmpty
+    List<String>? gradeLabels;
+    if (allPoints.isEmpty && qualitativeReadings.isNotEmpty) {
+      final readings = [
+        for (final q in qualitativeReadings)
+          StatusVocabulary.parse(q.valueText),
+      ];
+      final scale = readings.contains(null)
+          ? null
+          : StatusVocabulary.sharedScale(readings.whereType<StatusReading>());
+      if (scale != null) {
+        gradeLabels = StatusVocabulary.scaleTerms(scale);
+        for (var i = 0; i < qualitativeReadings.length; i++) {
+          final q = qualitativeReadings[i];
+          allPoints.add(
+            TrendDataPoint(
+              observationId: q.observationId,
+              date: q.date,
+              value: readings[i]!.ranks[scale]!.toDouble(),
+              formattedValue: q.valueText,
+              unit: '',
+              status: q.isFlagged
+                  ? TrendPointStatus.high
+                  : TrendPointStatus.normal,
+              sourceType: q.sourceType,
+              sourceName: q.sourceName,
+              wasConverted: false,
+              reportedDisplay: q.valueText,
+              labRangeDisplay: q.expectedText,
+              reportId: q.reportId,
+              reportTitle: q.reportTitle,
+              interpretation: q.interpretation,
+            ),
+          );
+        }
+        qualitativeReadings.clear();
+      }
+    }
+
+    final kind = gradeLabels != null
+        ? TrendMetricKind.graded
+        : allPoints.isNotEmpty
         ? TrendMetricKind.numeric
         : (qualitativeReadings.isNotEmpty
               ? TrendMetricKind.qualitative
@@ -314,7 +408,7 @@ class TrendsService {
     String? formattedDelta;
     DateTime? previousDate;
     bool? deltaPositive;
-    if (allPoints.length >= 2) {
+    if (allPoints.length >= 2 && gradeLabels == null) {
       final latest = allPoints.last;
       final previous = allPoints[allPoints.length - 2];
       final diff = latest.value - previous.value;
@@ -361,18 +455,23 @@ class TrendsService {
         unplottedReadings: List<UnplottedTrendReading>.unmodifiable(
           unplottedReadings,
         ),
-        bandSegments: geometry.bandSegments,
+        bandSegments: gradeLabels != null
+            ? const <ReferenceBandSegment>[]
+            : geometry.bandSegments,
         minX: geometry.minX,
         maxX: geometry.maxX,
-        minY: geometry.minY,
-        maxY: geometry.maxY,
-        yInterval: geometry.yInterval,
+        minY: gradeLabels != null ? 0 : geometry.minY,
+        maxY: gradeLabels != null
+            ? (gradeLabels.length - 1).toDouble()
+            : geometry.maxY,
+        yInterval: gradeLabels != null ? 1 : geometry.yInterval,
         distinctSourceCount: distinctSources.length,
         hasMixedUnitSources: hasMixedUnitSources,
         formattedDelta: formattedDelta,
         previousDate: previousDate,
         deltaPositive: deltaPositive,
         latestRangeLabel: latestRangeLabel,
+        gradeLabels: gradeLabels,
       ),
     );
   }
@@ -381,17 +480,33 @@ class TrendsService {
     required String canonicalCode,
     required List<IndexedObservation> observations,
     required UnitPreferences preferences,
+    required SpecimenTagPolicy tagPolicy,
   }) {
-    final sorted = List<IndexedObservation>.from(observations)
+    final chronological = List<IndexedObservation>.from(observations)
       ..sort(
         (a, b) => a.observation.effectiveDateTime.compareTo(
           b.observation.effectiveDateTime,
         ),
       );
-    final latest = sorted.last;
     final def = metricNormalizer.definitionForCode(canonicalCode);
-    final panelName = def?.panelName ?? kFallbackPanelName;
-    final displayName = def?.canonicalName ?? latest.canonicalDisplayName;
+    final aligned = def == null
+        ? alignCustomUnits(chronological, metricNormalizer)
+        : null;
+    final sorted = aligned?.items ?? chronological;
+    final latest = sorted.last;
+    final headline = sorted.lastWhere(
+      (o) => o.normalizationStatus != ValueNormalizationStatus.unconvertible,
+      orElse: () => latest,
+    );
+    final panelName = resolvePanelName(
+      definition: def,
+      sectionPanel: latest.sectionPanel,
+      loincClass: knowledgeBase?.byCode(canonicalCode)?.loincClass,
+    );
+    final displayName = tagPolicy.label(
+      def?.canonicalName ?? latest.canonicalDisplayName,
+      latest.specimen,
+    );
 
     final normalizedItems = sorted
         .where(
@@ -408,23 +523,58 @@ class TrendsService {
         )
         .toList();
 
-    final kind = normalizedItems.isNotEmpty
-        ? TrendMetricKind.numeric
-        : (qualitativeItems.isNotEmpty
-              ? TrendMetricKind.qualitative
-              : TrendMetricKind.unconvertibleOnly);
+    final statusReadings = <IndexedObservation, StatusReading?>{
+      for (final item in qualitativeItems)
+        item: StatusVocabulary.parse(item.observation.valueString ?? ''),
+    };
+    bool isCountRange(IndexedObservation item) =>
+        statusReadings[item]?.isCountRange ?? false;
+    final rangeItems = qualitativeItems.where(isCountRange).toList();
+    final gradeScale =
+        normalizedItems.isEmpty &&
+            rangeItems.isEmpty &&
+            qualitativeItems.isNotEmpty &&
+            !statusReadings.values.contains(null)
+        ? StatusVocabulary.sharedScale(
+            statusReadings.values.whereType<StatusReading>(),
+          )
+        : null;
+    final gradeLabels = gradeScale != null
+        ? StatusVocabulary.scaleTerms(gradeScale)
+        : null;
+
+    final kind = gradeLabels != null
+        ? TrendMetricKind.graded
+        : (normalizedItems.isNotEmpty || rangeItems.isNotEmpty
+              ? TrendMetricKind.numeric
+              : (qualitativeItems.isNotEmpty
+                    ? TrendMetricKind.qualitative
+                    : TrendMetricKind.unconvertibleOnly));
 
     final latestFormatted = formatter.formatIndexedObservation(
-      latest,
+      headline,
       preferences: preferences,
     );
 
     final sparkPoints = <TrendSparkPoint>[];
-    if (kind == TrendMetricKind.numeric) {
-      String? anchorCustomUnit;
-      if (def == null) {
-        anchorCustomUnit = normalizedItems.last.normalizedUnit?.trim();
+    if (kind == TrendMetricKind.graded) {
+      final recent = qualitativeItems.length > 12
+          ? qualitativeItems.sublist(qualitativeItems.length - 12)
+          : qualitativeItems;
+      for (final item in recent) {
+        sparkPoints.add(
+          TrendSparkPoint(
+            x: item.observation.effectiveDateTime.millisecondsSinceEpoch
+                .toDouble(),
+            value: statusReadings[item]!.ranks[gradeScale]!.toDouble(),
+            status: _isAbnormalInterpretation(item.interpretation)
+                ? TrendPointStatus.high
+                : TrendPointStatus.normal,
+          ),
+        );
       }
+    } else if (kind == TrendMetricKind.numeric) {
+      final anchorCustomUnit = aligned?.unit;
       final scopedItems = def == null && anchorCustomUnit != null
           ? normalizedItems
                 .where(
@@ -432,11 +582,24 @@ class TrendsService {
                 )
                 .toList()
           : normalizedItems;
-      final recent = scopedItems.length > 12
-          ? scopedItems.sublist(scopedItems.length - 12)
-          : scopedItems;
+      final plottable = {...scopedItems, ...rangeItems};
+      final candidates = sorted.where(plottable.contains).toList();
+      final recent = candidates.length > 12
+          ? candidates.sublist(candidates.length - 12)
+          : candidates;
       for (var i = 0; i < recent.length; i++) {
         final item = recent[i];
+        if (isCountRange(item)) {
+          sparkPoints.add(
+            TrendSparkPoint(
+              x: item.observation.effectiveDateTime.millisecondsSinceEpoch
+                  .toDouble(),
+              value: statusReadings[item]!.midpoint!,
+              status: TrendPointStatus.noRange,
+            ),
+          );
+          continue;
+        }
         final formatted = formatter.formatIndexedObservation(
           item,
           preferences: preferences,
@@ -484,13 +647,14 @@ class TrendsService {
       kind: kind,
       formattedLatestValue: latestFormatted.formattedValue,
       latestUnit: latestFormatted.displayUnit,
-      latestInterpretation: latest.interpretation,
-      latestDate: latest.observation.effectiveDateTime,
+      latestInterpretation: headline.interpretation,
+      latestDate: headline.observation.effectiveDateTime,
       readingCount: sorted.length,
-      isFlagged: _isAbnormalInterpretation(latest.interpretation),
+      isFlagged: _isAbnormalInterpretation(headline.interpretation),
       isSingleReading: sorted.length == 1,
       sparkPoints: List<TrendSparkPoint>.unmodifiable(sparkPoints),
       qualitativeChips: List<TrendQualitativeChip>.unmodifiable(qualChips),
+      gradeLabels: gradeLabels,
     );
   }
 

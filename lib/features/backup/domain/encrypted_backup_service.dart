@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/normalization/match_rule_service.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
 import 'package:vitarca/core/security/aes_256_gcm.dart';
 import 'package:vitarca/core/security/pbkdf2.dart';
 import 'package:vitarca/core/storage/attachment_store.dart';
@@ -20,6 +22,7 @@ class EncryptedBackupService {
     required this._profileRepository,
     required this._attachmentStore,
     required this._compressionCodec,
+    this._matchRules,
     Aes256Gcm? cipher,
     this.pbkdf2Iterations = defaultPbkdf2Iterations,
     Random? random,
@@ -44,6 +47,7 @@ class EncryptedBackupService {
   final ProfileRepository _profileRepository;
   final AttachmentStore _attachmentStore;
   final CompressionCodec _compressionCodec;
+  final MatchRuleService? _matchRules;
   final Aes256Gcm _cipher;
   final int pbkdf2Iterations;
   final Random _random;
@@ -185,12 +189,21 @@ class EncryptedBackupService {
       }
     }
 
+    final matchRules = await _matchRules?.listRules();
+    if (matchRules is Failure<List<MatchRule>>) {
+      return Failure(matchRules.error);
+    }
+    final rules = matchRules is Success<List<MatchRule>>
+        ? matchRules.value
+        : const <MatchRule>[];
+
     final payloadMap = <String, Object?>{
       'schemaVersion': _payloadSchemaVersion,
       'createdAt': _nowProvider().toUtc().toIso8601String(),
       'activeProfileId': ?activeProfileId,
       'bundle': bundle.toJson(),
       'attachments': attachments.map((a) => a.toJson()).toList(),
+      if (rules.isNotEmpty) 'matchRules': matchRulesToConceptMap(rules),
     };
     final payloadBytes = Uint8List.fromList(
       utf8.encode(jsonEncode(payloadMap)),
@@ -422,6 +435,16 @@ class EncryptedBackupService {
       return Failure(importResult.error);
     }
     final summary = (importResult as Success<BackupRestoreSummary>).value;
+
+    final rawMatchRules = decoded['matchRules'];
+    if (_matchRules != null && rawMatchRules is Map<String, Object?>) {
+      final merged = await _matchRules.mergeRules(
+        matchRulesFromConceptMap(rawMatchRules),
+      );
+      if (merged is Failure<int>) {
+        return Failure(merged.error);
+      }
+    }
 
     final restoredActiveId = decoded['activeProfileId'];
     if (restoredActiveId is String && restoredActiveId.isNotEmpty) {

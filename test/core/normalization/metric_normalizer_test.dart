@@ -284,4 +284,81 @@ void main() {
     expect(weightAmbiguous.inferredUnit, isNull);
     expect(weightAmbiguous.candidateUnits, containsAll(['kg', 'lb']));
   });
+
+  test('regional spellings resolve to the catalog metric', () {
+    expect(normalizer.resolveMetric('Haemoglobin')?.loincCode, '718-7');
+    expect(normalizer.resolveMetric('S. Creatinine')?.loincCode, '2160-0');
+    expect(normalizer.resolveMetric('TLC')?.loincCode, '6690-2');
+  });
+
+  test(
+    'converts catalog readings in units the catalog has no converter for',
+    () {
+      final normalizer = MetricNormalizer();
+      final glucose = normalizer.convertValue(
+        loincCode: '2345-7',
+        value: 0.9,
+        fromUnit: 'g/L',
+        toUnit: 'mg/dL',
+      );
+      expect((glucose as Success<double>).value, closeTo(90, 0.1));
+
+      final hba1c = normalizer.convertValue(
+        loincCode: '4548-4',
+        value: 48,
+        fromUnit: 'mmol/mol',
+        toUnit: '%',
+      );
+      expect((hba1c as Success<double>).value, closeTo(6.5, 0.05));
+
+      expect(
+        normalizer.convertUnits(value: 6.5, from: '%', to: 'mmol/mol'),
+        isA<Failure<double>>(),
+      );
+    },
+  );
+
+  test('files results another app marks as serum under blood metrics', () {
+    final json = FhirObservation(
+      id: 'o-1',
+      patientId: 'p1',
+      code: const FhirCodeableConcept(text: 'Creatinine'),
+      effectiveDateTime: DateTime.utc(2026, 5, 1),
+      valueQuantity: const FhirQuantity(value: 1.0, unit: 'mg/dL'),
+      provenance: const SourceProvenance(
+        sourceType: RecordSourceType.manual,
+        sourceName: 'Other app',
+      ),
+    ).toJson()..['specimen'] = {'display': 'Serum'};
+
+    final normalized = MetricNormalizer().normalizeObservation(
+      FhirObservation.fromJson(json),
+    );
+    expect(normalized.canonicalCode, '2160-0');
+  });
+
+  test('plots odd units only when the converted value is possible', () {
+    final normalizer = MetricNormalizer();
+    NormalizedObservation reading(String label, double value, String unit) =>
+        normalizer.normalizeObservation(
+          FhirObservation(
+            id: 'o-$label-$value-$unit',
+            patientId: 'p1',
+            code: FhirCodeableConcept(text: label),
+            effectiveDateTime: DateTime.utc(2026, 5, 1),
+            valueQuantity: FhirQuantity(value: value, unit: unit),
+            provenance: const SourceProvenance(
+              sourceType: RecordSourceType.labPdf,
+              sourceName: 'City Lab',
+            ),
+          ),
+        );
+
+    final typo = reading('Hemoglobin', 14, 'mg/L');
+    expect(typo.normalizedValue, isNull);
+    expect(typo.normalizationStatus, ValueNormalizationStatus.unconvertible);
+    expect(reading('Glucose', 15, 'g/L').normalizedValue, closeTo(1500, 0.5));
+    expect(reading('Hemoglobin', 0.9, 'g/dL').normalizedValue, 0.9);
+    expect(reading('Glucose', 2500, 'mg/dL').normalizedValue, 2500);
+  });
 }

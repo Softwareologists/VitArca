@@ -320,4 +320,35 @@ void main() {
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
   });
+
+  testWidgets('settings shows the LOINC notice', (tester) async {
+    tester.view.physicalSize = const Size(384, 832);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Priya Sharma');
+    await tester.tap(find.text('Female'));
+    await tester.pumpAndSettle();
+    final createButton = find.widgetWithText(FilledButton, 'Create Profile');
+    await tester.ensureVisible(createButton);
+    await tester.pumpAndSettle();
+    await tester.tap(createButton);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    final loincRow = find.byKey(const ValueKey('settings_loinc_row'));
+    await tester.scrollUntilVisible(
+      loincRow,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(loincRow);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Regenstrief Institute'), findsOneWidget);
+  });
 }

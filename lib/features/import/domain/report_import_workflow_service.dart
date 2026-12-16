@@ -4,9 +4,16 @@ import 'dart:typed_data';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
+import 'package:vitarca/core/normalization/section_classifier.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
+import 'package:vitarca/features/import/domain/metric_match_ai.dart';
+import 'package:vitarca/features/import/domain/section_annotator.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_file_picker.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_ingestion_service.dart';
@@ -29,6 +36,9 @@ class ReportImportWorkflowService {
     required this.retentionSettingsRepository,
     required this.metricNormalizer,
     this.ocrDocumentEnricher,
+    this.knowledgeBase,
+    this.matchAdvisor,
+    this.customMetrics,
   });
 
   final PdfIngestionService pdfIngestionService;
@@ -38,6 +48,14 @@ class ReportImportWorkflowService {
   final PdfRetentionSettingsRepository retentionSettingsRepository;
   final MetricNormalizer metricNormalizer;
   final OcrDocumentEnricher? ocrDocumentEnricher;
+  final Future<LoincKnowledgeBase> Function()? knowledgeBase;
+  final MetricMatchAiAdvisor? matchAdvisor;
+
+  /// The active profile's tests outside the catalog, for similar-name
+  /// suggestions.
+  final Future<List<MatchCandidate>> Function()? customMetrics;
+
+  static const specimenUnclearReason = 'Specimen unclear';
 
   static const scannedPagesUnreadableWarning =
       "This version can't read scanned pages. Enter those results by hand.";
@@ -103,7 +121,10 @@ class ReportImportWorkflowService {
       );
     }
     final rawDraft = (extracted as Success<ParsedReportDraft>).value;
-    final auditedDraft = _auditDraftUnits(rawDraft);
+    final kb = await _loadKnowledgeBase();
+    final sectionedDraft = _applySections(rawDraft, effectiveDocument, kb);
+    final matchedDraft = await _applyMatching(sectionedDraft, kb);
+    final auditedDraft = _auditDraftUnits(matchedDraft);
     final extractorWarnings = skipsScannedPages
         ? auditedDraft.warnings
               .where((w) => w != scannedPagesIncompleteTextWarning)
@@ -122,6 +143,180 @@ class ReportImportWorkflowService {
     return Success((document: effectiveDocument, draft: draft));
   }
 
+  /// Gives every row the specimen of its printed section and re-resolves rows
+  /// whose catalog metric belongs to another specimen. In a report that mixes
+  /// specimens, a row outside any section whose name LOINC knows for several
+  /// specimens is flagged for review.
+  ParsedReportDraft _applySections(
+    ParsedReportDraft draft,
+    IngestedPdfDocument document,
+    LoincKnowledgeBase? knowledgeBase,
+  ) {
+    const classifier = SectionClassifier();
+    final annotated = annotateSections(draft, document, classifier: classifier);
+    final rows = [
+      for (final obs in annotated.observations)
+        obs.copyWith(
+          specimen:
+              classifier.classify(obs.sectionHeading)?.specimen ?? obs.specimen,
+        ),
+    ];
+    final mixesSpecimens = rows.any(
+      (obs) =>
+          obs.specimen != Specimen.blood && obs.specimen != Specimen.unknown,
+    );
+    final kb = mixesSpecimens ? knowledgeBase : null;
+
+    final updated = <ExtractedObservationDraft>[];
+    for (final obs in rows) {
+      var row = obs;
+      final code = obs.canonicalCode;
+      final current = code == null
+          ? null
+          : metricNormalizer.definitionForCode(code);
+      final needsResolve =
+          code == null ||
+          (current != null &&
+              !MetricNormalizer.matchesSpecimen(current, obs.specimen));
+      if (needsResolve) {
+        final resolved = metricNormalizer.resolveMetric(
+          obs.rawLabel,
+          specimen: obs.specimen,
+        );
+        row = resolved == null
+            ? row.copyWith(clearCanonicalCode: true, clearCanonicalName: true)
+            : row.copyWith(
+                canonicalCode: resolved.loincCode,
+                canonicalName: resolved.canonicalName,
+              );
+      }
+      if (kb != null &&
+          row.specimen == Specimen.unknown &&
+          !row.reviewReasons.contains(specimenUnclearReason)) {
+        final specimens = {
+          for (final term in kb.exactMatches(row.rawLabel)) term.specimen,
+        }.where((s) => s != Specimen.other && s != Specimen.unknown);
+        if (specimens.length >= 2) {
+          row = row.copyWith(
+            needsReview: true,
+            reviewReasons: [...row.reviewReasons, specimenUnclearReason],
+          );
+        }
+      }
+      updated.add(row);
+    }
+    return annotated.copyWith(observations: updated);
+  }
+
+  /// Runs the matching tiers on every row: matches set the row's code,
+  /// suggestions wait for the user, and rows nothing matched are marked for
+  /// the AI tier when a model is ready.
+  Future<ParsedReportDraft> _applyMatching(
+    ParsedReportDraft draft,
+    LoincKnowledgeBase? kb,
+  ) async {
+    final resolver = await _resolver(kb);
+    final advisor = matchAdvisor;
+    final aiReady = advisor != null && await advisor.isAvailable();
+    final updated = <ExtractedObservationDraft>[];
+    for (final obs in draft.observations) {
+      final isStatus = obs.numericValue == null;
+      final outcome = resolver.resolve(
+        label: obs.rawLabel,
+        specimen: obs.specimen,
+        unit: obs.unit,
+        isStatus: isStatus,
+      );
+      updated.add(switch (outcome) {
+        MatchedOutcome(:final candidate) => obs.copyWith(
+          canonicalCode: candidate.code,
+          canonicalName: candidate.name,
+        ),
+        SuggestedOutcome(:final candidates) => obs.copyWith(
+          matchSuggestions: candidates,
+        ),
+        NoMatchOutcome(keptSeparate: true) => obs.copyWith(
+          clearCanonicalCode: true,
+          clearCanonicalName: true,
+        ),
+        NoMatchOutcome() =>
+          aiReady &&
+                  obs.canonicalCode == null &&
+                  resolver
+                      .aiCandidates(
+                        label: obs.rawLabel,
+                        specimen: obs.specimen,
+                        unit: obs.unit,
+                        isStatus: isStatus,
+                      )
+                      .isNotEmpty
+              ? obs.copyWith(matchPending: true)
+              : obs,
+      });
+    }
+    return draft.copyWith(observations: updated);
+  }
+
+  /// Asks the AI tier about the rows marked pending in [draft]. Every pending
+  /// row id is in the result, mapped to its suggestion or to null.
+  Future<Map<String, MatchCandidate?>> suggestMatchesWithAi(
+    ParsedReportDraft draft,
+  ) async {
+    final pending = [
+      for (final obs in draft.observations)
+        if (obs.matchPending) obs,
+    ];
+    if (pending.isEmpty) return const {};
+    final advisor = matchAdvisor;
+    var answers = const <String, MatchCandidate>{};
+    if (advisor != null) {
+      final resolver = await _resolver(await _loadKnowledgeBase());
+      answers = await advisor.suggest([
+        for (final obs in pending)
+          AiMatchQuery(
+            rowId: obs.id,
+            label: obs.rawLabel,
+            specimen: obs.specimen,
+            unit: obs.unit,
+            candidates: resolver.aiCandidates(
+              label: obs.rawLabel,
+              specimen: obs.specimen,
+              unit: obs.unit,
+              isStatus: obs.numericValue == null,
+            ),
+          ),
+      ]);
+    }
+    return {for (final obs in pending) obs.id: answers[obs.id]};
+  }
+
+  Future<MetricResolver> _resolver(LoincKnowledgeBase? kb) async {
+    var custom = const <MatchCandidate>[];
+    final load = customMetrics;
+    if (load != null) {
+      try {
+        custom = await load();
+      } on Object {
+        custom = const [];
+      }
+    }
+    return MetricResolver(
+      normalizer: metricNormalizer,
+      knowledgeBase: kb,
+      customMetrics: custom,
+    );
+  }
+
+  Future<LoincKnowledgeBase?> _loadKnowledgeBase() async {
+    final load = knowledgeBase;
+    if (load == null) return null;
+    try {
+      return await load();
+    } on Object {
+      return null;
+    }
+  }
+
   ParsedReportDraft _auditDraftUnits(ParsedReportDraft draft) {
     var changed = false;
     final updatedObservations = <ExtractedObservationDraft>[];
@@ -136,7 +331,7 @@ class ReportImportWorkflowService {
           (obs.canonicalCode != null
               ? metricNormalizer.definitionForCode(obs.canonicalCode!)
               : null) ??
-          metricNormalizer.resolveMetric(obs.rawLabel);
+          metricNormalizer.resolveMetric(obs.rawLabel, specimen: obs.specimen);
       if (def == null) {
         updatedObservations.add(obs);
         continue;
@@ -199,6 +394,20 @@ class ReportImportWorkflowService {
         if (!reasons.contains(reason)) {
           reasons.add(reason);
         }
+        updatedObservations.add(
+          obs.copyWith(needsReview: true, reviewReasons: reasons),
+        );
+        changed = true;
+        continue;
+      }
+
+      if (!def.supportedUnits.contains(UnitNormalizer.canonicalize(rawUnit))) {
+        final reasons = List<String>.from(obs.reviewReasons);
+        final reason = def.isPossible((conversion as Success<double>).value)
+            ? 'Unusual unit "$rawUnit" for ${def.canonicalName} — check the value'
+            : 'Unusual unit "$rawUnit" for ${def.canonicalName} gives an '
+                  'impossible value — won\'t plot until the unit is fixed';
+        if (!reasons.contains(reason)) reasons.add(reason);
         updatedObservations.add(
           obs.copyWith(needsReview: true, reviewReasons: reasons),
         );
@@ -275,7 +484,9 @@ class ReportImportWorkflowService {
     ExtractedObservationDraft? existing,
     required String id,
   }) {
-    return _normalizeObservationFields(
+    final sameLabel =
+        existing != null && existing.rawLabel.trim() == input.rawLabel.trim();
+    final edited = _normalizeObservationFields(
       id: id,
       rawLabel: input.rawLabel,
       numericValue: input.numericValue,
@@ -287,7 +498,40 @@ class ReportImportWorkflowService {
       confidence: 1.0,
       sourcePage: input.sourcePage < 1 ? 1 : input.sourcePage,
       sourceSnippet: existing?.sourceSnippet,
+      sectionHeading: existing?.sectionHeading,
+      specimen: existing?.specimen ?? Specimen.unknown,
+      printedFlag:
+          existing != null &&
+              existing.numericValue == input.numericValue &&
+              existing.textValue?.trim() == input.textValue?.trim()
+          ? existing.printedFlag
+          : null,
+      matchedCode: sameLabel ? existing.canonicalCode : null,
+      matchedName: sameLabel ? existing.canonicalName : null,
     );
+    return sameLabel
+        ? edited.copyWith(matchSuggestions: existing.matchSuggestions)
+        : edited;
+  }
+
+  /// The draft a layout template learns from: codes that a saved test name
+  /// match supplies are left out, so removing the match also stops future
+  /// reports from that lab joining it.
+  ParsedReportDraft _withoutRuleCodes(ParsedReportDraft draft) {
+    return draft.copyWith(
+      observations: [
+        for (final obs in draft.observations)
+          _ruleSuppliesCode(obs)
+              ? obs.copyWith(clearCanonicalCode: true, clearCanonicalName: true)
+              : obs,
+      ],
+    );
+  }
+
+  bool _ruleSuppliesCode(ExtractedObservationDraft obs) {
+    final rule = metricNormalizer.matchRules.lookup(obs.rawLabel, obs.specimen);
+    return rule?.decision == MatchDecision.accept &&
+        rule?.targetCode == obs.canonicalCode;
   }
 
   ExtractedObservationDraft _normalizeObservationFields({
@@ -302,9 +546,17 @@ class ReportImportWorkflowService {
     required double confidence,
     required int sourcePage,
     required String? sourceSnippet,
+    String? sectionHeading,
+    Specimen specimen = Specimen.unknown,
+    String? printedFlag,
+    String? matchedCode,
+    String? matchedName,
   }) {
     final trimmedLabel = rawLabel.trim();
-    final resolved = metricNormalizer.resolveMetric(trimmedLabel);
+    final resolved = metricNormalizer.resolveMetric(
+      trimmedLabel,
+      specimen: specimen,
+    );
 
     final trimmedUnit = unit?.trim();
     final canonicalUnit = trimmedUnit != null && trimmedUnit.isNotEmpty
@@ -340,8 +592,10 @@ class ReportImportWorkflowService {
     return ExtractedObservationDraft(
       id: id,
       rawLabel: trimmedLabel,
-      canonicalCode: resolved?.loincCode,
-      canonicalName: resolved?.canonicalName,
+      canonicalCode: matchedCode ?? resolved?.loincCode,
+      canonicalName: matchedCode != null
+          ? matchedName
+          : resolved?.canonicalName,
       numericValue: numericValue,
       textValue: normalizedText,
       unit: canonicalUnit,
@@ -353,18 +607,16 @@ class ReportImportWorkflowService {
       sourceSnippet: sourceSnippet,
       needsReview: false,
       reviewReasons: const [],
+      sectionHeading: sectionHeading,
+      specimen: specimen,
+      printedFlag: printedFlag,
     );
   }
 
   ObservationInterpretation? evaluateObservationInterpretation(
     ExtractedObservationDraft obs,
   ) {
-    if (obs.numericValue == null) return null;
-    final interpretation = metricNormalizer.evaluateInterpretation(
-      value: obs.numericValue!,
-      refLow: obs.refLow,
-      refHigh: obs.refHigh,
-    );
+    final interpretation = draftToFhirMapper.interpretDraft(obs);
     return interpretation == ObservationInterpretation.unknown
         ? null
         : interpretation;
@@ -439,6 +691,11 @@ class ReportImportWorkflowService {
           confidence: obs.confidence,
           sourcePage: obs.sourcePage,
           sourceSnippet: obs.sourceSnippet,
+          sectionHeading: obs.sectionHeading,
+          specimen: obs.specimen,
+          printedFlag: obs.printedFlag,
+          matchedCode: obs.canonicalCode,
+          matchedName: obs.canonicalName,
         ),
       );
     }
@@ -481,7 +738,7 @@ class ReportImportWorkflowService {
     if (learnLayoutTemplate) {
       final learned = await layoutTemplateLearner.learnFromConfirmedDraft(
         document: document,
-        confirmedDraft: normalizedDraft,
+        confirmedDraft: _withoutRuleCodes(normalizedDraft),
       );
       if (learned is Success<VendorLayoutTemplates>) {
         templateLearned = true;

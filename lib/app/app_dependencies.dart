@@ -1,7 +1,14 @@
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
+import 'package:vitarca/core/normalization/loinc_providers.dart';
+import 'package:vitarca/core/normalization/match_rule_providers.dart';
 import 'package:vitarca/core/fhir/fhir_providers.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
+import 'package:vitarca/features/parsing/domain/byok_models.dart';
+import 'package:vitarca/features/parsing/domain/llm_page_extraction_runner.dart';
 import 'package:vitarca/core/normalization/drift_unit_preferences_repository.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/core/security/method_channel_secure_key_store.dart';
@@ -20,6 +27,7 @@ import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
 import 'package:vitarca/features/health_sync/data/health_sync_providers.dart';
 import 'package:vitarca/features/health_sync/presentation/health_sync_controller.dart';
+import 'package:vitarca/features/import/domain/metric_match_ai.dart';
 import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
 import 'package:vitarca/features/ingestion/data/ingestion_providers.dart';
@@ -110,6 +118,7 @@ Future<List<Override>> createAppOverrides() async {
         profileRepository: ref.watch(profileRepositoryProvider),
         attachmentStore: ref.watch(attachmentBlobStoreProvider),
         compressionCodec: ref.watch(compressionCodecProvider),
+        matchRules: ref.watch(matchRuleServiceProvider),
       ),
     ),
     cloudBackupServicePortProvider.overrideWith((ref) {
@@ -136,6 +145,7 @@ Future<List<Override>> createAppOverrides() async {
           profileRepository: ref.watch(profileRepositoryProvider),
           metricNormalizer: ref.watch(metricNormalizerProvider),
           formatter: ref.watch(metricDisplayFormatterProvider),
+          knowledgeBase: ref.watch(loincKnowledgeBaseProvider).value,
         ),
         renderer: ref.watch(pdfReportRendererProvider),
       ),
@@ -168,7 +178,60 @@ Future<List<Override>> createAppOverrides() async {
           pdfEngine: ref.watch(pdfEngineProvider),
           ocrEngine: ref.watch(ocrEngineProvider),
         ),
+        knowledgeBase: () => ref.read(loincKnowledgeBaseProvider.future),
+        matchAdvisor: MetricMatchAiAdvisor(generator: () => _matchModel(ref)),
+        customMetrics: () => _customMetricCandidates(ref),
       ),
     ),
+  ];
+}
+
+/// The model for test name suggestions: BYOK whenever it is set up and
+/// consented to, otherwise the on-device model when it is loaded.
+Future<LlmStructuredJsonGenerator?> _matchModel(Ref ref) async {
+  final settings = ref.read(byokSettingsRepositoryProvider);
+  final config = await settings.loadConfig();
+  if (config is Success<ByokConfig> &&
+      config.value.isEnabled &&
+      config.value.privacyConsentAccepted) {
+    final key = await settings.readApiKey(config.value.provider);
+    final apiKey = key is Success<String?> ? key.value : null;
+    if (apiKey != null && apiKey.isNotEmpty) {
+      final client = ref.read(byokLlmClientProvider);
+      return ({
+        required String systemPrompt,
+        required String userPrompt,
+        required String jsonSchema,
+      }) => client.generateStructuredJson(
+        config: config.value,
+        apiKey: apiKey,
+        systemPrompt: systemPrompt,
+        userPrompt: userPrompt,
+        jsonSchema: jsonSchema,
+      );
+    }
+  }
+  final local = ref.read(localLlmRuntimeProvider);
+  if (local.isModelLoaded) return local.generateStructuredJson;
+  return null;
+}
+
+/// The active profile's tests outside the catalog, as match candidates.
+Future<List<MatchCandidate>> _customMetricCandidates(Ref ref) async {
+  final profileId = ref.read(activeProfileProvider)?.id;
+  if (profileId == null) return const [];
+  final overviews = await ref
+      .read(fhirRecordRepositoryProvider)
+      .listMetricSeriesOverviews(profileId);
+  if (overviews is! Success<List<ProfileMetricOverview>>) return const [];
+  final normalizer = ref.read(metricNormalizerProvider);
+  return [
+    for (final overview in overviews.value)
+      if (normalizer.definitionForCode(overview.canonicalCode) == null)
+        MatchCandidate(
+          code: overview.canonicalCode,
+          name: overview.displayName,
+          tier: MatchTier.fuzzy,
+        ),
   ];
 }

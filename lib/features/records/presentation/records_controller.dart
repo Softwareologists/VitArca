@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vitarca/core/fhir/fhir_port_providers.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_providers.dart';
+import 'package:vitarca/core/normalization/loinc_providers.dart';
 import 'package:vitarca/core/storage/attachment_store.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
 import 'package:vitarca/features/records/domain/records_models.dart';
@@ -19,6 +20,7 @@ final recordsServiceProvider = Provider<RecordsService>(
     metricNormalizer: ref.watch(metricNormalizerProvider),
     attachmentStore: ref.watch(attachmentStorePortProvider),
     pdfEngine: ref.watch(pdfEnginePortProvider),
+    knowledgeBase: ref.watch(loincKnowledgeBaseProvider).value,
     nowProvider: ref.watch(recordsNowProvider),
   ),
 );

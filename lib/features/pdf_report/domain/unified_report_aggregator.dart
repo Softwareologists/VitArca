@@ -4,8 +4,12 @@ import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
 import 'package:vitarca/core/normalization/clinical_panel_order.dart';
+import 'package:vitarca/core/normalization/custom_unit_alignment.dart';
+import 'package:vitarca/core/normalization/metric_catalog.dart';
 import 'package:vitarca/core/normalization/metric_display_formatter.dart';
+import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/specimen_tag_policy.dart';
 import 'package:vitarca/core/normalization/unit_preferences.dart';
 import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/utils/result.dart';
@@ -18,6 +22,7 @@ class UnifiedReportAggregator {
     required this.profileRepository,
     required this.metricNormalizer,
     required this.formatter,
+    this.knowledgeBase,
     DateTime Function()? nowProvider,
   }) : _nowProvider = nowProvider ?? DateTime.now;
 
@@ -25,6 +30,26 @@ class UnifiedReportAggregator {
   final ProfileRepository profileRepository;
   final MetricNormalizer metricNormalizer;
   final MetricDisplayFormatter formatter;
+  final LoincKnowledgeBase? knowledgeBase;
+
+  SpecimenTagPolicy _tagPolicy(List<IndexedObservation> observations) =>
+      SpecimenTagPolicy(
+        observed: [
+          for (final obs in observations)
+            (obs.canonicalDisplayName, obs.specimen),
+        ],
+        knowledgeBase: knowledgeBase,
+      );
+
+  String _panelName(
+    String code,
+    MetricDefinition? def,
+    IndexedObservation obs,
+  ) => resolvePanelName(
+    definition: def,
+    sectionPanel: obs.sectionPanel,
+    loincClass: knowledgeBase?.byCode(code)?.loincClass,
+  );
   final DateTime Function() _nowProvider;
 
   Future<Result<PdfReportAvailableFilters>> loadAvailableFilters(
@@ -47,11 +72,16 @@ class UnifiedReportAggregator {
           .add(item);
     }
 
+    final tagPolicy = _tagPolicy(observations);
     final options = <PdfReportMetricOption>[];
     for (final entry in byCode.entries) {
       final def = metricNormalizer.definitionForCode(entry.key);
-      final name = def?.canonicalName ?? entry.value.first.canonicalDisplayName;
-      final panel = def?.panelName ?? kFallbackPanelName;
+      final first = entry.value.first;
+      final name = tagPolicy.label(
+        def?.canonicalName ?? first.canonicalDisplayName,
+        first.specimen,
+      );
+      final panel = _panelName(entry.key, def, first);
       options.add(
         PdfReportMetricOption(
           canonicalCode: entry.key,
@@ -138,11 +168,13 @@ class UnifiedReportAggregator {
           ({int count, DateTime minDate, DateTime maxDate})
         >{};
 
+    final tagPolicy = _tagPolicy(allObs);
     for (final entry in grouped.entries) {
       final section = _buildMetricSection(
         canonicalCode: entry.key,
         items: entry.value,
         preferences: preferences,
+        tagPolicy: tagPolicy,
       );
       if (section == null) continue;
       if (filter.includeOutOfRangeOnly) {
@@ -245,6 +277,7 @@ class UnifiedReportAggregator {
     required String canonicalCode,
     required List<IndexedObservation> items,
     required UnitPreferences preferences,
+    required SpecimenTagPolicy tagPolicy,
   }) {
     if (items.isEmpty) return null;
     final sorted = List<IndexedObservation>.from(items)
@@ -255,20 +288,19 @@ class UnifiedReportAggregator {
       );
 
     final def = metricNormalizer.definitionForCode(canonicalCode);
-    final displayName = def?.canonicalName ?? sorted.last.canonicalDisplayName;
-    final panelName = def?.panelName ?? kFallbackPanelName;
+    final latest = sorted.last;
+    final displayName = tagPolicy.label(
+      def?.canonicalName ?? latest.canonicalDisplayName,
+      latest.specimen,
+    );
+    final panelName = _panelName(canonicalCode, def, latest);
 
     String? anchorCustomUnit;
+    var seriesItems = sorted;
     if (def == null) {
-      for (final item in sorted.reversed) {
-        if (item.normalizationStatus == ValueNormalizationStatus.normalized &&
-            item.normalizedValue != null &&
-            item.normalizedUnit != null &&
-            item.normalizedUnit!.trim().isNotEmpty) {
-          anchorCustomUnit = item.normalizedUnit!.trim();
-          break;
-        }
-      }
+      final aligned = alignCustomUnits(sorted, metricNormalizer);
+      anchorCustomUnit = aligned.unit;
+      seriesItems = aligned.items;
     }
 
     final canonicalAnchorCustomUnit = anchorCustomUnit != null
@@ -291,7 +323,7 @@ class UnifiedReportAggregator {
     var abnormalCount = 0;
     var hasMixedConverted = false;
 
-    for (final item in sorted) {
+    for (final item in seriesItems) {
       final obs = item.observation;
       final formatted = formatter.formatIndexedObservation(
         item,

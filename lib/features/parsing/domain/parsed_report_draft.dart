@@ -1,4 +1,6 @@
 import 'package:equatable/equatable.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
 
 enum ExtractionStrategy {
   learnedTemplate('learned_template'),
@@ -29,6 +31,11 @@ class ExtractedObservationDraft extends Equatable {
     this.needsReview = false,
     this.reviewReasons = const [],
     this.userConfirmed = false,
+    this.sectionHeading,
+    this.specimen = Specimen.unknown,
+    this.printedFlag,
+    this.matchSuggestions = const [],
+    this.matchPending = false,
   });
 
   final String id;
@@ -47,6 +54,18 @@ class ExtractedObservationDraft extends Equatable {
   final bool needsReview;
   final List<String> reviewReasons;
   final bool userConfirmed;
+  final String? sectionHeading;
+  final Specimen specimen;
+
+  /// The abnormal flag the lab printed next to the result, such as "H".
+  final String? printedFlag;
+
+  /// Metrics this row may belong to, awaiting the user's Accept or Keep
+  /// separate.
+  final List<MatchCandidate> matchSuggestions;
+
+  /// True while the AI tier is still looking for a match for this row.
+  final bool matchPending;
 
   bool get hasValue =>
       numericValue != null ||
@@ -76,6 +95,11 @@ class ExtractedObservationDraft extends Equatable {
     bool? needsReview,
     List<String>? reviewReasons,
     bool? userConfirmed,
+    String? sectionHeading,
+    Specimen? specimen,
+    String? printedFlag,
+    List<MatchCandidate>? matchSuggestions,
+    bool? matchPending,
   }) {
     return ExtractedObservationDraft(
       id: id,
@@ -102,6 +126,11 @@ class ExtractedObservationDraft extends Equatable {
       needsReview: needsReview ?? this.needsReview,
       reviewReasons: reviewReasons ?? this.reviewReasons,
       userConfirmed: userConfirmed ?? this.userConfirmed,
+      sectionHeading: sectionHeading ?? this.sectionHeading,
+      specimen: specimen ?? this.specimen,
+      printedFlag: printedFlag ?? this.printedFlag,
+      matchSuggestions: matchSuggestions ?? this.matchSuggestions,
+      matchPending: matchPending ?? this.matchPending,
     );
   }
 
@@ -123,6 +152,11 @@ class ExtractedObservationDraft extends Equatable {
     needsReview,
     reviewReasons,
     userConfirmed,
+    sectionHeading,
+    specimen,
+    printedFlag,
+    matchSuggestions,
+    matchPending,
   ];
 }
 

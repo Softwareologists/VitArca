@@ -183,6 +183,7 @@ class HeuristicReportExtractor implements ReportExtractor {
     if (!_isValidLabel(label)) return null;
 
     final rest = cells.sublist(1);
+    String? printedFlag = ReportTextUtils.attachedFlagOf(rest.first);
     final valueToken = _stripAbnormalFlag(rest.first);
     if (valueToken.isEmpty) return null;
 
@@ -190,14 +191,19 @@ class HeuristicReportExtractor implements ReportExtractor {
     String? textValue;
     String? inlineUnit;
 
-    final numMatch = ReportTextUtils.numberPrefixRegex.firstMatch(valueToken);
+    final isCountRange = ReportTextUtils.isCountRange(valueToken);
+    final numMatch = isCountRange
+        ? null
+        : ReportTextUtils.numberPrefixRegex.firstMatch(valueToken);
     if (numMatch != null) {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = _stripAbnormalFlag((numMatch.group(2) ?? '').trim());
       if (trailing.isNotEmpty && !_looksLikeRange(trailing)) {
         inlineUnit = trailing;
       }
-    } else if (ReportTextUtils.qualitativeRegex.hasMatch(valueToken)) {
+    } else if (isCountRange) {
+      textValue = valueToken;
+    } else if (ReportTextUtils.isStatusText(valueToken)) {
       textValue = _normalizeQualitative(valueToken);
     } else {
       return null;
@@ -209,6 +215,10 @@ class HeuristicReportExtractor implements ReportExtractor {
     String? rawRangeText;
 
     for (var i = 1; i < rest.length; i++) {
+      if (ReportTextUtils.isAbnormalFlagCell(rest[i])) {
+        printedFlag ??= rest[i].trim().toUpperCase();
+        continue;
+      }
       final cell = _stripAbnormalFlag(rest[i]);
       if (cell.isEmpty) continue;
       final parsedRange = _parseReferenceRange(cell);
@@ -219,14 +229,17 @@ class HeuristicReportExtractor implements ReportExtractor {
         continue;
       }
       if (unit == null &&
-          !ReportTextUtils.qualitativeRegex.hasMatch(cell) &&
+          !ReportTextUtils.isStatusText(cell) &&
           !ReportTextUtils.flagTokenRegex.hasMatch(cell) &&
           _looksLikeUnit(cell)) {
         unit = cell;
-      } else if (rawRangeText == null &&
-          ReportTextUtils.qualitativeRegex.hasMatch(cell)) {
+      } else if (rawRangeText == null && ReportTextUtils.isStatusText(cell)) {
         rawRangeText = cell;
       }
+    }
+    if (isCountRange && unit != null) {
+      textValue = '$textValue $unit';
+      unit = null;
     }
 
     if (unit == null &&
@@ -252,6 +265,7 @@ class HeuristicReportExtractor implements ReportExtractor {
       rawReferenceText: rawRangeText,
       pageNumber: pageNumber,
       sourceSnippet: rawLine,
+      printedFlag: printedFlag,
     );
   }
 
@@ -270,6 +284,7 @@ class HeuristicReportExtractor implements ReportExtractor {
     final refHigh = extractedRange.refHigh;
     final rawRangeText = extractedRange.rawReferenceText;
 
+    final printedFlag = ReportTextUtils.attachedFlagOf(working);
     working = _stripAbnormalFlag(working);
     if (working.isEmpty) return null;
 
@@ -277,14 +292,19 @@ class HeuristicReportExtractor implements ReportExtractor {
     String? textValue;
     String? unit;
 
-    final numMatch = ReportTextUtils.numberPrefixRegex.firstMatch(working);
+    final isCountRange = ReportTextUtils.isCountRange(working);
+    final numMatch = isCountRange
+        ? null
+        : ReportTextUtils.numberPrefixRegex.firstMatch(working);
     if (numMatch != null) {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = _stripAbnormalFlag((numMatch.group(2) ?? '').trim());
       if (trailing.isNotEmpty && _looksLikeUnit(trailing)) {
         unit = trailing;
       }
-    } else if (ReportTextUtils.qualitativeRegex.hasMatch(working)) {
+    } else if (isCountRange) {
+      textValue = working;
+    } else if (ReportTextUtils.isStatusText(working)) {
       textValue = _normalizeQualitative(working);
     } else {
       return null;
@@ -301,6 +321,7 @@ class HeuristicReportExtractor implements ReportExtractor {
       rawReferenceText: rawRangeText,
       pageNumber: pageNumber,
       sourceSnippet: rawLine,
+      printedFlag: printedFlag,
     );
   }
 
@@ -348,6 +369,7 @@ class HeuristicReportExtractor implements ReportExtractor {
     double? refLow,
     double? refHigh,
     String? rawReferenceText,
+    String? printedFlag,
   }) {
     final normalizedMetric = _normalizer.resolveMetric(label);
     final normalizedUnit = rawUnit != null && rawUnit.isNotEmpty
@@ -374,6 +396,7 @@ class HeuristicReportExtractor implements ReportExtractor {
       confidence: confidence,
       sourcePage: pageNumber,
       sourceSnippet: sourceSnippet,
+      printedFlag: printedFlag,
     );
   }
 
