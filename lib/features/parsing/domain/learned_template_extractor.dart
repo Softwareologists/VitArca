@@ -289,17 +289,30 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     final label = cells[mapping.labelColumn].trim();
     if (!_isValidLabel(label)) return null;
 
+    var printedFlag = ReportTextUtils.attachedFlagOf(
+      cells[mapping.valueColumn],
+    );
     final rawValueCell = _stripFlag(cells[mapping.valueColumn]);
+    final isCountRange = ReportTextUtils.isCountRange(rawValueCell);
     if (rawValueCell.isEmpty ||
-        ReportTextUtils.rangePatternRegex.hasMatch(rawValueCell)) {
+        (!isCountRange &&
+            ReportTextUtils.rangePatternRegex.hasMatch(rawValueCell))) {
       return null;
+    }
+    for (var i = 0; i < cells.length; i++) {
+      if (i != mapping.valueColumn &&
+          ReportTextUtils.isAbnormalFlagCell(cells[i])) {
+        printedFlag ??= cells[i].trim().toUpperCase();
+      }
     }
 
     double? numericValue;
     String? textValue;
     String? inlineUnit;
 
-    final numMatch = _numberWithOptionalUnitRegex.firstMatch(rawValueCell);
+    final numMatch = isCountRange
+        ? null
+        : _numberWithOptionalUnitRegex.firstMatch(rawValueCell);
     if (numMatch != null) {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = (numMatch.group(2) ?? '').trim();
@@ -311,7 +324,9 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
           return null;
         }
       }
-    } else if (ReportTextUtils.qualitativeRegex.hasMatch(rawValueCell)) {
+    } else if (isCountRange) {
+      textValue = rawValueCell;
+    } else if (ReportTextUtils.isStatusText(rawValueCell)) {
       textValue = _normalizeQualitative(rawValueCell);
     } else {
       return null;
@@ -347,7 +362,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
           refLow = parsedRange.low;
           refHigh = parsedRange.high;
           rawRefText = candidateRef;
-        } else if (ReportTextUtils.qualitativeRegex.hasMatch(candidateRef)) {
+        } else if (ReportTextUtils.isStatusText(candidateRef)) {
           rawRefText = candidateRef;
         }
       }
@@ -365,6 +380,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
       pageNumber: pageNumber,
       sourceSnippet: rawLine,
       labelRules: labelRules,
+      printedFlag: printedFlag,
     );
   }
 
@@ -387,9 +403,12 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     final refHigh = extractedRange.refHigh;
     final rawRefText = extractedRange.rawReferenceText;
 
+    final printedFlag = ReportTextUtils.attachedFlagOf(working);
     working = _stripFlag(working);
+    final isCountRange = ReportTextUtils.isCountRange(working);
     if (working.isEmpty ||
-        ReportTextUtils.rangePatternRegex.hasMatch(working)) {
+        (!isCountRange &&
+            ReportTextUtils.rangePatternRegex.hasMatch(working))) {
       return null;
     }
 
@@ -397,7 +416,9 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     String? textValue;
     String? rawUnit;
 
-    final numMatch = _numberWithOptionalUnitRegex.firstMatch(working);
+    final numMatch = isCountRange
+        ? null
+        : _numberWithOptionalUnitRegex.firstMatch(working);
     if (numMatch != null) {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = (numMatch.group(2) ?? '').trim();
@@ -405,7 +426,9 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
         if (!_looksLikeUnit(trailing)) return null;
         rawUnit = trailing;
       }
-    } else if (ReportTextUtils.qualitativeRegex.hasMatch(working)) {
+    } else if (isCountRange) {
+      textValue = working;
+    } else if (ReportTextUtils.isStatusText(working)) {
       textValue = _normalizeQualitative(working);
     } else {
       return null;
@@ -423,6 +446,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
       pageNumber: pageNumber,
       sourceSnippet: line,
       labelRules: labelRules,
+      printedFlag: printedFlag,
     );
   }
 
@@ -438,6 +462,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
     double? refLow,
     double? refHigh,
     String? rawReferenceText,
+    String? printedFlag,
   }) {
     final normLabel = LayoutFingerprinter.normalizeLabel(label);
     final rule = labelRules[normLabel];
@@ -468,6 +493,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
       confidence: confidence,
       sourcePage: pageNumber,
       sourceSnippet: sourceSnippet,
+      printedFlag: printedFlag,
     );
   }
 

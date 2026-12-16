@@ -1,3 +1,4 @@
+import 'package:vitarca/core/normalization/specimen.dart';
 import 'package:vitarca/core/normalization/unit_preferences.dart';
 
 typedef UnitConverter = double Function(double value);
@@ -17,8 +18,13 @@ class MetricDefinition {
     this.displayDecimals = const {},
     this.plausibleCanonicalMin,
     this.plausibleCanonicalMax,
+    this.possibleCanonicalMin,
+    this.possibleCanonicalMax,
     this.toCanonicalConverters = const {},
     this.fromCanonicalConverters = const {},
+    this.specimen = Specimen.blood,
+    this.expectedStatus,
+    this.molarMassGPerMol,
   });
 
   final String loincCode;
@@ -34,8 +40,23 @@ class MetricDefinition {
   final Map<String, int> displayDecimals;
   final double? plausibleCanonicalMin;
   final double? plausibleCanonicalMax;
+
+  /// The widest values a living patient can show, in [canonicalUnit]. A
+  /// reading in an unusual unit plots only when its converted value falls in
+  /// this range; readings in [supportedUnits] always plot.
+  final double? possibleCanonicalMin;
+  final double? possibleCanonicalMax;
   final Map<String, UnitConverter> toCanonicalConverters;
   final Map<String, UnitConverter> fromCanonicalConverters;
+
+  /// The sample the test is measured in; null for vitals and activity, which
+  /// are not bound to a specimen.
+  final Specimen? specimen;
+
+  /// The normal result of a status test, such as `Absent`.
+  final String? expectedStatus;
+
+  final double? molarMassGPerMol;
 
   String unitForSystem(UnitSystem system) {
     return switch (system) {
@@ -54,6 +75,13 @@ class MetricDefinition {
   bool get hasAlternateUnits => supportedUnits.length > 1;
 
   int? decimalsForUnit(String unit) => displayDecimals[unit];
+
+  /// Whether [canonicalValue] lies in the possible range; true when the
+  /// catalog gives none.
+  bool isPossible(double canonicalValue) =>
+      (possibleCanonicalMin == null ||
+          canonicalValue >= possibleCanonicalMin!) &&
+      (possibleCanonicalMax == null || canonicalValue <= possibleCanonicalMax!);
 }
 
 class MetricCatalog {
@@ -62,6 +90,8 @@ class MetricCatalog {
   static final List<MetricDefinition> builtIn = [
     MetricDefinition(
       loincCode: '2345-7',
+      possibleCanonicalMin: 1,
+      possibleCanonicalMax: 3000,
       canonicalName: 'Fasting Glucose',
       canonicalUnit: 'mg/dL',
       category: 'laboratory',
@@ -88,9 +118,12 @@ class MetricCatalog {
         'mg/dL': _identity,
         'mmol/L': (v) => v / 18.0182,
       },
+      molarMassGPerMol: 180.16,
     ),
     MetricDefinition(
       loincCode: '4548-4',
+      possibleCanonicalMin: 1,
+      possibleCanonicalMax: 25,
       canonicalName: 'Hemoglobin A1c',
       canonicalUnit: '%',
       category: 'laboratory',
@@ -114,6 +147,8 @@ class MetricCatalog {
     ),
     MetricDefinition(
       loincCode: '2093-3',
+      possibleCanonicalMin: 10,
+      possibleCanonicalMax: 3000,
       canonicalName: 'Total Cholesterol',
       canonicalUnit: 'mg/dL',
       category: 'laboratory',
@@ -128,9 +163,12 @@ class MetricCatalog {
       plausibleCanonicalMax: 600,
       toCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v * 38.67},
       fromCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v / 38.67},
+      molarMassGPerMol: 386.65,
     ),
     MetricDefinition(
       loincCode: '13457-7',
+      possibleCanonicalMin: 1,
+      possibleCanonicalMax: 2500,
       canonicalName: 'LDL Cholesterol',
       canonicalUnit: 'mg/dL',
       category: 'laboratory',
@@ -150,9 +188,12 @@ class MetricCatalog {
       plausibleCanonicalMax: 600,
       toCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v * 38.67},
       fromCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v / 38.67},
+      molarMassGPerMol: 386.65,
     ),
     MetricDefinition(
       loincCode: '2085-9',
+      possibleCanonicalMin: 0.5,
+      possibleCanonicalMax: 400,
       canonicalName: 'HDL Cholesterol',
       canonicalUnit: 'mg/dL',
       category: 'laboratory',
@@ -172,9 +213,12 @@ class MetricCatalog {
       plausibleCanonicalMax: 200,
       toCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v * 38.67},
       fromCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v / 38.67},
+      molarMassGPerMol: 386.65,
     ),
     MetricDefinition(
       loincCode: '2571-8',
+      possibleCanonicalMin: 5,
+      possibleCanonicalMax: 40000,
       canonicalName: 'Triglycerides',
       canonicalUnit: 'mg/dL',
       category: 'laboratory',
@@ -189,14 +233,17 @@ class MetricCatalog {
       plausibleCanonicalMax: 2500,
       toCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v * 88.57},
       fromCanonicalConverters: {'mg/dL': _identity, 'mmol/L': (v) => v / 88.57},
+      molarMassGPerMol: 885.7,
     ),
     MetricDefinition(
       loincCode: '718-7',
+      possibleCanonicalMin: 0.5,
+      possibleCanonicalMax: 30,
       canonicalName: 'Hemoglobin',
       canonicalUnit: 'g/dL',
       category: 'laboratory',
       panelName: 'Complete Blood Count',
-      aliases: const ['hemoglobin', 'hb', 'hgb'],
+      aliases: const ['hemoglobin', 'haemoglobin', 'hb', 'hgb'],
       defaultRefLow: 12.0,
       defaultRefHigh: 17.5,
       conventionalUnit: 'g/dL',
@@ -209,6 +256,8 @@ class MetricCatalog {
     ),
     MetricDefinition(
       loincCode: '6690-2',
+      possibleCanonicalMin: 0,
+      possibleCanonicalMax: 2000,
       canonicalName: 'White Blood Cell Count',
       canonicalUnit: '10*3/uL',
       category: 'laboratory',
@@ -218,6 +267,9 @@ class MetricCatalog {
         'white blood cell count',
         'white blood cells',
         'leukocytes',
+        'total leucocyte count',
+        'tlc',
+        'total wbc count',
       ],
       defaultRefLow: 4.0,
       defaultRefHigh: 11.0,
@@ -239,11 +291,19 @@ class MetricCatalog {
     ),
     MetricDefinition(
       loincCode: '777-3',
+      possibleCanonicalMin: 0,
+      possibleCanonicalMax: 6000,
       canonicalName: 'Platelet Count',
       canonicalUnit: '10*3/uL',
       category: 'laboratory',
       panelName: 'Complete Blood Count',
-      aliases: const ['platelets', 'platelet count', 'plt', 'thrombocytes'],
+      aliases: const [
+        'platelets',
+        'platelet',
+        'platelet count',
+        'plt',
+        'thrombocytes',
+      ],
       defaultRefLow: 150,
       defaultRefHigh: 450,
       conventionalUnit: '10*3/uL',
@@ -264,11 +324,19 @@ class MetricCatalog {
     ),
     MetricDefinition(
       loincCode: '2160-0',
+      possibleCanonicalMin: 0.05,
+      possibleCanonicalMax: 80,
       canonicalName: 'Creatinine',
       canonicalUnit: 'mg/dL',
       category: 'laboratory',
       panelName: 'Kidney Function',
-      aliases: const ['creatinine', 'serum creatinine', 'creat'],
+      aliases: const [
+        'creatinine',
+        'serum creatinine',
+        'creat',
+        's creatinine',
+        'sr creatinine',
+      ],
       defaultRefLow: 0.6,
       defaultRefHigh: 1.3,
       conventionalUnit: 'mg/dL',
@@ -278,9 +346,12 @@ class MetricCatalog {
       plausibleCanonicalMax: 25.0,
       toCanonicalConverters: {'mg/dL': _identity, 'umol/L': (v) => v / 88.4},
       fromCanonicalConverters: {'mg/dL': _identity, 'umol/L': (v) => v * 88.4},
+      molarMassGPerMol: 113.12,
     ),
     const MetricDefinition(
       loincCode: '33914-3',
+      possibleCanonicalMin: 0,
+      possibleCanonicalMax: 250,
       canonicalName: 'eGFR',
       canonicalUnit: 'mL/min/1.73m2',
       category: 'laboratory',
@@ -296,6 +367,8 @@ class MetricCatalog {
     ),
     const MetricDefinition(
       loincCode: '3016-3',
+      possibleCanonicalMin: 0,
+      possibleCanonicalMax: 2000,
       canonicalName: 'TSH',
       canonicalUnit: 'uIU/mL',
       category: 'laboratory',
@@ -311,6 +384,8 @@ class MetricCatalog {
     ),
     MetricDefinition(
       loincCode: '3024-7',
+      possibleCanonicalMin: 0.01,
+      possibleCanonicalMax: 30,
       canonicalName: 'Free T4',
       canonicalUnit: 'ng/dL',
       category: 'laboratory',
@@ -328,6 +403,8 @@ class MetricCatalog {
     ),
     const MetricDefinition(
       loincCode: '1742-6',
+      possibleCanonicalMin: 0,
+      possibleCanonicalMax: 50000,
       canonicalName: 'ALT',
       canonicalUnit: 'U/L',
       category: 'laboratory',
@@ -343,6 +420,8 @@ class MetricCatalog {
     ),
     const MetricDefinition(
       loincCode: '1920-8',
+      possibleCanonicalMin: 0,
+      possibleCanonicalMax: 100000,
       canonicalName: 'AST',
       canonicalUnit: 'U/L',
       category: 'laboratory',
@@ -358,11 +437,18 @@ class MetricCatalog {
     ),
     MetricDefinition(
       loincCode: '1975-2',
+      possibleCanonicalMin: 0,
+      possibleCanonicalMax: 100,
       canonicalName: 'Total Bilirubin',
       canonicalUnit: 'mg/dL',
       category: 'laboratory',
       panelName: 'Liver Function',
-      aliases: const ['total bilirubin', 'bilirubin total', 'bilirubin'],
+      aliases: const [
+        'total bilirubin',
+        'bilirubin total',
+        'bilirubin',
+        'serum bilirubin total',
+      ],
       defaultRefLow: 0.1,
       defaultRefHigh: 1.2,
       conventionalUnit: 'mg/dL',
@@ -372,9 +458,12 @@ class MetricCatalog {
       plausibleCanonicalMax: 40.0,
       toCanonicalConverters: {'mg/dL': _identity, 'umol/L': (v) => v / 17.1},
       fromCanonicalConverters: {'mg/dL': _identity, 'umol/L': (v) => v * 17.1},
+      molarMassGPerMol: 584.66,
     ),
     const MetricDefinition(
       loincCode: '8480-6',
+      possibleCanonicalMin: 20,
+      possibleCanonicalMax: 400,
       canonicalName: 'Systolic Blood Pressure',
       canonicalUnit: 'mm[Hg]',
       category: 'vital-signs',
@@ -387,9 +476,12 @@ class MetricCatalog {
       displayDecimals: {'mm[Hg]': 0},
       toCanonicalConverters: {'mm[Hg]': _identity},
       fromCanonicalConverters: {'mm[Hg]': _identity},
+      specimen: null,
     ),
     const MetricDefinition(
       loincCode: '8462-4',
+      possibleCanonicalMin: 5,
+      possibleCanonicalMax: 300,
       canonicalName: 'Diastolic Blood Pressure',
       canonicalUnit: 'mm[Hg]',
       category: 'vital-signs',
@@ -402,9 +494,12 @@ class MetricCatalog {
       displayDecimals: {'mm[Hg]': 0},
       toCanonicalConverters: {'mm[Hg]': _identity},
       fromCanonicalConverters: {'mm[Hg]': _identity},
+      specimen: null,
     ),
     const MetricDefinition(
       loincCode: '8867-4',
+      possibleCanonicalMin: 5,
+      possibleCanonicalMax: 400,
       canonicalName: 'Heart Rate',
       canonicalUnit: '/min',
       category: 'vital-signs',
@@ -417,9 +512,12 @@ class MetricCatalog {
       displayDecimals: {'/min': 0},
       toCanonicalConverters: {'/min': _identity},
       fromCanonicalConverters: {'/min': _identity},
+      specimen: null,
     ),
     MetricDefinition(
       loincCode: '29463-7',
+      possibleCanonicalMin: 0.2,
+      possibleCanonicalMax: 700,
       canonicalName: 'Body Weight',
       canonicalUnit: 'kg',
       category: 'vital-signs',
@@ -432,9 +530,12 @@ class MetricCatalog {
       plausibleCanonicalMax: 350.0,
       toCanonicalConverters: {'kg': _identity, 'lb': (v) => v * 0.45359237},
       fromCanonicalConverters: {'kg': _identity, 'lb': (v) => v / 0.45359237},
+      specimen: null,
     ),
     const MetricDefinition(
       loincCode: '41950-7',
+      possibleCanonicalMin: 0,
+      possibleCanonicalMax: 200000,
       canonicalName: 'Step Count',
       canonicalUnit: 'steps',
       category: 'activity',
@@ -445,9 +546,12 @@ class MetricCatalog {
       displayDecimals: {'steps': 0},
       toCanonicalConverters: {'steps': _identity},
       fromCanonicalConverters: {'steps': _identity},
+      specimen: null,
     ),
     const MetricDefinition(
       loincCode: '59408-5',
+      possibleCanonicalMin: 0,
+      possibleCanonicalMax: 100,
       canonicalName: 'Oxygen Saturation',
       canonicalUnit: '%',
       category: 'vital-signs',
@@ -460,9 +564,12 @@ class MetricCatalog {
       displayDecimals: {'%': 0},
       toCanonicalConverters: {'%': _identity},
       fromCanonicalConverters: {'%': _identity},
+      specimen: null,
     ),
     const MetricDefinition(
       loincCode: '9279-1',
+      possibleCanonicalMin: 1,
+      possibleCanonicalMax: 150,
       canonicalName: 'Respiratory Rate',
       canonicalUnit: '/min',
       category: 'vital-signs',
@@ -475,6 +582,7 @@ class MetricCatalog {
       displayDecimals: {'/min': 0},
       toCanonicalConverters: {'/min': _identity},
       fromCanonicalConverters: {'/min': _identity},
+      specimen: null,
     ),
   ];
 }

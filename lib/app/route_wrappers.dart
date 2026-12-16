@@ -3,8 +3,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/app/app_version.dart';
+import 'package:vitarca/core/licenses/third_party_licenses.dart';
+import 'package:vitarca/core/normalization/loinc_providers.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/core/widgets/brand_graphics.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/backup_restore_screen.dart';
 import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
@@ -12,6 +16,7 @@ import 'package:vitarca/features/backup/presentation/cloud_backup_screen.dart';
 import 'package:vitarca/features/health_sync/presentation/health_sync_screen.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_review_screen.dart';
+import 'package:vitarca/features/parsing/data/ocr_engine_factory.dart';
 import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
 import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
 import 'package:vitarca/features/pdf_report/presentation/pdf_report_screen.dart';
@@ -412,6 +417,37 @@ class SettingsTab extends ConsumerWidget {
       },
       onOpenLocalBackup: () => context.push('/settings/backup'),
       onOpenHealthSync: () => context.push('/settings/health-sync'),
+      onOpenMatchRules: () => context.push('/settings/match-rules'),
+      loincVersion: ref.watch(loincKnowledgeBaseProvider).value?.version,
+      onOpenLoincNotice: () async {
+        final notice = await ref.read(loincNoticeProvider.future);
+        if (!context.mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('LOINC'),
+            content: SingleChildScrollView(child: Text(notice)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        );
+      },
+      onOpenLicenses: () {
+        ensureThirdPartyLicensesRegistered(buildLicenses: ocrEngineLicenses);
+        showLicensePage(
+          context: context,
+          applicationName: 'VitArca',
+          applicationVersion: appVersion,
+          applicationIcon: const Padding(
+            padding: EdgeInsets.all(8),
+            child: VitArcaMark(size: 48),
+          ),
+        );
+      },
     );
   }
 }

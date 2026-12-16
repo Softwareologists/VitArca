@@ -15,7 +15,7 @@ enum TrendTimeRange {
 
 enum TrendFilterMode { all, outOfRange }
 
-enum TrendMetricKind { numeric, qualitative, unconvertibleOnly }
+enum TrendMetricKind { numeric, graded, qualitative, unconvertibleOnly }
 
 enum TrendPointStatus {
   normal,
@@ -89,6 +89,7 @@ class TrendMetricCardData extends Equatable {
     this.latestInterpretation,
     this.sparkPoints = const [],
     this.qualitativeChips = const [],
+    this.gradeLabels,
   });
 
   final String canonicalCode;
@@ -104,6 +105,7 @@ class TrendMetricCardData extends Equatable {
   final bool isSingleReading;
   final List<TrendSparkPoint> sparkPoints;
   final List<TrendQualitativeChip> qualitativeChips;
+  final List<String>? gradeLabels;
 
   @override
   List<Object?> get props => [
@@ -120,6 +122,7 @@ class TrendMetricCardData extends Equatable {
     isSingleReading,
     sparkPoints,
     qualitativeChips,
+    gradeLabels,
   ];
 }
 
@@ -332,6 +335,7 @@ class MetricTrendDetail extends Equatable {
     this.previousDate,
     this.deltaPositive,
     this.latestRangeLabel,
+    this.gradeLabels,
   });
 
   final String canonicalCode;
@@ -357,6 +361,7 @@ class MetricTrendDetail extends Equatable {
   final DateTime? previousDate;
   final bool? deltaPositive;
   final String? latestRangeLabel;
+  final List<String>? gradeLabels;
 
   TrendDataPoint? get latestPoint =>
       allPoints.isNotEmpty ? allPoints.last : null;
@@ -394,5 +399,6 @@ class MetricTrendDetail extends Equatable {
     previousDate,
     deltaPositive,
     latestRangeLabel,
+    gradeLabels,
   ];
 }

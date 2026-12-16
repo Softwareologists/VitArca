@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/app/vitarca_provider_scope.dart';
 import 'package:vitarca/app/app.dart';
@@ -9,13 +11,19 @@ import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/match_rule_providers.dart';
+import 'package:vitarca/core/normalization/match_rule_repository.dart';
+import 'package:vitarca/core/normalization/match_rule_service.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
 import 'package:vitarca/core/storage/attachment_blob_store.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
+import 'package:vitarca/features/import/presentation/observation_review_card.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
 import 'package:vitarca/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
@@ -160,6 +168,134 @@ void main() {
     );
   }
 
+  Future<void> pumpFlaggedImport(
+    WidgetTester tester, {
+    ReportExtractor? extractor,
+  }) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final pdfBytes = await _buildPipeLabPdf(
+      vendorHeader: 'Apollo Diagnostics',
+      dateLine: 'Date: 2026-10-01',
+      rows: const [
+        'Test | Result | Unit | Reference Range',
+        'Fasting Glucose | 92 | mg/dL | 70 - 99',
+        'Hemoglobin | 14.1 | g/dL | 12.0 - 15.5',
+        'TSH | 2.4 | mIU/L | 0.4 - 4.0',
+      ],
+      secondPageRows: const [
+        'Test | Result | Unit | Reference Range',
+        'Creatinine | | mg/dL | 0.6 - 1.2',
+      ],
+    );
+
+    final normalizer = MetricNormalizer();
+    final ingestionService = PdfIngestionService(
+      engine: TestPdfEngine(),
+      retentionSettings: retentionRepo,
+      blobStore: blobStore,
+      recordRepository: fhirRepo,
+    );
+    const fingerprinter = LayoutFingerprinter();
+    final flaggedWorkflow = ReportImportWorkflowService(
+      pdfIngestionService: ingestionService,
+      parsingPipeline: ParsingPipeline(
+        extractors: [extractor ?? _StubFlaggedExtractor()],
+        minConfidenceThreshold: 0.1,
+      ),
+      draftToFhirMapper: DraftToFhirMapper(normalizer),
+      layoutTemplateLearner: LayoutTemplateLearner(
+        fingerprinter: fingerprinter,
+        repository: templateRepo,
+      ),
+      retentionSettingsRepository: retentionRepo,
+      metricNormalizer: normalizer,
+    );
+
+    final picker = _QueuedPdfFilePicker([
+      Success(PickedPdfFile(fileName: 'apollo_flagged.pdf', bytes: pdfBytes)),
+    ]);
+
+    await tester.pumpWidget(
+      VitArcaProviderScope(
+        overrides: [
+          profileRepositoryPortProvider.overrideWithValue(profileRepo),
+          fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
+          layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
+          pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
+          pdfFilePickerPortProvider.overrideWithValue(picker),
+          reportImportWorkflowServicePortProvider.overrideWithValue(
+            flaggedWorkflow,
+          ),
+          matchRuleServiceProvider.overrideWithValue(
+            MatchRuleService(
+              repository: MatchRuleRepository(db),
+              normalizer: normalizer,
+              reindex: ({normalizedLabel}) async => const Success(0),
+            ),
+          ),
+        ],
+        child: const VitArcaApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Import PDF'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> scrollToTop(WidgetTester tester) async {
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pumpUntilPageImage(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    for (var i = 0; i < 20; i++) {
+      if (find.byType(RawImage).evaluate().isNotEmpty) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+  }
+
+  Finder inCheckPage(Finder finder) => find.descendant(
+    of: find.byKey(const ValueKey('observation_check_page')),
+    matching: finder,
+  );
+
+  Finder cardButtonWithIcon(Finder card, IconData icon) => find
+      .ancestor(
+        of: find.descendant(of: card, matching: find.byIcon(icon)),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ButtonStyleButton || widget is IconButton,
+        ),
+      )
+      .first;
+
+  Finder checkButtonIn(Finder card) =>
+      cardButtonWithIcon(card, Icons.fact_check_outlined);
+
+  Finder cardFor(String label) => find.ancestor(
+    of: find.text(label),
+    matching: find.byType(ObservationReviewCard),
+  );
+
+  Finder approveButtonIn(Finder card) =>
+      cardButtonWithIcon(card, Icons.check_rounded);
+
+  VoidCallback? onPressedOf(WidgetTester tester, Finder button) {
+    final widget = tester.widget(button);
+    return widget is ButtonStyleButton
+        ? widget.onPressed
+        : (widget as IconButton).onPressed;
+  }
+
   testWidgets(
     'imports PDF, inspects source on demand, applies user edits/adds/deletes, persists FHIR + learned template, and fast-paths next import',
     (tester) async {
@@ -205,18 +341,9 @@ void main() {
       expect(find.text('Hemoglobin'), findsOneWidget);
       expect(find.text('Remember lab format'), findsNothing);
 
-      // Open on-demand Source PDF inspector from the first row and verify highlighted page preview.
-      await tester.tap(find.text('Page 1').first);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      for (var i = 0; i < 20; i++) {
-        if (find.byType(RawImage).evaluate().isNotEmpty) break;
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 25)),
-        );
-        await tester.pump();
-      }
-      expect(find.text('Source PDF'), findsOneWidget);
+      await tester.tap(checkButtonIn(cardFor('Fasting Glucose')));
+      await pumpUntilPageImage(tester);
+      expect(find.text('Check result'), findsOneWidget);
       expect(find.byType(RawImage), findsOneWidget);
       expect(
         find.byKey(const ValueKey('source_highlight_overlay')),
@@ -224,21 +351,14 @@ void main() {
       );
       expect(find.text('Extracted Text'), findsNothing);
       expect(find.text('Matched source text'), findsNothing);
-      await tester.tap(find.text('Close'));
-      await tester.pumpAndSettle();
-
-      // Edit Fasting Glucose value from 94 to 126 (High).
-      final editButtons = find.widgetWithText(OutlinedButton, 'Edit');
-      await tester.tap(editButtons.first);
-      await tester.pumpAndSettle();
-      expect(find.text('Edit Test Result'), findsOneWidget);
 
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Value *'),
         '126',
       );
-      await tester.tap(find.widgetWithText(FilledButton, 'Apply Changes'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
+      expect(find.text('Check result'), findsNothing);
       expect(find.text('126 mg/dL'), findsOneWidget);
 
       // Remove Hemoglobin row.
@@ -505,103 +625,421 @@ void main() {
   testWidgets(
     'highlights low-confidence rows, filters to needs-check rows, and clears flag after edit',
     (tester) async {
-      tester.view.physicalSize = const Size(412, 915);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      await pumpFlaggedImport(tester);
 
-      final pdfBytes = await _buildPipeLabPdf(
-        vendorHeader: 'Apollo Diagnostics',
-        dateLine: 'Date: 2026-10-01',
-        rows: const [
-          'Test | Result | Unit | Reference Range',
-          'Fasting Glucose | 92 | mg/dL | 70 - 99',
-          'Hemoglobin | 14.1 | g/dL | 12.0 - 15.5',
-        ],
-      );
-
-      final normalizer = MetricNormalizer();
-      final ingestionService = PdfIngestionService(
-        engine: TestPdfEngine(),
-        retentionSettings: retentionRepo,
-        blobStore: blobStore,
-        recordRepository: fhirRepo,
-      );
-      const fingerprinter = LayoutFingerprinter();
-      final lowConfidenceWorkflow = ReportImportWorkflowService(
-        pdfIngestionService: ingestionService,
-        parsingPipeline: ParsingPipeline(
-          extractors: [_StubLowConfidenceExtractor()],
-          minConfidenceThreshold: 0.1,
-        ),
-        draftToFhirMapper: DraftToFhirMapper(normalizer),
-        layoutTemplateLearner: LayoutTemplateLearner(
-          fingerprinter: fingerprinter,
-          repository: templateRepo,
-        ),
-        retentionSettingsRepository: retentionRepo,
-        metricNormalizer: normalizer,
-      );
-
-      final picker = _QueuedPdfFilePicker([
-        Success(
-          PickedPdfFile(fileName: 'apollo_low_conf.pdf', bytes: pdfBytes),
-        ),
-      ]);
-
-      await tester.pumpWidget(
-        VitArcaProviderScope(
-          overrides: [
-            profileRepositoryPortProvider.overrideWithValue(profileRepo),
-            fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
-            layoutTemplateRepositoryPortProvider.overrideWithValue(
-              templateRepo,
-            ),
-            pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
-            pdfFilePickerPortProvider.overrideWithValue(picker),
-            reportImportWorkflowServicePortProvider.overrideWithValue(
-              lowConfidenceWorkflow,
-            ),
-          ],
-          child: const VitArcaApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Import PDF'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('1 need check'), findsOneWidget);
-      expect(find.text('Check value'), findsOneWidget);
+      expect(find.text('3 need check'), findsOneWidget);
       expect(find.text('Value needs verification'), findsOneWidget);
       expect(find.text('Fasting Glucose'), findsOneWidget);
       expect(find.text('Hemoglobin'), findsOneWidget);
 
-      // Filter to only needs-check rows.
-      await tester.tap(find.text('Needs check (1)'));
+      await tester.tap(find.text('Needs check (3)'));
       await tester.pumpAndSettle();
       expect(find.text('Fasting Glucose'), findsNothing);
       expect(find.text('Hemoglobin'), findsOneWidget);
 
-      // Edit the flagged row -> clears needsReview and restores All 2 look good.
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Edit').first);
-      await tester.pumpAndSettle();
+      await tester.tap(checkButtonIn(cardFor('Hemoglobin')));
+      await pumpUntilPageImage(tester);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Value *'),
         '14.1',
       );
-      await tester.tap(find.widgetWithText(FilledButton, 'Apply Changes'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await pumpUntilPageImage(tester);
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Check value'), findsNothing);
-      expect(find.text('All 2 look good'), findsOneWidget);
+      expect(find.text('Hemoglobin'), findsNothing);
+      expect(find.text('2 need check'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'approves flagged results from the card and saves them unchanged',
+    (tester) async {
+      await pumpFlaggedImport(tester);
+
+      expect(find.text('3 need check'), findsOneWidget);
+      await tester.tap(find.text('Needs check (3)'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(approveButtonIn(cardFor('TSH')));
+      await tester.pumpAndSettle();
+      await tester.tap(approveButtonIn(cardFor('TSH')));
+      await tester.pumpAndSettle();
+      expect(find.text('TSH'), findsNothing);
+      expect(find.text('Approved TSH'), findsOneWidget);
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('TSH'), findsOneWidget);
+      await tester.ensureVisible(approveButtonIn(cardFor('TSH')));
+      await tester.pumpAndSettle();
+      await tester.tap(approveButtonIn(cardFor('TSH')));
+      await tester.pumpAndSettle();
+      expect(find.text('TSH'), findsNothing);
+
+      expect(
+        onPressedOf(tester, approveButtonIn(cardFor('Creatinine'))),
+        isNull,
+      );
+
+      await scrollToTop(tester);
+      expect(find.text('Needs check (2)'), findsOneWidget);
+      await tester.ensureVisible(approveButtonIn(cardFor('Hemoglobin')));
+      await tester.pumpAndSettle();
+      await tester.tap(approveButtonIn(cardFor('Hemoglobin')));
+      await tester.pumpAndSettle();
+      await scrollToTop(tester);
+      expect(find.text('1 need check'), findsOneWidget);
+
+      final removeCreatinine = find.descendant(
+        of: cardFor('Creatinine'),
+        matching: find.byTooltip('Remove result'),
+      );
+      await tester.scrollUntilVisible(
+        removeCreatinine,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(removeCreatinine);
+      await tester.pumpAndSettle();
+      await scrollToTop(tester);
+      expect(find.textContaining('No results left to check'), findsOneWidget);
+      await tester.tap(find.text('Needs check (0)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hemoglobin'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm & Save'));
+      await tester.pumpAndSettle();
+
+      final saved = (await fhirRepo.listObservationsForProfile(
+        priyaId,
+      ) as Success<List<IndexedObservation>>).value;
+      expect(saved, hasLength(3));
+      expect(
+        saved.singleWhere((o) => o.canonicalCode == '718-7').normalizedValue,
+        closeTo(14.0, 0.001),
+      );
+      expect(
+        saved.singleWhere((o) => o.canonicalCode == '3016-3').normalizedValue,
+        closeTo(2.4, 0.001),
+      );
+    },
+  );
+
+  testWidgets(
+    'checks flagged results against the page, steps between them, and saves edits',
+    (tester) async {
+      await pumpFlaggedImport(tester);
+
+      await tester.ensureVisible(checkButtonIn(cardFor('Hemoglobin')));
+      await tester.pumpAndSettle();
+      await tester.tap(checkButtonIn(cardFor('Hemoglobin')));
+      await pumpUntilPageImage(tester);
+      expect(find.text('Check result'), findsOneWidget);
+      expect(find.text('Review Lab Report'), findsNothing);
+      expect(find.byType(RawImage), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('source_highlight_overlay')),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextFormField, 'Value *'), findsOneWidget);
+      expect(find.text('1 of 3 flagged'), findsOneWidget);
+      expect(find.text('Save or cancel to move on'), findsNothing);
+
+      await tester.tap(find.byTooltip('Next flagged'));
+      await pumpUntilPageImage(tester);
+      expect(find.widgetWithText(TextFormField, 'TSH'), findsOneWidget);
+      expect(find.text('2 of 3 flagged'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Next flagged'));
+      await pumpUntilPageImage(tester);
+      expect(find.widgetWithText(TextFormField, 'Creatinine'), findsOneWidget);
+      expect(find.text('Page 2 of 2'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              inCheckPage(find.widgetWithText(TextButton, 'Approve')),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      await tester.tap(find.byTooltip('Previous flagged'));
+      await pumpUntilPageImage(tester);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '2.5',
+      );
+      await tester.pump();
+      expect(find.text('Save or cancel to move on'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              inCheckPage(find.widgetWithText(TextButton, 'Approve')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.ancestor(
+                of: find.byTooltip('Next flagged'),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await pumpUntilPageImage(tester);
+      expect(find.widgetWithText(TextFormField, 'Creatinine'), findsOneWidget);
+      expect(find.text('2 of 2 flagged'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '0.9',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Unit'),
+        'mg/dL',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await pumpUntilPageImage(tester);
+      expect(find.widgetWithText(TextFormField, 'Hemoglobin'), findsOneWidget);
+      expect(find.text('1 of 1 flagged'), findsOneWidget);
+      await tester.tap(inCheckPage(find.widgetWithText(TextButton, 'Approve')));
+      await tester.pumpAndSettle();
+      expect(find.text('Check result'), findsNothing);
+
+      await scrollToTop(tester);
+      expect(find.text('All 4 look good'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('2.5 mIU/L'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('2.5 mIU/L'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('0.9 mg/dL'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('0.9 mg/dL'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'keeps card actions on one row with a readable page label, and the source page visible in the Check page on a small phone with the keyboard open',
+    (tester) async {
+      await pumpFlaggedImport(tester);
+      final hbCard = cardFor('Hemoglobin');
+      Finder inHbCard(Finder f) => find.descendant(of: hbCard, matching: f);
+
+      Future<void> showHbCardAt(Size size) async {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          checkButtonIn(hbCard),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      void expectActionsOnOneRowWithWholePageLabel() {
+        final actionRowY = tester.getCenter(checkButtonIn(hbCard)).dy;
+        expect(tester.getCenter(approveButtonIn(hbCard)).dy, actionRowY);
+        expect(
+          tester.getCenter(inHbCard(find.byTooltip('Remove result'))).dy,
+          actionRowY,
+        );
+        final pageLabel = inHbCard(find.text('Page 1'));
+        expect(tester.getCenter(pageLabel).dy, closeTo(actionRowY, 2));
+        expect(
+          tester.renderObject<RenderParagraph>(pageLabel).didExceedMaxLines,
+          isFalse,
+        );
+      }
+
+      await showHbCardAt(const Size(600, 915));
+      expect(inHbCard(find.text('Approve')), findsOneWidget);
+      expect(inHbCard(find.text('Check')), findsOneWidget);
+      expectActionsOnOneRowWithWholePageLabel();
+
+      await showHbCardAt(const Size(412, 915));
+      expectActionsOnOneRowWithWholePageLabel();
+
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await showHbCardAt(const Size(360, 640));
+      expect(inHbCard(find.text('Approve')), findsNothing);
+      expect(inHbCard(find.text('Check')), findsNothing);
+      expectActionsOnOneRowWithWholePageLabel();
+      await tester.tap(checkButtonIn(hbCard));
+      await pumpUntilPageImage(tester);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '14.2',
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      await pumpUntilPageImage(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(RawImage), findsOneWidget);
+      expect(tester.getSize(find.byType(RawImage)).height, greaterThan(60));
+      expect(find.widgetWithText(FilledButton, 'Save'), findsOneWidget);
+    },
+  );
+
+  testWidgets('accepts a suggested match from the card', (tester) async {
+    await pumpFlaggedImport(tester, extractor: _StubSuggestionExtractor());
+
+    expect(
+      find.text('Looks like: Creatinine (Kidney Function)'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Approve'), findsNothing);
+    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Choose match'), findsOneWidget);
+    expect(find.text('Check value'), findsNothing);
+
+    await tester.tap(find.byTooltip('Accept'));
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ObservationReviewCard)),
+    );
+    final row = container
+        .read(pdfImportControllerProvider)
+        .draft!
+        .observations
+        .single;
+    expect(row.canonicalCode, '2160-0');
+    expect(find.textContaining('Looks like'), findsNothing);
+    expect(observationNeedsAttention(row), isFalse);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nothing has been saved'), findsNothing);
+    expect(find.textContaining('matches you chose stay saved'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Discard'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    final matchesRow = find.byKey(const ValueKey('settings_match_rules_row'));
+    await tester.scrollUntilVisible(
+      matchesRow,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(matchesRow);
+    await tester.pumpAndSettle();
+    expect(find.text('Serum Creat'), findsOneWidget);
+  });
+
+  testWidgets(
+    'asks before discarding unsaved Check page edits and closes after saving an unflagged result',
+    (tester) async {
+      await pumpFlaggedImport(tester);
+
+      await tester.ensureVisible(checkButtonIn(cardFor('Hemoglobin')));
+      await tester.pumpAndSettle();
+      await tester.tap(checkButtonIn(cardFor('Hemoglobin')));
+      await pumpUntilPageImage(tester);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '13.1',
+      );
+      await tester.pump();
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(find.text('Discard changes?'), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pump();
+      await pumpUntilPageImage(tester);
+      expect(find.text('Check result'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, '13.1'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      expect(find.text('Discard changes?'), findsOneWidget);
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Check result'), findsNothing);
+      expect(find.text('14 g/dL'), findsOneWidget);
+
+      await scrollToTop(tester);
+      await tester.tap(checkButtonIn(cardFor('Fasting Glucose')));
+      await pumpUntilPageImage(tester);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Value *'),
+        '93',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Check result'), findsNothing);
+      expect(find.text('93 mg/dL'), findsOneWidget);
     },
   );
 }
 
-class _StubLowConfidenceExtractor implements ReportExtractor {
+class _StubSuggestionExtractor implements ReportExtractor {
   @override
-  String get extractorId => 'stub_low_confidence';
+  String get extractorId => 'stub_suggestion';
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  ExtractionStrategy get strategy => ExtractionStrategy.localLlm;
+
+  @override
+  Future<Result<ParsedReportDraft>> extract(
+    IngestedPdfDocument document,
+  ) async {
+    return Success(
+      ParsedReportDraft(
+        reportTitle: 'Apollo Checkup',
+        vendorName: 'Apollo Diagnostics',
+        reportDate: DateTime.utc(2026, 10, 1),
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.9,
+        observations: const [
+          ExtractedObservationDraft(
+            id: 'obs-1',
+            rawLabel: 'Serum Creat',
+            numericValue: 0.9,
+            unit: 'mg/dL',
+            confidence: 0.95,
+            sourcePage: 1,
+            matchSuggestions: [
+              MatchCandidate(
+                code: '2160-0',
+                name: 'Creatinine',
+                panelName: 'Kidney Function',
+                tier: MatchTier.fuzzy,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StubFlaggedExtractor implements ReportExtractor {
+  @override
+  String get extractorId => 'stub_flagged';
 
   @override
   bool get isAvailable => true;
@@ -647,6 +1085,31 @@ class _StubLowConfidenceExtractor implements ReportExtractor {
             needsReview: true,
             reviewReasons: ['Value needs verification'],
           ),
+          ExtractedObservationDraft(
+            id: 'obs-3',
+            rawLabel: 'TSH',
+            canonicalCode: '3016-3',
+            canonicalName: 'TSH',
+            numericValue: 2.4,
+            unit: 'mIU/L',
+            refLow: 0.4,
+            refHigh: 4.0,
+            confidence: 0.50,
+            sourcePage: 1,
+          ),
+          ExtractedObservationDraft(
+            id: 'obs-4',
+            rawLabel: 'Creatinine',
+            canonicalCode: '2160-0',
+            canonicalName: 'Creatinine',
+            unit: 'mg/dL',
+            refLow: 0.6,
+            refHigh: 1.2,
+            confidence: 0.40,
+            sourcePage: 2,
+            needsReview: true,
+            reviewReasons: ['Missing value'],
+          ),
         ],
       ),
     );
@@ -657,6 +1120,7 @@ Future<Uint8List> _buildPipeLabPdf({
   required String vendorHeader,
   required String dateLine,
   required List<String> rows,
+  List<String> secondPageRows = const [],
 }) async {
   final doc = pw.Document();
   doc.addPage(
@@ -673,6 +1137,17 @@ Future<Uint8List> _buildPipeLabPdf({
       ),
     ),
   );
+  if (secondPageRows.isNotEmpty) {
+    doc.addPage(
+      pw.Page(
+        pageFormat: pw_pdf.PdfPageFormat.a4,
+        build: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [for (final row in secondPageRows) pw.Text(row)],
+        ),
+      ),
+    );
+  }
   return doc.save();
 }
 

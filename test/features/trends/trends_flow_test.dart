@@ -23,6 +23,7 @@ import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/domain/profile_service.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
+import 'package:vitarca/features/records/presentation/metrics_to_watch_card.dart';
 import 'package:vitarca/features/trends/presentation/trend_line_chart.dart';
 import 'package:vitarca/features/trends/presentation/trends_controller.dart';
 import 'package:path/path.dart' as p;
@@ -437,13 +438,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(urineCard);
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Text results aren\'t plotted'),
-        findsOneWidget,
+      expect(find.byType(MetricTrendChart), findsOneWidget);
+      expect(find.textContaining('Text results aren\'t plotted'), findsNothing);
+      final traceRow = find.byKey(
+        const ValueKey('trend_reading_row_obs-urine-1'),
       );
-      await tester.tap(
-        find.byKey(const ValueKey('trend_qualitative_chip_obs-urine-1')),
-      );
+      await tester.ensureVisible(traceRow);
+      await tester.pumpAndSettle();
+      await tester.tap(traceRow);
       await tester.pumpAndSettle();
       expect(find.text('Annual Metabolic Check'), findsOneWidget);
       await tester.tap(find.text('Close'));
@@ -505,6 +507,129 @@ void main() {
       await tester.tap(find.text('Diabetes & Lipid Screen'));
       await tester.pumpAndSettle();
       expect(find.text('Reported: 112 mg/dL'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'headlines show status results as abnormal and skip readings that cannot be plotted',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const lab = SourceProvenance(
+        sourceType: RecordSourceType.labPdf,
+        sourceName: 'City Diagnostics',
+      );
+      await fhirRepo.saveDiagnosticReport(
+        report: FhirDiagnosticReport(
+          id: 'rep-sep',
+          patientId: profileId,
+          title: 'September Check',
+          effectiveDateTime: DateTime.utc(2026, 9, 23),
+          observationIds: const ['obs-hb-1'],
+          provenance: lab,
+        ),
+        observations: [
+          FhirObservation(
+            id: 'obs-hb-1',
+            patientId: profileId,
+            code: const FhirCodeableConcept(text: 'Hemoglobin'),
+            effectiveDateTime: DateTime.utc(2026, 9, 23),
+            valueQuantity: const FhirQuantity(value: 13.5, unit: 'g/dL'),
+            referenceRange: const [
+              FhirReferenceRange(
+                low: FhirQuantity(value: 12, unit: 'g/dL'),
+                high: FhirQuantity(value: 15, unit: 'g/dL'),
+              ),
+            ],
+            interpretation: ObservationInterpretation.normal,
+            provenance: lab,
+          ),
+        ],
+      );
+      await fhirRepo.saveDiagnosticReport(
+        report: FhirDiagnosticReport(
+          id: 'rep-dec',
+          patientId: profileId,
+          title: 'December Check',
+          effectiveDateTime: DateTime.utc(2026, 12, 10),
+          observationIds: const ['obs-hb-2', 'obs-protein-1'],
+          provenance: lab,
+        ),
+        observations: [
+          FhirObservation(
+            id: 'obs-hb-2',
+            patientId: profileId,
+            code: const FhirCodeableConcept(text: 'Hemoglobin'),
+            effectiveDateTime: DateTime.utc(2026, 12, 10),
+            valueQuantity: const FhirQuantity(value: 14, unit: 'mg/L'),
+            referenceRange: const [
+              FhirReferenceRange(
+                low: FhirQuantity(value: 120, unit: 'mg/L'),
+                high: FhirQuantity(value: 150, unit: 'mg/L'),
+              ),
+            ],
+            interpretation: ObservationInterpretation.low,
+            provenance: lab,
+          ),
+          FhirObservation(
+            id: 'obs-protein-1',
+            patientId: profileId,
+            code: const FhirCodeableConcept(text: 'Urine Protein'),
+            effectiveDateTime: DateTime.utc(2026, 12, 10),
+            valueString: '2+',
+            referenceRange: const [FhirReferenceRange(text: 'Negative')],
+            interpretation: ObservationInterpretation.abnormal,
+            provenance: lab,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+
+      final watchCard = find.byType(MetricsToWatchCard);
+      expect(
+        find.descendant(of: watchCard, matching: find.text('Abnormal')),
+        findsOneWidget,
+      );
+      expect(find.text('Above range'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('watch_metric_row_718-7')),
+        findsNothing,
+      );
+
+      await tester.tap(find.text('Trends').last);
+      await tester.pumpAndSettle();
+      final hemoglobinCard = find.byKey(
+        const ValueKey('trend_metric_card_718-7'),
+      );
+      await tester.scrollUntilVisible(
+        hemoglobinCard,
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: hemoglobinCard,
+          matching: find.textContaining('13.5 g/dL', findRichText: true),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: hemoglobinCard,
+          matching: find.textContaining('mg/L', findRichText: true),
+        ),
+        findsNothing,
+      );
     },
   );
 }

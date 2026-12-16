@@ -404,6 +404,43 @@ Triglycerides  180  H   mg/dL     < 150
     expect(bottomUpDraft.observations[1].canonicalCode, equals('1742-6'));
     expect(bottomUpDraft.observations[1].numericValue, equals(24));
   });
+
+  test('reads status rows with their printed flags', () async {
+    final doc = _docFromText(
+      fileName: 'urine_serology.pdf',
+      text: '''
+City Pathology Lab
+Report Date: 02 Dec 2026
+Test | Result | Unit | Reference Range
+Pus Cells | 2-4 | /hpf | 0-5
+Sugar | ++ | | Nil
+HBsAg | Reactive | H | Non Reactive
+''',
+    );
+
+    final result = await extractor.extract(doc);
+    final rows = {
+      for (final obs
+          in (result as Success<ParsedReportDraft>).value.observations)
+        obs.rawLabel: obs,
+    };
+
+    final pus = rows['Pus Cells']!;
+    expect(pus.numericValue, isNull);
+    expect(pus.textValue, '2-4 /hpf');
+    expect(pus.refLow, 0);
+    expect(pus.refHigh, 5);
+    expect(pus.rawReferenceText, '0-5');
+
+    final sugar = rows['Sugar']!;
+    expect(sugar.textValue, '++');
+    expect(sugar.rawReferenceText, 'Nil');
+
+    final hbsag = rows['HBsAg']!;
+    expect(hbsag.textValue, 'Reactive');
+    expect(hbsag.printedFlag, 'H');
+    expect(hbsag.rawReferenceText, 'Non Reactive');
+  });
 }
 
 IngestedPdfDocument _docFromText({

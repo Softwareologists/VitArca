@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
 import 'package:vitarca/core/utils/result.dart';
 
 sealed class FhirResource extends Equatable {
@@ -164,9 +165,13 @@ final class FhirObservation extends FhirResource {
     this.interpretation,
     this.status = 'final',
     this.category = 'laboratory',
+    this.specimen,
+    this.sectionHeading,
   });
 
   static const String _reportIdExtensionUrl = 'urn:vitarca:report-id';
+  static const String _sectionHeadingExtensionUrl =
+      'urn:vitarca:section-heading';
   static const String _categorySystem =
       'http://terminology.hl7.org/CodeSystem/observation-category';
 
@@ -182,6 +187,8 @@ final class FhirObservation extends FhirResource {
   final ObservationInterpretation? interpretation;
   final String status;
   final String category;
+  final Specimen? specimen;
+  final String? sectionHeading;
   @override
   final SourceProvenance provenance;
 
@@ -204,6 +211,8 @@ final class FhirObservation extends FhirResource {
       interpretation: interpretation ?? this.interpretation,
       status: status,
       category: category,
+      specimen: specimen,
+      sectionHeading: sectionHeading,
       provenance: provenance,
     );
   }
@@ -230,9 +239,13 @@ final class FhirObservation extends FhirResource {
       'referenceRange': referenceRange.map((r) => r.toJson()).toList(),
     if (interpretation != null)
       'interpretation': [interpretation!.toCodeableConcept().toJson()],
-    if (reportId != null)
+    if (specimen != null) 'specimen': {'display': specimen!.label},
+    if (reportId != null || sectionHeading != null)
       'extension': [
-        {'url': _reportIdExtensionUrl, 'valueString': reportId},
+        if (reportId != null)
+          {'url': _reportIdExtensionUrl, 'valueString': reportId},
+        if (sectionHeading != null)
+          {'url': _sectionHeadingExtensionUrl, 'valueString': sectionHeading},
       ],
   };
 
@@ -270,15 +283,26 @@ final class FhirObservation extends FhirResource {
     }
 
     String? parsedReportId;
+    String? parsedSectionHeading;
     final rawExtensions = json['extension'];
     if (rawExtensions is List) {
       for (final ext in rawExtensions) {
-        if (ext is Map<String, Object?> &&
-            ext['url'] == _reportIdExtensionUrl &&
-            ext['valueString'] is String) {
-          parsedReportId = ext['valueString'] as String;
+        if (ext is! Map<String, Object?> || ext['valueString'] is! String) {
+          continue;
+        }
+        final value = ext['valueString'] as String;
+        if (ext['url'] == _reportIdExtensionUrl) parsedReportId = value;
+        if (ext['url'] == _sectionHeadingExtensionUrl) {
+          parsedSectionHeading = value;
         }
       }
+    }
+
+    Specimen? parsedSpecimen;
+    final rawSpecimen = json['specimen'];
+    if (rawSpecimen is Map<String, Object?> &&
+        rawSpecimen['display'] is String) {
+      parsedSpecimen = Specimen.fromLabel(rawSpecimen['display'] as String);
     }
 
     final rawQty = json['valueQuantity'];
@@ -300,6 +324,8 @@ final class FhirObservation extends FhirResource {
       ),
       status: json['status'] is String ? json['status'] as String : 'final',
       category: parsedCategory,
+      specimen: parsedSpecimen,
+      sectionHeading: parsedSectionHeading,
       provenance: provenance,
     );
   }
@@ -317,6 +343,8 @@ final class FhirObservation extends FhirResource {
     interpretation,
     status,
     category,
+    specimen,
+    sectionHeading,
     provenance,
   ];
 }

@@ -38,6 +38,8 @@ class LlmExtractionJsonParser {
           "refLow": { "type": ["number", "null"] },
           "refHigh": { "type": ["number", "null"] },
           "sourcePage": { "type": "integer" },
+          "section": { "type": ["string", "null"] },
+          "flag": { "type": ["string", "null"] },
           "confidence": { "type": "number" }
         }
       }
@@ -57,7 +59,14 @@ class LlmExtractionJsonParser {
       '{"vendorName": string, "reportTitle": string, "reportDate": "YYYY-MM-DD"|null, '
       '"observations": [{"label": string, "numericValue": number|null, '
       '"textValue": string|null, "unit": string|null, "rawReferenceText": string|null, '
-      '"refLow": number|null, "refHigh": number|null, "sourcePage": integer}]}. '
+      '"refLow": number|null, "refHigh": number|null, "sourcePage": integer, '
+      '"section": string|null, "flag": string|null}]}. '
+      'Set flag to the abnormal flag printed next to the result (H, L, *), '
+      'or null. '
+      'Set section to the printed heading the row sits under (for example, '
+      '"URINE EXAMINATION"), or null when there is none. '
+      'Copy a result printed as words or as a count range (for example, '
+      '"Nil", "1+", "2-4 /hpf") into textValue with numericValue null. '
       'Never invent measurements or reference ranges.';
 
   static String extractPageText(IngestedPdfPage page) =>
@@ -234,6 +243,8 @@ class LlmExtractionJsonParser {
       rawReferenceText: rawRefText,
       confidence: confidence,
       sourcePage: sourcePage,
+      sectionHeading: _nonEmptyString(row['section']),
+      printedFlag: _nonEmptyString(row['flag'])?.toUpperCase(),
     );
   }
 

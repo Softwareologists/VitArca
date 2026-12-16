@@ -1,3 +1,5 @@
+import 'package:vitarca/core/normalization/status_vocabulary.dart';
+
 class ReportTextUtils {
   const ReportTextUtils._();
 
@@ -40,11 +42,28 @@ class ReportTextUtils {
     r'^(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|NORMAL|\*+)$',
     caseSensitive: false,
   );
-  static final RegExp qualitativeRegex = RegExp(
-    r'^(negative|positive|non-reactive|non\s+reactive|reactive|trace|'
-    r'normal|abnormal|not\s+detected|detected|absent|present)$',
+  static final RegExp _abnormalFlagCellRegex = RegExp(
+    r'^(?:H|L|HH|LL|HIGH|LOW|ABNORMAL|\*+)$',
     caseSensitive: false,
   );
+
+  static bool isStatusText(String text) => StatusVocabulary.isStatus(text);
+
+  static bool isCountRange(String text) => StatusVocabulary.isCountRange(text);
+
+  /// Whether a whole table cell is a printed abnormal flag such as "H".
+  static bool isAbnormalFlagCell(String text) =>
+      _abnormalFlagCellRegex.hasMatch(text.trim());
+
+  /// The flag printed next to a value, as in "180 H" or "H 180".
+  static String? attachedFlagOf(String raw) {
+    final text = raw.trim();
+    final match =
+        _trailingFlagRegex.firstMatch(text) ??
+        _leadingFlagRegex.firstMatch(text);
+    return match?.group(0)!.trim().toUpperCase();
+  }
+
   static final RegExp numberPrefixRegex = RegExp(
     r'^([+-]?\d+(?:\.\d+)?)(?:\s+(.*))?$',
   );

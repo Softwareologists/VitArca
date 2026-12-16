@@ -25,6 +25,10 @@ class SettingsScreen extends StatelessWidget {
     this.appLockEnabled = false,
     this.onOpenAppLock,
     this.cloudBackupBadge = 'Not set up',
+    this.loincVersion,
+    this.onOpenLoincNotice,
+    this.onOpenMatchRules,
+    this.onOpenLicenses,
   });
 
   final int profileCount;
@@ -43,6 +47,10 @@ class SettingsScreen extends StatelessWidget {
   final bool appLockEnabled;
   final VoidCallback? onOpenAppLock;
   final String cloudBackupBadge;
+  final String? loincVersion;
+  final VoidCallback? onOpenLoincNotice;
+  final VoidCallback? onOpenMatchRules;
+  final VoidCallback? onOpenLicenses;
 
   @override
   Widget build(BuildContext context) {
@@ -278,6 +286,42 @@ class SettingsScreen extends StatelessWidget {
                   ? colors.onPrimaryContainer
                   : colors.onSurfaceVariant,
               onTap: onOpenAppLock ?? () {},
+            ),
+          ),
+          const SizedBox(height: 18),
+          const SectionHeader(
+            title: 'About',
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+          ),
+          Card(
+            child: _SettingsRow(
+              key: const ValueKey('settings_match_rules_row'),
+              icon: Icons.compare_arrows_rounded,
+              title: 'Test name matches',
+              subtitle: 'Names you joined or kept apart',
+              onTap: onOpenMatchRules ?? () {},
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: _SettingsRow(
+              key: const ValueKey('settings_loinc_row'),
+              icon: Icons.menu_book_outlined,
+              title: 'Lab test terminology',
+              subtitle: loincVersion != null
+                  ? 'LOINC $loincVersion'
+                  : 'LOINC data not bundled',
+              onTap: onOpenLoincNotice ?? () {},
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: _SettingsRow(
+              key: const ValueKey('settings_licenses_row'),
+              icon: Icons.article_outlined,
+              title: 'Open source licences',
+              subtitle: 'Software VitArca is built with',
+              onTap: onOpenLicenses ?? () {},
             ),
           ),
           const SizedBox(height: 28),

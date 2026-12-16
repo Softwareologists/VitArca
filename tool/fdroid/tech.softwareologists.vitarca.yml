@@ -1,4 +1,6 @@
 AntiFeatures:
+  NonFreeAssets:
+    en-US: Bundles a subset of the LOINC lab test database, which is free to use but may not be modified.
   NonFreeNet:
     en-US: Optional lab report extraction can use the OpenAI or Google Gemini API with the user's own key.
 Categories:

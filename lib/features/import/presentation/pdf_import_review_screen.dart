@@ -2,10 +2,15 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/app/route_wrappers.dart';
+import 'package:vitarca/core/normalization/loinc_providers.dart';
+import 'package:vitarca/core/normalization/metric_resolver.dart';
+import 'package:vitarca/core/normalization/specimen_tag_policy.dart';
 import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/widgets/clinical_status_badge.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
+import 'package:vitarca/features/import/presentation/observation_check_page.dart';
 import 'package:vitarca/features/import/presentation/observation_editor_sheet.dart';
 import 'package:vitarca/features/import/presentation/observation_review_card.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
@@ -98,8 +103,12 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Discard Import?'),
-          content: const Text(
-            'Any extracted results and edits will be discarded. Nothing has been saved.',
+          content: Text(
+            ref.read(pdfImportControllerProvider).savedMatchCount > 0
+                ? 'Any extracted results and edits will be discarded. The '
+                      'test name matches you chose stay saved.'
+                : 'Any extracted results and edits will be discarded. '
+                      'Nothing has been saved.',
           ),
           actions: [
             TextButton(
@@ -139,13 +148,8 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
     }
   }
 
-  Future<void> _openSourceInspector({
-    int initialPage = 1,
-    String? highlightSnippet,
-    String? highlightLabel,
-  }) async {
-    final state = ref.read(pdfImportControllerProvider);
-    final doc = state.document;
+  Future<void> _openSourceInspector() async {
+    final doc = ref.read(pdfImportControllerProvider).document;
     if (doc == null) return;
     await showSourcePageInspectorSheet(
       context,
@@ -153,9 +157,16 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
       renderPage: (pageNumber) => ref
           .read(pdfImportControllerProvider.notifier)
           .renderSourcePage(pageNumber),
-      initialPage: initialPage,
-      highlightSnippet: highlightSnippet,
-      highlightLabel: highlightLabel,
+    );
+  }
+
+  Future<void> _openCheckPage(ExtractedObservationDraft obs) async {
+    final doc = ref.read(pdfImportControllerProvider).document;
+    if (doc == null) return;
+    await openObservationCheckPage(
+      context,
+      observationId: obs.id,
+      document: doc,
     );
   }
 
@@ -169,19 +180,49 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
     }
   }
 
-  Future<void> _editObservation(
-    ExtractedObservationDraft existing,
-    int pageCount,
-  ) async {
-    final input = await showObservationEditorSheet(
-      context,
-      existing: existing,
-      pageCount: pageCount,
-    );
-    if (input != null && mounted) {
-      ref
-          .read(pdfImportControllerProvider.notifier)
-          .updateObservation(existing.id, input);
+  void _approveObservation(ExtractedObservationDraft obs) {
+    final controller = ref.read(pdfImportControllerProvider.notifier);
+    final previous = controller.approveObservation(obs.id);
+    if (previous == null) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Approved ${previous.rawLabel}'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => controller.restoreObservation(previous),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _acceptMatch(
+    ExtractedObservationDraft obs,
+    MatchCandidate candidate,
+  ) => _finishMatchDecision(
+    ref
+        .read(pdfImportControllerProvider.notifier)
+        .acceptMatch(obs.id, candidate),
+  );
+
+  Future<void> _keepSeparate(ExtractedObservationDraft obs) =>
+      _finishMatchDecision(
+        ref.read(pdfImportControllerProvider.notifier).keepSeparate(obs.id),
+      );
+
+  Future<void> _finishMatchDecision(Future<bool> saving) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = await saving;
+    if (saved) {
+      if (mounted) unawaited(refreshAfterHealthDataImport(ref));
+    } else {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text("Couldn't save the match")),
+        );
     }
   }
 
@@ -400,6 +441,12 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
     final visibleObservations = state.filterLowConfidenceOnly
         ? draft.observations.where(observationNeedsAttention).toList()
         : draft.observations;
+    final tagPolicy = SpecimenTagPolicy(
+      observed: [
+        for (final obs in draft.observations) (obs.rawLabel, obs.specimen),
+      ],
+      knowledgeBase: ref.watch(loincKnowledgeBaseProvider).value,
+    );
 
     return ListView(
       padding: EdgeInsets.fromLTRB(
@@ -471,14 +518,13 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
             ObservationReviewCard(
               key: ValueKey(obs.id),
               observation: obs,
+              displayLabel: tagPolicy.label(obs.rawLabel, obs.specimen),
               interpretation: controller.evaluateInterpretation(obs),
-              onEdit: () => _editObservation(obs, pageCount),
+              onCheck: () => _openCheckPage(obs),
               onRemove: () => _removeObservation(obs),
-              onInspectPage: () => _openSourceInspector(
-                initialPage: obs.sourcePage,
-                highlightSnippet: obs.sourceSnippet,
-                highlightLabel: obs.rawLabel,
-              ),
+              onApprove: () => _approveObservation(obs),
+              onAcceptMatch: (candidate) => _acceptMatch(obs, candidate),
+              onKeepSeparate: () => _keepSeparate(obs),
             ),
             const SizedBox(height: 10),
           ],
@@ -567,7 +613,7 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
                   ),
               ],
             ),
-            if (reviewCount > 0) ...[
+            if (reviewCount > 0 || filterLowConfidenceOnly) ...[
               const SizedBox(height: 10),
               FilterChip(
                 label: Text('Needs check ($reviewCount)'),

@@ -65,6 +65,8 @@ class ObservationsIndex extends Table {
   RealColumn get refLow => real().nullable()();
   RealColumn get refHigh => real().nullable()();
   TextColumn get interpretation => text().nullable()();
+  TextColumn get specimen => text().nullable()();
+  TextColumn get panelName => text().nullable()();
   IntColumn get effectiveDate => integer()();
   TextColumn get sourceType => text()();
   TextColumn get sourceName => text()();
@@ -94,4 +96,24 @@ class SyncState extends Table {
 
   @override
   Set<Column> get primaryKey => {key};
+}
+
+class MetricMatchRules extends Table {
+  TextColumn get id => text()();
+  TextColumn get normalizedLabel => text()();
+  TextColumn get printedLabel => text().nullable()();
+  TextColumn get specimen => text()();
+  TextColumn get targetCode => text().nullable()();
+  TextColumn get targetName => text().nullable()();
+  TextColumn get decision => text()();
+  TextColumn get source => text()();
+  IntColumn get createdAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {normalizedLabel, specimen},
+  ];
 }

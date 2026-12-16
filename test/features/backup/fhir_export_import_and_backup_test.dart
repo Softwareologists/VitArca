@@ -10,7 +10,11 @@ import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
 import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
+import 'package:vitarca/core/normalization/match_rule_repository.dart';
+import 'package:vitarca/core/normalization/match_rule_service.dart';
+import 'package:vitarca/core/normalization/match_rules.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/specimen.dart';
 import 'package:vitarca/core/security/aes_256_gcm.dart';
 import 'package:vitarca/core/security/pbkdf2.dart';
 import 'package:vitarca/core/storage/attachment_blob_store.dart';
@@ -37,6 +41,7 @@ class _VaultHarness {
     required this.profileRepo,
     required this.bundleService,
     required this.backupService,
+    required this.matchRules,
   });
 
   final Directory tempDir;
@@ -47,6 +52,7 @@ class _VaultHarness {
   final DriftProfileRepository profileRepo;
   final FhirBundleService bundleService;
   final EncryptedBackupService backupService;
+  final MatchRuleService matchRules;
 
   static Future<_VaultHarness> open({DateTime Function()? nowProvider}) async {
     final tempDir = await Directory.systemTemp.createTemp('vitarca_t14_');
@@ -60,10 +66,16 @@ class _VaultHarness {
     final codec = HostZstdCompressionCodec();
     final payloadCodec = CompressedPayloadCodec(codec);
     final attachmentStore = AttachmentBlobStore(db, codec);
+    final normalizer = MetricNormalizer();
     final fhirRepo = DriftFhirRecordRepository(
       db: db,
       payloadCodec: payloadCodec,
-      normalizer: MetricNormalizer(),
+      normalizer: normalizer,
+    );
+    final matchRules = MatchRuleService(
+      repository: MatchRuleRepository(db),
+      normalizer: normalizer,
+      reindex: fhirRepo.reindexObservationsFromFhirBlobs,
     );
     final profileRepo = DriftProfileRepository(
       db: db,
@@ -81,6 +93,7 @@ class _VaultHarness {
       profileRepository: profileRepo,
       attachmentStore: attachmentStore,
       compressionCodec: codec,
+      matchRules: matchRules,
       pbkdf2Iterations: 500,
       nowProvider: nowProvider,
     );
@@ -93,6 +106,7 @@ class _VaultHarness {
       profileRepo: profileRepo,
       bundleService: bundleService,
       backupService: backupService,
+      matchRules: matchRules,
     );
   }
 
@@ -449,6 +463,84 @@ void main() {
       ) as Success<List<dynamic>>).value;
       expect(priyaObs, hasLength(3));
       expect(aaravObs, hasLength(1));
+    });
+
+    test('backup carries test name matches', () async {
+      final source = await _VaultHarness.open();
+      addTearDown(source.dispose);
+      await source.profileRepo.createProfile(
+        const FhirPatient(
+          id: 'patient-1',
+          displayName: 'Priya Sharma',
+          birthDate: '1990-03-14',
+          gender: 'female',
+          relationship: 'self',
+          provenance: SourceProvenance(
+            sourceType: RecordSourceType.manual,
+            sourceName: 'VitArca Profile',
+          ),
+        ),
+      );
+      const provenance = SourceProvenance(
+        sourceType: RecordSourceType.labPdf,
+        sourceName: 'Quest Diagnostics',
+      );
+      final when = DateTime.utc(2026, 10, 15, 8, 30);
+      await source.fhirRepo.saveDiagnosticReport(
+        report: FhirDiagnosticReport(
+          id: 'rep-1',
+          patientId: 'patient-1',
+          title: 'Kidney panel',
+          effectiveDateTime: when,
+          observationIds: const ['obs-1'],
+          provenance: provenance,
+        ),
+        observations: [
+          FhirObservation(
+            id: 'obs-1',
+            patientId: 'patient-1',
+            reportId: 'rep-1',
+            code: const FhirCodeableConcept(text: 'Creat Enzymatic'),
+            effectiveDateTime: when,
+            valueQuantity: const FhirQuantity(value: 0.9, unit: 'mg/dL'),
+            provenance: provenance,
+          ),
+        ],
+      );
+      await source.matchRules.mergeRules([
+        MatchRule(
+          id: 'rule-1',
+          normalizedLabel: 'creat enzymatic',
+          printedLabel: 'Creat Enzymatic',
+          specimen: Specimen.blood,
+          decision: MatchDecision.accept,
+          source: MatchSource.fuzzy,
+          createdAt: DateTime.utc(2026, 10, 1),
+          targetCode: '2160-0',
+          targetName: 'Creatinine',
+        ),
+      ]);
+
+      final created = (await source.backupService.createEncryptedBackup(
+        passphrase: 'correct-horse-battery',
+      ) as Success<BackupCreationResult>).value;
+
+      final target = await _VaultHarness.open();
+      addTearDown(target.dispose);
+      final restored = await target.backupService.restoreEncryptedBackup(
+        archiveBytes: created.bytes,
+        passphrase: 'correct-horse-battery',
+        mode: BackupRestoreMode.replaceAll,
+      );
+      expect(restored, isA<Success<BackupRestoreSummary>>());
+
+      final rules =
+          (await target.matchRules.listRules() as Success<List<MatchRule>>)
+              .value;
+      expect(rules.map((r) => r.key), ['creat enzymatic|blood']);
+      expect(rules.single.printedLabel, 'Creat Enzymatic');
+      final indexed = await target.db.select(target.db.observationsIndex).get();
+      expect(indexed.map((r) => r.canonicalCode), ['2160-0']);
     });
 
     test(
