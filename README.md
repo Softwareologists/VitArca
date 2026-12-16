@@ -20,14 +20,6 @@ flutter run
 
 See [Architecture](docs/ARCHITECTURE.md) for feature-first Clean Architecture boundaries and [Implementation plan](docs/PLAN.md) for completed work.
 
-### Pull requests and dependency updates
-
-Submit changes to `main` through a pull request. The branch rules require one approving review, resolved conversations, an up-to-date branch, and the **Flutter verification** check; administrators have no bypass, and force pushes and deletion are blocked. Authors cannot approve their own PRs, so human-authored changes need another collaborator's review.
-
-The [verification workflow](.github/workflows/verify.yml) runs locked dependency resolution, formatting, analysis, Flutter behavioral tests and release-version contract tests on PRs to `main`. It uses a read-only token when executing PR code and needs no Android signing secrets. Release Please directly invokes it for bot-created release PRs and publishes the result against the exact PR revision. To revalidate an existing release PR, use **Actions → Pull request verification → Run workflow** on `main` and enter its PR number.
-
-[Dependabot](.github/dependabot.yml) checks Dart/Flutter packages, GitHub Actions and Android Gradle dependencies weekly on Monday at 06:00 Asia/Kolkata. Minor/patch updates are grouped per ecosystem; major updates stay separate for deliberate migration review, with at most five open version-update PRs per ecosystem. Commit messages use `chore(deps):` conventions. Updates must pass the same PR checks and are not auto-merged. Flutter SDK upgrades remain deliberate changes to the SDK constraints and CI pins; CocoaPods dependencies follow the Flutter plugins rather than an unsupported Dependabot CocoaPods ecosystem.
-
 ## Health sync
 
 Open **Health Sync** for the selected profile and enable **Import** or **Export** for each desired metric. Enabling a metric opens the system authorization screen; opening the app alone does not request health access. If access is denied, use **Grant Permissions** to retry or update per-metric access in Health Connect / Apple Health settings.
@@ -77,7 +69,7 @@ For squash merges, use Conventional Commit PR titles and select **Settings → G
 2. Review the generated release PR. The Dart strategy updates the semantic version and increments the integer Android build number after `+` in `pubspec.yaml`; do not bump these manually for the automated path.
 3. Merge the release PR when ready. Release Please creates the tag and grouped GitHub release notes, then the mobile jobs build and attach the artifacts without replacing those notes.
 
-The built-in `GITHUB_TOKEN` does not trigger separate workflow runs for its tag/release or PR events. Direct reusable-workflow calls avoid that limitation for mobile builds and release PR verification, so no extra token secret is required. The verification workflow posts the required check against the exact release PR revision. Other unrelated event-triggered workflows are still not automatically triggered.
+The built-in `GITHUB_TOKEN` does not trigger a separate workflow run for its tag/release events. The direct reusable-workflow call avoids that limitation for mobile builds. Other event-triggered workflows, including CI on bot-created release PRs, are not automatically triggered; if branch rules require those checks, configure a suitably scoped GitHub App token or PAT for Release Please, or provide a separate explicit validation path.
 
 For a manual release, update `pubspec.yaml` and increment its Android build number, commit and push the changes, then push a matching annotated `v*` tag. The tag must match the version before `+` exactly. Use a new version tag for new code; re-running a workflow replaces assets for the same tag without duplicating its release.
 
