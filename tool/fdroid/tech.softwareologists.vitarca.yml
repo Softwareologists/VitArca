@@ -1,11 +1,14 @@
 AntiFeatures:
   NonFreeAssets:
-    en-US: Bundles a subset of the LOINC lab test database, which is free to use but may not be modified.
+    en-US: Bundles a subset of the LOINC lab test database, which is free to use
+      but may not be modified.
   NonFreeNet:
-    en-US: Optional lab report extraction can use the OpenAI or Google Gemini API with the user's own key.
+    en-US: Optional lab report extraction can use the OpenAI or Google Gemini 
+      API with the user's own key.
 Categories:
-  - Sports & Health
+  - Health Manager
 License: Apache-2.0
+AuthorName: Softwareologists
 SourceCode: https://github.com/Softwareologists/VitArca
 IssueTracker: https://github.com/Softwareologists/VitArca/issues
 Changelog: https://github.com/Softwareologists/VitArca/blob/HEAD/CHANGELOG.md
@@ -14,12 +17,13 @@ AutoName: VitArca
 
 RepoType: git
 Repo: https://github.com/Softwareologists/VitArca.git
-Binaries: https://github.com/Softwareologists/VitArca/releases/download/v%v/VitArca-v%v-fdroid.apk
+Binaries: 
+  https://github.com/Softwareologists/VitArca/releases/download/v%v/VitArca-v%v-fdroid.apk
 
 Builds:
-  - versionName: 1.0.3
-    versionCode: 4
-    commit: v1.0.3
+  - versionName: 1.4.0
+    versionCode: 8
+    commit: 5a7c75304675d32b990313c94e78b729e1348bd4
     sudo:
       - apt-get update
       - apt-get install -y tcl make gcc libc6-dev perl unzip curl git python3
@@ -28,14 +32,14 @@ Builds:
       - flutter@3.50.3
     rm:
       - ios
-    build:
-      - tool/fdroid/build.sh $$flutter$$
+    build: tool/fdroid/build.sh $$flutter$$
     ndk: r28c
 
-AllowedAPKSigningKeys: REPLACE_WITH_SHA256_OF_RELEASE_CERTIFICATE
+AllowedAPKSigningKeys: 
+  7536ca4108897195e97c7f0f241cf8748e24a066b90c1cd7d62b33aa4bf8343c
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[\d.]+$
 UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
-CurrentVersion: 1.0.3
-CurrentVersionCode: 4
+CurrentVersion: 1.4.0
+CurrentVersionCode: 8
