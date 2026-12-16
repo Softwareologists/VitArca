@@ -1,5 +1,73 @@
 # Changelog
 
+## [1.3.0](https://github.com/Softwareologists/VitArca/compare/v1.2.0...v1.3.0) (2026-12-16)
+
+
+### Features
+
+* **android:** add an F-Droid build without ML Kit OCR ([34a5a40](https://github.com/Softwareologists/VitArca/commit/34a5a404e3f2d3c27572c01d454c249892e954e9))
+* **android:** add an F-Droid build without ML Kit OCR ([53d2758](https://github.com/Softwareologists/VitArca/commit/53d2758427c198530b75d063c27aa1691986f749))
+
+
+### Bug Fixes
+
+* **ci:** prevent PR verification cache poisoning ([76ab2f5](https://github.com/Softwareologists/VitArca/commit/76ab2f59a1b11061ffa7260334c07452e1dce0a7))
+* **ci:** prevent PR verification cache poisoning ([af508ae](https://github.com/Softwareologists/VitArca/commit/af508ae0573c7f407a29665987acdce7b486ab66))
+* **ios:** re-enable Swift Package Manager ([c4b34dc](https://github.com/Softwareologists/VitArca/commit/c4b34dc6b7639a6bdec6230b5ebe6e3db2899e12))
+* **ios:** re-enable Swift Package Manager ([d3f29b7](https://github.com/Softwareologists/VitArca/commit/d3f29b770b027a2d1cfa3b1dc4fcbb3176a7a12a))
+* migrate SQLCipher to SQLite 3 native assets ([dad1261](https://github.com/Softwareologists/VitArca/commit/dad126154bfe82de874c4bc5104dac5f0da9f05c))
+* **release:** publish releases only after their assets are attached ([#23](https://github.com/Softwareologists/VitArca/issues/23)) ([87e884d](https://github.com/Softwareologists/VitArca/commit/87e884d55b942ef07fca9680d9905237c065b255))
+* use CocoaPods for unsupported iOS plugins ([c18ab38](https://github.com/Softwareologists/VitArca/commit/c18ab3820b869ec8630518c189a172fd2a8c1ccb))
+
+
+### Documentation
+
+* preserve existing README content ([febc7c7](https://github.com/Softwareologists/VitArca/commit/febc7c733c4416af44591c34ae7463fb9ce8fd70))
+* record protected main verification setup ([cb49085](https://github.com/Softwareologists/VitArca/commit/cb490859c617a3925ff16c2047d62f4875634e26))
+
+
+### Continuous Integration
+
+* stop release PR verification runs cancelling each other ([#21](https://github.com/Softwareologists/VitArca/issues/21)) ([c7d7b0c](https://github.com/Softwareologists/VitArca/commit/c7d7b0c3b6b29b61120a7377a937441ad9402430))
+
+
+### Maintenance
+
+* automate conventional commit releases with release please ([29e6baa](https://github.com/Softwareologists/VitArca/commit/29e6baa0d1d10d2b69f8373c8523015f3eac3213))
+* cache Android release toolchains and native test dependencies ([1c8a623](https://github.com/Softwareologists/VitArca/commit/1c8a623d93be3d964b38d93ab1cba0f70d3b177c))
+* **deps:** bump actions/cache from 5 to 6 ([3106c04](https://github.com/Softwareologists/VitArca/commit/3106c0462fb4d475729be52d9a5aca570f4ad17b))
+* **deps:** bump actions/cache from 5 to 6 ([55d183c](https://github.com/Softwareologists/VitArca/commit/55d183c244eda761a4803b4c2639e3c149c8e9db))
+* **deps:** bump actions/checkout from 4 to 7 ([c3e3fb3](https://github.com/Softwareologists/VitArca/commit/c3e3fb3817db56595d3a81750368a38b5f47f3a6))
+* **deps:** bump actions/checkout from 4 to 7 ([12b74bb](https://github.com/Softwareologists/VitArca/commit/12b74bb481ddd4844d401f94e50aa534213b52eb))
+* **deps:** bump actions/download-artifact from 4 to 8 ([9f64dcf](https://github.com/Softwareologists/VitArca/commit/9f64dcfd2d8620c16ba18d76d2f4fef2943701d6))
+* **deps:** bump actions/download-artifact from 4 to 8 ([53bfbb9](https://github.com/Softwareologists/VitArca/commit/53bfbb99cdac072cb8cbf25fbb04034265c8928d))
+* **deps:** bump actions/upload-artifact from 4 to 7 ([20c3001](https://github.com/Softwareologists/VitArca/commit/20c3001c645950c6b1710920c4e0944d210ee84f))
+* **deps:** bump actions/upload-artifact from 4 to 7 ([e5d9ee0](https://github.com/Softwareologists/VitArca/commit/e5d9ee033276616bfde28d027924be65aaa96ed7))
+* **deps:** bump android-actions/setup-android from 3 to 4 ([8509f67](https://github.com/Softwareologists/VitArca/commit/8509f678de68f7df66420463e2b4a4ec9d8cbdaf))
+* **deps:** bump android-actions/setup-android from 3 to 4 ([a45cbef](https://github.com/Softwareologists/VitArca/commit/a45cbef9f9ef18060fb22b6401b10ad9c4c85971))
+* **deps:** bump cupertino_icons from 1.0.9 to 2.0.0 ([6358c95](https://github.com/Softwareologists/VitArca/commit/6358c956944d901563259267250b0a2494f2250e))
+* **deps:** bump cupertino_icons from 1.0.9 to 2.0.0 ([b7977d8](https://github.com/Softwareologists/VitArca/commit/b7977d8a796cd36c2417189636c0a9d0f7ffa17f))
+* **deps:** bump equatable from 2.1.0 to 3.0.0 ([4b34a87](https://github.com/Softwareologists/VitArca/commit/4b34a872844005d16cafd478960cbe76fb929dee))
+* **deps:** bump equatable from 2.1.0 to 3.0.0 ([bcd25f2](https://github.com/Softwareologists/VitArca/commit/bcd25f2f15211297c49725c6f5c241e5c637a910))
+* **deps:** bump google_mlkit_text_recognition from 0.15.1 to 1.0.3 ([771ad08](https://github.com/Softwareologists/VitArca/commit/771ad08fa64b7f248921d9bc96a5a72c265fc69d))
+* **deps:** bump google_mlkit_text_recognition from 0.15.1 to 1.0.3 ([fccd864](https://github.com/Softwareologists/VitArca/commit/fccd8640c62d6bbd73512506308e2bb5ef387024))
+* **deps:** bump pdfrx from 2.6.6 to 3.7.0 ([50bcd7a](https://github.com/Softwareologists/VitArca/commit/50bcd7a016cc8f17cbea05956113a9ab066346fe))
+* **deps:** bump pdfrx from 2.6.6 to 3.7.0 ([ed4e1be](https://github.com/Softwareologists/VitArca/commit/ed4e1be4145a033837bd49bfd08ffd639af85ebd))
+* **deps:** bump the android-compatible-updates group ([f621914](https://github.com/Softwareologists/VitArca/commit/f62191433b1911cb42907c5c87581447b1149c4d))
+* **deps:** bump the android-compatible-updates group in /android with 4 updates ([e5a3243](https://github.com/Softwareologists/VitArca/commit/e5a32437f84c0e53b3317f10f55a585e29d45f28))
+* **deps:** bump the flutter-compatible-updates group with 6 updates ([9a9da0c](https://github.com/Softwareologists/VitArca/commit/9a9da0cc858fb836c1b248b45de57699cc2d1328))
+* **deps:** bump the flutter-compatible-updates group with 6 updates ([b0a7eea](https://github.com/Softwareologists/VitArca/commit/b0a7eea0dd5d4185bbbfde8b639d413c5dde329a))
+* **deps:** upgrade Riverpod 3, go_router 18, drop cupertino_icons ([35655c4](https://github.com/Softwareologists/VitArca/commit/35655c48da60dd0336737de26d9f5581d6b80321))
+* **deps:** upgrade Riverpod 3, go_router 18, drop cupertino_icons ([90614f6](https://github.com/Softwareologists/VitArca/commit/90614f6fdbdc80bc3a01e769dabc8c0a959c1fa7))
+* integrate concurrent Dependabot setup ([294aca2](https://github.com/Softwareologists/VitArca/commit/294aca2b9f2ab3810caad4a3129ed142f0033250))
+* **main:** release 1.0.2 ([10af487](https://github.com/Softwareologists/VitArca/commit/10af4874c346af20121580d5bb456ea60730a198))
+* **main:** release 1.0.2 ([e31dd2b](https://github.com/Softwareologists/VitArca/commit/e31dd2b018e21d2d5c0f729e02f5d7db3030d785))
+* **main:** release 1.1.0 ([86c067c](https://github.com/Softwareologists/VitArca/commit/86c067cef2d2985cdd1f952d56f886695cd5c3d4))
+* **main:** release 1.1.0 ([7c92aca](https://github.com/Softwareologists/VitArca/commit/7c92acaa45f843c23eb26d5d2d5ec57a700d6b16))
+* **main:** release 1.2.0 ([#22](https://github.com/Softwareologists/VitArca/issues/22)) ([4517521](https://github.com/Softwareologists/VitArca/commit/451752105b28f1736c3d47ee475b0682062ac36c))
+* prepare protected main with PR checks and Flutter dependency updates ([f9677e8](https://github.com/Softwareologists/VitArca/commit/f9677e8dddd990a884d4bfd8d485e4a34f8f5f5f))
+* upgrade release please to native Node.js 24 ([bc3c11c](https://github.com/Softwareologists/VitArca/commit/bc3c11c054e32613c9657d7e8819048855f697fe))
+
 ## [1.2.0](https://github.com/Softwareologists/VitArca/compare/v1.1.0...v1.2.0) (2026-12-16)
 
 
