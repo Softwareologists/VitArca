@@ -8,6 +8,8 @@ VitArca is a Flutter app for Android and iOS. It keeps health records in an encr
 
 Use Flutter **3.50.3** (Dart **3.14.3**), JDK **17**, and the Android SDK. Linux tests require host SQLCipher and Zstd shared libraries; CI builds pinned SQLCipher **4.6.1** against OpenSSL and installs Zstd before running tests. iOS builds require macOS, Xcode, and CocoaPods; the minimum supported iOS version is **15.5** for ML Kit OCR. Android is the directly tested platform. Tag releases build Android on Linux and unsigned iOS device apps on macOS.
 
+Swift Package Manager is disabled for this project in `pubspec.yaml` because `google_mlkit_commons`, `google_mlkit_text_recognition`, and `sqlcipher_flutter_libs` currently require CocoaPods on iOS. Keep CocoaPods installed and build through `ios/Runner.xcworkspace` when using Xcode. This project-level setting applies locally and in CI without changing global Flutter configuration. Revisit it when all native dependencies support Swift Package Manager; Flutter plans to require it in a future release.
+
 ```bash
 flutter pub get --enforce-lockfile
 dart format --output=none --set-exit-if-changed .
