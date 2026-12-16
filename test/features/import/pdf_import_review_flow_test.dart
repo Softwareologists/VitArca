@@ -455,11 +455,21 @@ void main() {
       await tester.tap(find.text('Import PDF'));
       await tester.pumpAndSettle();
       expect(find.text('Unable to Extract Results'), findsOneWidget);
+      expect(
+        find.text(ReportImportWorkflowService.scannedPagesUnreadableWarning),
+        findsOneWidget,
+      );
       expect(find.text('Enter Results Manually'), findsOneWidget);
 
       await tester.tap(find.text('Enter Results Manually'));
       await tester.pumpAndSettle();
       expect(find.text('No test results yet'), findsOneWidget);
+      expect(
+        find.textContaining(
+          ReportImportWorkflowService.scannedPagesUnreadableWarning,
+        ),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Add Result'));
       await tester.pumpAndSettle();

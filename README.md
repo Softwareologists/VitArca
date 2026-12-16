@@ -89,7 +89,13 @@ sha256sum -c SHA256SUMS.txt
 
 `VitArca-v1.0.0-ios-unsigned.zip` contains an unsigned device `Runner.app`, not an installable IPA or simulator build. It requires no Apple signing secrets. It cannot be installed directly on an iPhone or uploaded to App Store Connect; use a Mac with Xcode and appropriate Apple signing/provisioning for device deployment. iOS compilation is verified by the macOS CI job, not by local Linux tests.
 
-Releases remain private while the repository is private; testers need repository access. No tag or release is created automatically by local setup. F-Droid publication is deferred and is not part of this pipeline.
+Releases remain private while the repository is private; testers need repository access. No tag or release is created automatically by local setup.
+
+### F-Droid build
+
+After the regular assets are published, a separate job attaches `VitArca-vX.Y.Z-fdroid.apk` and its `.sha256` file, signed with the release key. A failure in that job does not affect the other assets. That build has no ML Kit, so it cannot read scanned PDF pages; it compiles PDFium, SQLCipher and OpenSSL from source with `tool/fdroid/build.sh` inside F-Droid's buildserver image. F-Droid rebuilds it from the same script, and publishes it with the release signature when its build matches byte for byte. `tool/fdroid/tech.softwareologists.vitarca.yml` is the draft recipe for fdroiddata.
+
+When `pubspec.lock` changes, run `tool/fdroid/update-lock.sh` to regenerate `tool/fdroid/pubspec.lock`; pull request verification fails until it matches.
 
 ## License
 

@@ -186,7 +186,8 @@ class PdfImportController extends Notifier<PdfImportState> {
     state = state.copyWith(
       document: inspected.document,
       retainPdf: inspected.defaultRetainPdf,
-      statusMessage: inspected.document.hasScannedPages
+      statusMessage:
+          inspected.document.hasScannedPages && workflow.canReadScannedPages
           ? 'Reading scanned pages & extracting lab results...'
           : 'Extracting lab results...',
     );
@@ -231,9 +232,13 @@ class PdfImportController extends Notifier<PdfImportState> {
     final workflow = ref.read(reportImportWorkflowServicePortProvider);
     final manualDraft = workflow.createManualDraft(
       doc,
-      warnings: state.errorMessage != null
-          ? ['Automatic extraction could not read results automatically.']
-          : const [],
+      warnings: state.errorMessage == null
+          ? const []
+          : doc.hasScannedPages && !workflow.canReadScannedPages
+          ? const [ReportImportWorkflowService.scannedPagesUnreadableWarning]
+          : const [
+              'Automatic extraction could not read results automatically.',
+            ],
     );
     state = state.copyWith(
       stage: PdfImportStage.reviewing,

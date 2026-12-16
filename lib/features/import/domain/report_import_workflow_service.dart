@@ -12,6 +12,7 @@ import 'package:vitarca/features/ingestion/domain/pdf_file_picker.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_ingestion_service.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
 import 'package:vitarca/features/parsing/domain/draft_to_fhir_mapper.dart';
+import 'package:vitarca/features/parsing/domain/heuristic_report_extractor.dart';
 import 'package:vitarca/features/parsing/domain/layout_template_learner.dart';
 import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
 import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart';
@@ -37,6 +38,12 @@ class ReportImportWorkflowService {
   final PdfRetentionSettingsRepository retentionSettingsRepository;
   final MetricNormalizer metricNormalizer;
   final OcrDocumentEnricher? ocrDocumentEnricher;
+
+  static const scannedPagesUnreadableWarning =
+      "This version can't read scanned pages. Enter those results by hand.";
+
+  bool get canReadScannedPages =>
+      ocrDocumentEnricher?.ocrEngine.isAvailable ?? false;
 
   Future<Result<({IngestedPdfDocument document, bool defaultRetainPdf})>>
   inspectDocument(PickedPdfFile file) async {
@@ -84,16 +91,32 @@ class ReportImportWorkflowService {
       }
     }
 
+    final skipsScannedPages =
+        effectiveDocument.hasScannedPages && !canReadScannedPages;
+
     final extracted = await parsingPipeline.extract(effectiveDocument);
     if (extracted is Failure<ParsedReportDraft>) {
-      return Failure(extracted.error);
+      return Failure(
+        skipsScannedPages
+            ? const ParsingFailure(scannedPagesUnreadableWarning)
+            : extracted.error,
+      );
     }
     final rawDraft = (extracted as Success<ParsedReportDraft>).value;
     final auditedDraft = _auditDraftUnits(rawDraft);
-    final draft = ocrWarnings.isEmpty
+    final extractorWarnings = skipsScannedPages
+        ? auditedDraft.warnings
+              .where((w) => w != scannedPagesIncompleteTextWarning)
+              .toList()
+        : auditedDraft.warnings;
+    final leadingWarnings = [
+      if (skipsScannedPages) scannedPagesUnreadableWarning,
+      ...ocrWarnings,
+    ];
+    final draft = leadingWarnings.isEmpty
         ? auditedDraft
         : auditedDraft.copyWith(
-            warnings: [...ocrWarnings, ...auditedDraft.warnings],
+            warnings: [...leadingWarnings, ...extractorWarnings],
           );
 
     return Success((document: effectiveDocument, draft: draft));
