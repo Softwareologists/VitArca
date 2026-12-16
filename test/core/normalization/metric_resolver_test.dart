@@ -70,6 +70,32 @@ void main() {
     expect((separate as NoMatchOutcome).keptSeparate, isTrue);
   });
 
+  test('ranks a term first when one of its LOINC synonyms names the test', () {
+    final kb = LoincKnowledgeBase.parseTsv(
+      '#LOINC\t2.83\n$_header\n'
+      '1521-4\tGlucose^2H post meal\tSer/Plas\tQn\tCHAL.ROUTINE\t'
+      'Glucose 2h p meal SerPl-mCnc\t'
+      'Glucose [Mass/volume] in Serum or Plasma --2 hours post meal\t'
+      '2h p meal; Glucose tolerance; Level; Post Pran; Post prandial; PP\t'
+      'mg/dL\t3716\n'
+      '1558-6\tGlucose^post CFst\tSer/Plas\tQn\tCHAL.ROUTINE\t'
+      'Glucose p fast SerPl-mCnc\t'
+      'Fasting glucose [Mass/volume] in Serum or Plasma\t'
+      'Calorie Fast; Fasting; Glucose tolerance; Level; p fast\tmg/dL\t410\n',
+    );
+    final resolver = MetricResolver(
+      normalizer: MetricNormalizer(),
+      knowledgeBase: kb,
+    );
+
+    final outcome = resolver.resolve(
+      label: 'Glucose Post Prandial',
+      unit: 'mg/dL',
+    );
+
+    expect((outcome as SuggestedOutcome).candidates.first.code, '1521-4');
+  });
+
   test('suggests only metrics of the same specimen and value kind', () {
     final kb = LoincKnowledgeBase.parseTsv(
       '#LOINC\t2.80\n$_header\n'

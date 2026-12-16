@@ -44,4 +44,20 @@ void main() {
     expect(kb.isEmpty, isTrue);
     expect(kb.exactMatches('Creatinine'), isEmpty);
   });
+
+  testWidgets('the bundled LOINC subset knows common lab tests', (
+    tester,
+  ) async {
+    final kb = (await tester.runAsync(
+      () => loadLoincKnowledgeBase(rootBundle),
+    ))!;
+
+    expect(kb.version, isNotNull);
+    expect(kb.byCode('2160-0')!.specimen, Specimen.blood);
+    expect(kb.byCode('5803-2')!.specimen, Specimen.urine);
+    expect(
+      kb.exactMatches('Haemoglobin').map((t) => t.code),
+      contains('718-7'),
+    );
+  });
 }

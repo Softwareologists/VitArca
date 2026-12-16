@@ -285,12 +285,11 @@ class MetricResolver {
       };
       for (final term in terms.values) {
         if (!_fits(term, specimen, unit, isStatus)) continue;
-        final best = [
-          term.component,
-          term.shortName,
-          term.longCommonName,
-        ].map((n) => _similarity(tokens, n, specimen)).fold(0.0, _max);
-        consider(best, term.commonTestRank, _fromTerm(term, MatchTier.fuzzy));
+        consider(
+          _termSimilarity(tokens, term, specimen),
+          term.commonTestRank,
+          _fromTerm(term, MatchTier.fuzzy),
+        );
       }
     }
     scored.sort((a, b) {
@@ -323,6 +322,31 @@ class MetricResolver {
     final shared = tokens.intersection(other).length;
     if (shared == 0) return 0;
     return shared / tokens.union(other).length;
+  }
+
+  /// How closely [tokens] match the best of [term]'s names. The words of a
+  /// multi-word LOINC synonym that the printed name contains whole, such as
+  /// "Post prandial", count as shared.
+  static double _termSimilarity(
+    Set<String> tokens,
+    LoincTerm term,
+    Specimen specimen,
+  ) {
+    final phrases = <String>{
+      for (final related in term.relatedNames)
+        if (_tokens(related) case final words
+            when words.length > 1 && tokens.containsAll(words))
+          ...words,
+    };
+    var best = 0.0;
+    for (final name in [term.component, term.shortName, term.longCommonName]) {
+      final other = _tokens(cleanLabel(name, specimen));
+      if (other.isEmpty) continue;
+      final shared = tokens.intersection(other.union(phrases)).length;
+      if (shared == 0) continue;
+      best = _max(best, shared / tokens.union(other).length);
+    }
+    return best;
   }
 
   static Set<String> _tokens(String text) => {
