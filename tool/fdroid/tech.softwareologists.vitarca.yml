@@ -6,8 +6,9 @@ AntiFeatures:
     en-US: Optional lab report extraction can use the OpenAI or Google Gemini 
       API with the user's own key.
 Categories:
-  - Sports & Health
+  - Health Manager
 License: Apache-2.0
+AuthorName: Softwareologists
 SourceCode: https://github.com/Softwareologists/VitArca
 IssueTracker: https://github.com/Softwareologists/VitArca/issues
 Changelog: https://github.com/Softwareologists/VitArca/blob/HEAD/CHANGELOG.md
@@ -22,7 +23,7 @@ Binaries:
 Builds:
   - versionName: 1.4.0
     versionCode: 8
-    commit: v1.4.0
+    commit: 5a7c75304675d32b990313c94e78b729e1348bd4
     sudo:
       - apt-get update
       - apt-get install -y tcl make gcc libc6-dev perl unzip curl git python3
