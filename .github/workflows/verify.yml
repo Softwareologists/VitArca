@@ -1,0 +1,133 @@
+name: Pull request verification
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      pull-request:
+        description: Pull request number to verify
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      pull-request:
+        description: Release Please pull request number
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+concurrency:
+  group: flutter-verification-${{ inputs.pull-request || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pr.outputs.sha }}
+      check_id: ${{ steps.pr.outputs.check_id }}
+    steps:
+      - name: Resolve pull request revision
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pull-request || github.event.pull_request.number }}
+          CREATE_CHECK: ${{ github.event_name != 'pull_request' }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          pr=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER")
+          test "$(jq -r '.base.ref' <<< "$pr")" = main
+          test "$(jq -r '.state' <<< "$pr")" = open
+          sha=$(jq -r '.head.sha' <<< "$pr")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [[ "$CREATE_CHECK" == 'true' ]]; then
+            check_id=$(gh api --method POST "repos/$GH_REPO/check-runs" \
+              -f name='Flutter verification' -f head_sha="$sha" -f status=in_progress \
+              -f details_url="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq '.id')
+            echo "check_id=$check_id" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    name: Flutter verification
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Cache SQLCipher test library
+        id: sqlcipher-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/vitarca/sqlcipher
+          key: sqlcipher-ubuntu24.04-${{ runner.arch }}-4.6.1-openssl-v1
+      - name: Prepare native test libraries
+        env:
+          SQLCIPHER_CACHE_HIT: ${{ steps.sqlcipher-cache.outputs.cache-hit }}
+        run: |
+          if [[ "$SQLCIPHER_CACHE_HIT" != 'true' ]]; then
+            sudo apt-get update
+            sudo apt-get install --yes build-essential libssl-dev libzstd1 tcl
+            git clone --depth 1 --branch v4.6.1 https://github.com/sqlcipher/sqlcipher.git "$RUNNER_TEMP/sqlcipher"
+            cd "$RUNNER_TEMP/sqlcipher"
+            test "$(git rev-parse HEAD)" = c5bd336ece77922433aaf6d6fe8cf203b0c299d5
+            ./configure --enable-tempstore=yes --disable-tcl --prefix="$HOME/.cache/vitarca/sqlcipher" CFLAGS="-DSQLITE_HAS_CODEC" LDFLAGS="-lcrypto"
+            make -j2
+            make install
+          fi
+          if ! ldconfig -p | grep 'libzstd.so.1' >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --yes libzstd1
+          fi
+          test -f "$HOME/.cache/vitarca/sqlcipher/lib/libsqlcipher.so"
+          LD_LIBRARY_PATH="$HOME/.cache/vitarca/sqlcipher/lib" "$HOME/.cache/vitarca/sqlcipher/bin/sqlcipher" ':memory:' 'PRAGMA cipher_version;'
+          echo "LD_LIBRARY_PATH=$HOME/.cache/vitarca/sqlcipher/lib" >> "$GITHUB_ENV"
+      - name: Verify formatting, analysis and behavior
+        run: |
+          dart format --output=none --set-exit-if-changed .
+          flutter analyze
+          flutter test
+          bash tool/release/test-version.sh
+
+  report:
+    name: Publish release PR check
+    needs: [resolve, verify]
+    if: always() && needs.resolve.outputs.check_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      checks: write
+    steps:
+      - name: Report verified revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHECK_ID: ${{ needs.resolve.outputs.check_id }}
+          RESULT: ${{ needs.verify.result }}
+        run: |
+          conclusion=failure
+          if [[ "$RESULT" == success ]]; then
+            conclusion=success
+          elif [[ "$RESULT" == cancelled ]]; then
+            conclusion=cancelled
+          fi
+          gh api --method PATCH "repos/$GH_REPO/check-runs/$CHECK_ID" \
+            -f status=completed -f conclusion="$conclusion"

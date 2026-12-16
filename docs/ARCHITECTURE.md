@@ -67,7 +67,7 @@ lib/
 
 - **Minimal comments**: Do **not** write comments that explain *what* the code is doing — those drift out of sync with code over time. Write self-documenting names and small focused functions instead. Only add a comment when a non-obvious *why* cannot be expressed in code (e.g., cryptographic invariant, external API quirk, FHIR spec edge case).
 - **Formatting & Linting**: Run `dart format` and keep `flutter analyze` at zero warnings/infos.
-- **Commits**: Use Conventional Commit prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`) on `main` to support automated versioning and changelog generation.
+- **Commits**: Use Conventional Commit prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`) in pull request titles and commits to support automated versioning and changelog generation. Submit changes to protected `main` through pull requests, with one approval, resolved conversations, an up-to-date branch, and a passing `Flutter verification` check. Administrators have no bypass.
 - **Null safety & types**: Prefer explicit return types (`always_declare_return_types`), `final` locals, `const` constructors, and avoid `dynamic` calls.
 
 ## 7. Behavioral Testing Policy
