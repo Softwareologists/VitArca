@@ -23,7 +23,7 @@ permissions:
   checks: write
 
 concurrency:
-  group: flutter-verification-${{ inputs.pull-request || github.event.pull_request.number }}
+  group: flutter-verification-${{ github.event_name }}-${{ inputs.pull-request || github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
