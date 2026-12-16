@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.1](https://github.com/Softwareologists/VitArca/compare/v1.1.0...v1.1.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **ios:** re-enable Swift Package Manager ([c4b34dc](https://github.com/Softwareologists/VitArca/commit/c4b34dc6b7639a6bdec6230b5ebe6e3db2899e12))
+* **ios:** re-enable Swift Package Manager ([d3f29b7](https://github.com/Softwareologists/VitArca/commit/d3f29b770b027a2d1cfa3b1dc4fcbb3176a7a12a))
+
 ## [1.1.0](https://github.com/Softwareologists/VitArca/compare/v1.0.2...v1.1.0) (2026-12-16)
 
 
