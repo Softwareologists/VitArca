@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/Softwareologists/VitArca/compare/v1.3.0...v1.3.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **fdroid:** bootstrap Flutter before reading its version ([#25](https://github.com/Softwareologists/VitArca/issues/25)) ([db8b7ed](https://github.com/Softwareologists/VitArca/commit/db8b7ed3d53b50c5e7b88abd25e80acf91a01e15))
+
 ## [1.3.0](https://github.com/Softwareologists/VitArca/compare/v1.2.0...v1.3.0) (2026-12-16)
 
 
