@@ -27,6 +27,7 @@ log() { printf '\n==> %s\n' "$*"; }
 
 check_toolchain() {
   local flutter_version
+  "$flutter" --version >&2
   flutter_version=$("$flutter" --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')
   if [[ "$flutter_version" != "$FLUTTER_VERSION" ]]; then
     echo "Flutter $FLUTTER_VERSION required, found $flutter_version." >&2
