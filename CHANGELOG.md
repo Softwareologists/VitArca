@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/Softwareologists/VitArca/compare/v1.3.1...v1.4.0) (2026-12-16)
+
+
+### Features
+
+* **import:** approve flagged results and check them against the sour… ([#28](https://github.com/Softwareologists/VitArca/issues/28)) ([2fb61b8](https://github.com/Softwareologists/VitArca/commit/2fb61b8f2ecccba3ae056caf42b21527b92dbb32))
+
 ## [1.3.1](https://github.com/Softwareologists/VitArca/compare/v1.3.0...v1.3.1) (2026-12-16)
 
 
