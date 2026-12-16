@@ -359,14 +359,12 @@ class SettingsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final snapshot = ref.watch(profilesControllerProvider).valueOrNull;
+    final snapshot = ref.watch(profilesControllerProvider).value;
     final activeProfile = snapshot?.activeProfile;
     final retentionAsync = ref.watch(pdfRetentionModeControllerProvider);
     final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
-    final lockState = ref.watch(appLockControllerProvider).valueOrNull;
-    final cloudBackupState = ref
-        .watch(cloudBackupControllerProvider)
-        .valueOrNull;
+    final lockState = ref.watch(appLockControllerProvider).value;
+    final cloudBackupState = ref.watch(cloudBackupControllerProvider).value;
     final cloudSettings = cloudBackupState?.settings;
     final cloudBadge = cloudSettings != null && cloudSettings.isConnected
         ? (cloudSettings.autoBackupEnabled

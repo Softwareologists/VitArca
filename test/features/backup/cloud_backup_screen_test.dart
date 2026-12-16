@@ -2,10 +2,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
+import 'package:vitarca/app/vitarca_provider_scope.dart';
 import 'package:vitarca/app/theme.dart';
 import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
@@ -221,7 +221,7 @@ void main() {
       var importedCallbackCount = 0;
 
       await tester.pumpWidget(
-        ProviderScope(
+        VitArcaProviderScope(
           overrides: [
             cloudBackupServicePortProvider.overrideWithValue(cloudService),
           ],

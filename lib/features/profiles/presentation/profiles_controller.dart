@@ -105,7 +105,7 @@ final profilesControllerProvider =
     );
 
 final activeProfileProvider = Provider<ProfileSummary?>((ref) {
-  final snapshot = ref.watch(profilesControllerProvider).valueOrNull;
+  final snapshot = ref.watch(profilesControllerProvider).value;
   return snapshot?.activeProfile;
 });
 

@@ -119,7 +119,7 @@ class PdfImportState extends Equatable {
   ];
 }
 
-class PdfImportController extends AutoDisposeNotifier<PdfImportState> {
+class PdfImportController extends Notifier<PdfImportState> {
   bool _disposed = false;
 
   @override

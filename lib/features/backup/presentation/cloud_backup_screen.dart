@@ -42,7 +42,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
     }
     await controller.savePassphrase(pass);
     if (!mounted) return;
-    final current = ref.read(cloudBackupControllerProvider).valueOrNull;
+    final current = ref.read(cloudBackupControllerProvider).value;
     if (current != null && !current.statusIsError) {
       _passphraseController.clear();
       _confirmPassphraseController.clear();
@@ -87,7 +87,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: stateAsync.valueOrNull?.isBusy == true
+            onPressed: stateAsync.value?.isBusy == true
                 ? null
                 : controller.refresh,
             icon: const Icon(Icons.refresh_rounded),

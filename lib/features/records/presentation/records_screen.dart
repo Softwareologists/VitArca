@@ -194,7 +194,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
     final layout = context.layoutTokens;
 
     final allEntries =
-        widget.allEntriesAsync.valueOrNull ?? const <RecordTimelineEntry>[];
+        widget.allEntriesAsync.value ?? const <RecordTimelineEntry>[];
     final showControls =
         widget.activeProfile != null &&
         (allEntries.isNotEmpty || widget.filter.hasActiveFilters);

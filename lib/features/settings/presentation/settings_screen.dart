@@ -54,7 +54,7 @@ class SettingsScreen extends StatelessWidget {
     final profileBadge = profileCount == 1
         ? '1 profile'
         : '$profileCount profiles';
-    final retentionMode = retentionModeAsync.valueOrNull;
+    final retentionMode = retentionModeAsync.value;
     final keepOriginalPdfs =
         retentionMode == null ||
         retentionMode == PdfRetentionMode.keepCompressed;

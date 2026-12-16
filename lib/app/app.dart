@@ -60,7 +60,7 @@ class _VitArcaAppState extends ConsumerState<VitArcaApp>
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        final locked = lockAsync.valueOrNull?.isLocked == true;
+        final locked = lockAsync.value?.isLocked == true;
         return Stack(
           children: [
             TickerMode(

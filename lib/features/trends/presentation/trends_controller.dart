@@ -16,9 +16,13 @@ final trendsServiceProvider = Provider<TrendsService>(
   ),
 );
 
-class TrendsFilterNotifier extends FamilyNotifier<TrendFilterMode, String> {
+class TrendsFilterNotifier extends Notifier<TrendFilterMode> {
+  TrendsFilterNotifier(this.profileId);
+
+  final String profileId;
+
   @override
-  TrendFilterMode build(String arg) => TrendFilterMode.all;
+  TrendFilterMode build() => TrendFilterMode.all;
 
   void setFilter(TrendFilterMode mode) {
     state = mode;

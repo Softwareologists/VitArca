@@ -45,7 +45,7 @@ class _MetricTrendDetailScreenState
       range: _range,
     );
     final detailAsync = ref.watch(metricTrendDetailProvider(args));
-    final title = detailAsync.valueOrNull?.displayName ?? 'Metric Trend';
+    final title = detailAsync.value?.displayName ?? 'Metric Trend';
 
     return Scaffold(
       appBar: AppBar(

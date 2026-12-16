@@ -35,7 +35,7 @@ class OverviewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final layout = context.layoutTokens;
     final profile = activeProfile;
-    final metrics = metricsAsync.valueOrNull ?? const <ProfileMetricOverview>[];
+    final metrics = metricsAsync.value ?? const <ProfileMetricOverview>[];
 
     return Scaffold(
       appBar: AppBar(

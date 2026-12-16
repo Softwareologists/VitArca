@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:vitarca/core/fhir/fhir_providers.dart';
 import 'package:vitarca/core/normalization/drift_unit_preferences_repository.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';

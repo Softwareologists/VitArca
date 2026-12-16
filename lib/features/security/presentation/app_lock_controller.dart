@@ -28,13 +28,13 @@ class AppLockController extends AsyncNotifier<AppLockState> {
 
   Future<Result<void>> submitPin(String pin) async {
     final service = ref.read(appLockServicePortProvider);
-    final current = state.valueOrNull;
+    final current = state.value;
     if (service == null || current == null) {
       return const Failure(ValidationFailure('App lock is unavailable.'));
     }
 
     final result = await service.verifyPinAndUnlock(pin);
-    final latest = state.valueOrNull ?? current;
+    final latest = state.value ?? current;
     switch (result) {
       case Success<String>():
         _backgroundedAt = null;
@@ -55,13 +55,13 @@ class AppLockController extends AsyncNotifier<AppLockState> {
 
   Future<Result<void>> authenticateWithBiometrics() async {
     final service = ref.read(appLockServicePortProvider);
-    final current = state.valueOrNull;
+    final current = state.value;
     if (service == null || current == null) {
       return const Failure(ValidationFailure('App lock is unavailable.'));
     }
 
     final result = await service.unlockWithBiometrics();
-    final latest = state.valueOrNull ?? current;
+    final latest = state.value ?? current;
     switch (result) {
       case Success<void>():
         _backgroundedAt = null;
@@ -81,14 +81,14 @@ class AppLockController extends AsyncNotifier<AppLockState> {
   }
 
   void lockNow() {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null || !current.isLockEnabled) return;
     _backgroundedAt = null;
     state = AsyncData(current.copyWith(isLocked: true, clearError: true));
   }
 
   void onAppBackgrounded() {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null || !current.isLockEnabled || current.isLocked) {
       return;
     }
@@ -98,7 +98,7 @@ class AppLockController extends AsyncNotifier<AppLockState> {
   void onAppResumed() {
     final backgroundedAt = _backgroundedAt;
     _backgroundedAt = null;
-    final current = state.valueOrNull;
+    final current = state.value;
     final service = ref.read(appLockServicePortProvider);
     if (backgroundedAt == null ||
         current == null ||
@@ -152,7 +152,7 @@ class AppLockController extends AsyncNotifier<AppLockState> {
 
   Future<Result<void>> disablePinLock({required String currentPin}) async {
     final service = ref.read(appLockServicePortProvider);
-    final current = state.valueOrNull;
+    final current = state.value;
     if (service == null || current == null) {
       return const Failure(ValidationFailure('App lock is unavailable.'));
     }
@@ -174,7 +174,7 @@ class AppLockController extends AsyncNotifier<AppLockState> {
     required String newPin,
   }) async {
     final service = ref.read(appLockServicePortProvider);
-    final current = state.valueOrNull;
+    final current = state.value;
     if (service == null || current == null) {
       return const Failure(ValidationFailure('App lock is unavailable.'));
     }
@@ -195,13 +195,13 @@ class AppLockController extends AsyncNotifier<AppLockState> {
 
   Future<Result<void>> setBiometricsEnabled(bool enabled) async {
     final service = ref.read(appLockServicePortProvider);
-    final current = state.valueOrNull;
+    final current = state.value;
     if (service == null || current == null) {
       return const Failure(ValidationFailure('App lock is unavailable.'));
     }
 
     final result = await service.setBiometricsEnabled(enabled);
-    final latest = state.valueOrNull ?? current;
+    final latest = state.value ?? current;
     switch (result) {
       case Success<AppLockConfig>(value: final config):
         state = AsyncData(
@@ -218,13 +218,13 @@ class AppLockController extends AsyncNotifier<AppLockState> {
 
   Future<Result<void>> setAutoLockTimeout(AutoLockTimeout timeout) async {
     final service = ref.read(appLockServicePortProvider);
-    final current = state.valueOrNull;
+    final current = state.value;
     if (service == null || current == null) {
       return const Failure(ValidationFailure('App lock is unavailable.'));
     }
 
     final result = await service.setAutoLockTimeout(timeout);
-    final latest = state.valueOrNull ?? current;
+    final latest = state.value ?? current;
     switch (result) {
       case Success<AppLockConfig>(value: final config):
         state = AsyncData(
@@ -240,7 +240,7 @@ class AppLockController extends AsyncNotifier<AppLockState> {
   }
 
   void clearError() {
-    final current = state.valueOrNull;
+    final current = state.value;
     if (current == null || current.errorMessage == null) return;
     state = AsyncData(current.copyWith(clearError: true));
   }
