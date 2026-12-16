@@ -74,7 +74,7 @@ jobs:
             ${{ steps.toolchain.outputs.android_home }}/ndk/${{ steps.toolchain.outputs.ndk }}
             ${{ steps.toolchain.outputs.android_home }}/platforms/android-${{ steps.toolchain.outputs.sdk }}
           key: android-ubuntu24.04-${{ runner.arch }}-sdk${{ steps.toolchain.outputs.sdk }}-ndk${{ steps.toolchain.outputs.ndk }}-v1
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools platforms;android-${{ steps.toolchain.outputs.sdk }} ndk;${{ steps.toolchain.outputs.ndk }}
       - name: Save Android SDK and NDK
