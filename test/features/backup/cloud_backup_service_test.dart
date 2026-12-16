@@ -355,7 +355,7 @@ void main() {
 
   setUpAll(() {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    registerHostSqlCipher();
+    verifyHostSqlCipher();
   });
 
   group('CloudBackupService zero-knowledge backup & restore', () {

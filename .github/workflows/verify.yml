@@ -73,33 +73,12 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
-      - name: Cache SQLCipher test library
-        id: sqlcipher-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/vitarca/sqlcipher
-          key: sqlcipher-ubuntu24.04-${{ runner.arch }}-4.6.1-openssl-v1
       - name: Prepare native test libraries
-        env:
-          SQLCIPHER_CACHE_HIT: ${{ steps.sqlcipher-cache.outputs.cache-hit }}
         run: |
-          if [[ "$SQLCIPHER_CACHE_HIT" != 'true' ]]; then
-            sudo apt-get update
-            sudo apt-get install --yes build-essential libssl-dev libzstd1 tcl
-            git clone --depth 1 --branch v4.6.1 https://github.com/sqlcipher/sqlcipher.git "$RUNNER_TEMP/sqlcipher"
-            cd "$RUNNER_TEMP/sqlcipher"
-            test "$(git rev-parse HEAD)" = c5bd336ece77922433aaf6d6fe8cf203b0c299d5
-            ./configure --enable-tempstore=yes --disable-tcl --prefix="$HOME/.cache/vitarca/sqlcipher" CFLAGS="-DSQLITE_HAS_CODEC" LDFLAGS="-lcrypto"
-            make -j2
-            make install
-          fi
           if ! ldconfig -p | grep 'libzstd.so.1' >/dev/null; then
             sudo apt-get update
             sudo apt-get install --yes libzstd1
           fi
-          test -f "$HOME/.cache/vitarca/sqlcipher/lib/libsqlcipher.so"
-          LD_LIBRARY_PATH="$HOME/.cache/vitarca/sqlcipher/lib" "$HOME/.cache/vitarca/sqlcipher/bin/sqlcipher" ':memory:' 'PRAGMA cipher_version;'
-          echo "LD_LIBRARY_PATH=$HOME/.cache/vitarca/sqlcipher/lib" >> "$GITHUB_ENV"
       - name: Verify formatting, analysis and behavior
         run: |
           dart format --output=none --set-exit-if-changed .

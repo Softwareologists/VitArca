@@ -30,7 +30,7 @@ void main() {
   late DriftProfileRepository profileRepo;
   late ProfileService service;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_profiles_');

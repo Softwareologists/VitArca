@@ -21,7 +21,7 @@ void main() {
   late AppDatabase db;
   late DriftLayoutTemplateRepository repository;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_tpl_ui_');

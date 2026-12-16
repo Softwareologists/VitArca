@@ -20,7 +20,7 @@ void main() {
   late AppDatabase db;
   late HttpServer server;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_model_mgr_');

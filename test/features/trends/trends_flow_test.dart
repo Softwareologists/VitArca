@@ -40,7 +40,7 @@ void main() {
   late DriftUnitPreferencesRepository unitPrefsRepo;
   late String profileId;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_trends_ui_');

@@ -41,7 +41,7 @@ void main() {
   late String aaravId;
   late String priyaId;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_records_svc_');

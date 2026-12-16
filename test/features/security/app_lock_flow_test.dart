@@ -49,7 +49,7 @@ void main() {
   late AppLockService lockService;
   late String dbKey;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_lock_flow_');

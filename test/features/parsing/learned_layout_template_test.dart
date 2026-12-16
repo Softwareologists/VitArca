@@ -33,7 +33,7 @@ void main() {
   late _CountingLocalLlmRuntime llmRuntime;
   late ParsingPipeline pipeline;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_tpl_test_');

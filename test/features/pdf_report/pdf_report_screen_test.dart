@@ -66,7 +66,7 @@ void main() {
 
   setUpAll(() {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    registerHostSqlCipher();
+    verifyHostSqlCipher();
   });
 
   setUp(() async {

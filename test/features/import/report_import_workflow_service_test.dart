@@ -47,7 +47,7 @@ void main() {
   late MetricNormalizer normalizer;
   late ReportImportWorkflowService workflow;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_import_wf_');

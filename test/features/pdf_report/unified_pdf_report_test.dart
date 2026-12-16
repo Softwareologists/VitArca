@@ -100,7 +100,7 @@ class _PdfTestHarness {
 void main() {
   setUpAll(() {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    registerHostSqlCipher();
+    verifyHostSqlCipher();
   });
 
   group('UnifiedReportAggregator & PwPdfReportRenderer', () {

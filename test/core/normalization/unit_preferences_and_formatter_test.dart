@@ -22,7 +22,7 @@ void main() {
   late MetricNormalizer normalizer;
   late MetricDisplayFormatter formatter;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_unit_prefs_');

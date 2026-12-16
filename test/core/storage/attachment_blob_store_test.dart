@@ -17,7 +17,7 @@ void main() {
   late AppDatabase db;
   late AttachmentBlobStore store;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_blob_test_');

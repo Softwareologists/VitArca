@@ -26,7 +26,7 @@ void main() {
   late DateTime currentNow;
   late AppLockService service;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_applock_svc_');

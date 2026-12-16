@@ -6,9 +6,9 @@ VitArca is a Flutter app for Android and iOS. It keeps health records in an encr
 
 ## Development
 
-Use Flutter **3.50.3** (Dart **3.14.3**), JDK **17**, and the Android SDK. Linux tests require host SQLCipher and Zstd shared libraries; CI builds pinned SQLCipher **4.6.1** against OpenSSL and installs Zstd before running tests. iOS builds require macOS, Xcode, and CocoaPods; the minimum supported iOS version is **15.5** for ML Kit OCR. Android is the directly tested platform. Tag releases build Android on Linux and unsigned iOS device apps on macOS.
+Use Flutter **3.50.3** (Dart **3.14.3**), JDK **17**, and the Android SDK. SQLite 3 build hooks bundle SQLCipher for the app and tests through `hooks.user_defines.sqlite3.source: sqlcipher` in `pubspec.yaml`; no host SQLCipher installation or legacy Flutter SQLCipher plugin is needed. The first test or build downloads a version-matched, SHA-256-verified native binary from the SQLite package's GitHub releases. Linux tests still require the Zstd shared library (`libzstd1` on Ubuntu), which CI installs when missing. iOS builds require macOS, Xcode, and CocoaPods; the minimum supported iOS version is **15.5** for ML Kit OCR. Android is the directly tested platform. Tag releases build Android on Linux and unsigned iOS device apps on macOS.
 
-Swift Package Manager is disabled for this project in `pubspec.yaml` because `google_mlkit_commons`, `google_mlkit_text_recognition`, and `sqlcipher_flutter_libs` currently require CocoaPods on iOS. Keep CocoaPods installed and build through `ios/Runner.xcworkspace` when using Xcode. This project-level setting applies locally and in CI without changing global Flutter configuration. Revisit it when all native dependencies support Swift Package Manager; Flutter plans to require it in a future release.
+Swift Package Manager is disabled for this project in `pubspec.yaml` because `google_mlkit_commons` and `google_mlkit_text_recognition` currently require CocoaPods on iOS. Keep CocoaPods installed and build through `ios/Runner.xcworkspace` when using Xcode. This project-level setting applies locally and in CI without changing global Flutter configuration. Revisit it when all native dependencies support Swift Package Manager; Flutter plans to require it in a future release.
 
 ```bash
 flutter pub get --enforce-lockfile
@@ -18,7 +18,9 @@ flutter test
 flutter run
 ```
 
-See [Architecture](docs/ARCHITECTURE.md) for feature-first Clean Architecture boundaries and [Implementation plan](docs/PLAN.md) for completed work.
+Architecture, implementation plans and benchmark notes are kept locally under `docs/` and are not tracked in Git.
+
+After updating Drift or its generator, run `dart run build_runner build` and review the regenerated database code. Analyzer is temporarily constrained below 14.8.0 because `build_runner` 2.17.1 does not implement the resource API it needs ([upstream issue](https://github.com/dart-lang/build/issues/5296)); remove that constraint once a fixed generator is verified. SQLCipher initialization rejects a runtime without `PRAGMA cipher_version` before applying the vault key; do not replace the hook source with plain SQLite. Tests cover encrypted data at rest, wrong-key rejection, background database isolates and a synthetic SQLCipher 4.5.2 vault fixture. The release workflow retains host SQLCipher setup only when retrying older tags without native-asset configuration.
 
 ## Health sync
 

@@ -34,7 +34,7 @@ void main() {
   late DriftLayoutTemplateRepository templateRepo;
   late DriftPdfRetentionSettingsRepository retentionRepo;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_shell_ui_');

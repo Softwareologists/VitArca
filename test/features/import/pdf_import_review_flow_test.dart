@@ -70,7 +70,7 @@ void main() {
   late ReportImportWorkflowService workflow;
   late String priyaId;
 
-  setUpAll(registerHostSqlCipher);
+  setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('vitarca_import_ui_');
