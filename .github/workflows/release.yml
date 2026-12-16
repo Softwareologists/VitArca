@@ -247,6 +247,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:/home/vagrant/build/tech.softwareologists.vitarca" \
             registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie \
             bash /home/vagrant/build/tech.softwareologists.vitarca/tool/fdroid/buildserver-build.sh
+          sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
       - name: Sign the F-Droid APK
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
