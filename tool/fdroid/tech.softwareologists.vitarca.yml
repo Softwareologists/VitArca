@@ -1,0 +1,39 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: Optional lab report extraction can use the OpenAI or Google Gemini API with the user's own key.
+Categories:
+  - Sports & Health
+License: Apache-2.0
+SourceCode: https://github.com/Softwareologists/VitArca
+IssueTracker: https://github.com/Softwareologists/VitArca/issues
+Changelog: https://github.com/Softwareologists/VitArca/blob/HEAD/CHANGELOG.md
+
+AutoName: VitArca
+
+RepoType: git
+Repo: https://github.com/Softwareologists/VitArca.git
+Binaries: https://github.com/Softwareologists/VitArca/releases/download/v%v/VitArca-v%v-fdroid.apk
+
+Builds:
+  - versionName: 1.0.3
+    versionCode: 4
+    commit: v1.0.3
+    sudo:
+      - apt-get update
+      - apt-get install -y tcl make gcc perl unzip curl git python3
+    output: build/app/outputs/flutter-apk/app-release.apk
+    srclibs:
+      - flutter@3.50.3
+    rm:
+      - ios
+    build:
+      - tool/fdroid/build.sh $$flutter$$
+    ndk: r28c
+
+AllowedAPKSigningKeys: REPLACE_WITH_SHA256_OF_RELEASE_CERTIFICATE
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[\d.]+$
+UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
+CurrentVersion: 1.0.3
+CurrentVersionCode: 4

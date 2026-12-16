@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Runs tool/fdroid/build.sh inside the F-Droid buildserver image the way the
+# F-Droid recipe does: same build path, user, Java, NDK and Flutter srclib.
+# Run as root in registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie
+# with the repository mounted at /home/vagrant/build/tech.softwareologists.vitarca.
+set -euo pipefail
+
+app_dir=/home/vagrant/build/tech.softwareologists.vitarca
+flutter_dir=/home/vagrant/build/srclib/flutter
+# shellcheck source=pins.env
+source "$app_dir/tool/fdroid/pins.env"
+export ANDROID_HOME=/opt/android-sdk
+
+apt-get update
+apt-get install -y sudo openjdk-21-jdk-headless tcl make gcc perl unzip curl git python3
+update-alternatives --set java /usr/lib/jvm/java-21-openjdk-amd64/bin/java
+
+yes | sdkmanager --licenses >/dev/null || true
+sdkmanager "ndk;$ANDROID_NDK_VERSION"
+
+if [[ ! -d "$flutter_dir" ]]; then
+  git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$flutter_dir"
+fi
+
+chown -R vagrant /home/vagrant "$ANDROID_HOME"
+sudo --user vagrant env \
+  HOME=/home/vagrant \
+  PATH="$PATH" \
+  ANDROID_HOME="$ANDROID_HOME" \
+  ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" \
+  bash -c "cd '$app_dir' && tool/fdroid/build.sh '$flutter_dir'"

@@ -9,6 +9,9 @@ import 'package:vitarca/features/parsing/domain/report_extractor.dart';
 import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
 import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
+const scannedPagesIncompleteTextWarning =
+    'One or more PDF pages appear scanned and may have incomplete text.';
+
 class HeuristicReportExtractor implements ReportExtractor {
   const HeuristicReportExtractor(this._normalizer);
 
@@ -79,7 +82,7 @@ class HeuristicReportExtractor implements ReportExtractor {
         strategyUsed: ExtractionStrategy.heuristic,
         overallConfidence: double.parse(avgConfidence.toStringAsFixed(3)),
         warnings: [
-          if (document.hasScannedPages) 'One or more PDF pages appear scanned and may have incomplete text.',
+          if (document.hasScannedPages) scannedPagesIncompleteTextWarning,
         ],
       ),
     );

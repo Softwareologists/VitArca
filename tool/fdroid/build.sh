@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Builds the unsigned F-Droid APK: no ML Kit, PDFium and SQLCipher compiled
+# from source. The F-Droid recipe and the release workflow both run this script.
+#
+# Usage: tool/fdroid/build.sh <flutter-sdk-dir>
+#
+# Environment:
+#   ANDROID_NDK_HOME or ANDROID_NDK_ROOT  NDK matching ANDROID_NDK_VERSION in pins.env
+#   FDROID_NATIVE_DIR                     where native sources are built
+#                                         (default: <repo>/build/fdroid-native)
+#
+# Output: build/app/outputs/flutter-apk/app-release.apk
+set -euo pipefail
+
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$repo_root"
+# shellcheck source=pins.env
+source tool/fdroid/pins.env
+
+flutter_sdk=${1:?Usage: tool/fdroid/build.sh <flutter-sdk-dir>}
+flutter="$flutter_sdk/bin/flutter"
+dart="$flutter_sdk/bin/dart"
+native_dir=${FDROID_NATIVE_DIR:-$repo_root/build/fdroid-native}
+ndk=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
+
+log() { printf '\n==> %s\n' "$*"; }
+
+check_toolchain() {
+  local flutter_version
+  flutter_version=$("$flutter" --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')
+  if [[ "$flutter_version" != "$FLUTTER_VERSION" ]]; then
+    echo "Flutter $FLUTTER_VERSION required, found $flutter_version." >&2
+    exit 1
+  fi
+  if [[ -z "$ndk" ]] || ! grep -q "Pkg.Revision = $ANDROID_NDK_VERSION" "$ndk/source.properties" 2>/dev/null; then
+    echo "NDK $ANDROID_NDK_VERSION required at $ndk." >&2
+    exit 1
+  fi
+  export ANDROID_NDK_HOME=$ndk ANDROID_NDK_ROOT=$ndk
+}
+
+locked_version() {
+  python3 - "$1" <<'EOF'
+import re, sys
+lock = open('pubspec.lock').read()
+m = re.search(rf'^  {re.escape(sys.argv[1])}:\n(?:    .*\n)*?    version: "([^"]+)"', lock, re.M)
+print(m.group(1))
+EOF
+}
+
+prepare_source() {
+  log 'Removing ML Kit'
+  tool/fdroid/strip-ocr.sh
+
+  log 'Pointing the sqlite3 hook at the source-built SQLCipher'
+  python3 - "$native_dir/sqlcipher-out" <<'EOF'
+import sys
+path = 'pubspec.yaml'
+text = open(path).read()
+old = "    sqlite3:\n      source: sqlcipher\n"
+new = (
+    "    sqlite3:\n"
+    "      source:\n"
+    "        android: test-sqlcipher\n"
+    "        default: sqlcipher\n"
+    f"      directory: {sys.argv[1]}/\n"
+)
+if text.count(old) != 1:
+    sys.exit('build.sh: expected the sqlite3 sqlcipher user_define in pubspec.yaml')
+open(path, 'w').write(text.replace(old, new))
+EOF
+
+  log 'Fetching packages into the build-local pub cache'
+  export PUB_CACHE="$repo_root/.pub-cache"
+  "$flutter" config --no-analytics >/dev/null
+  "$flutter" pub get --enforce-lockfile
+
+  log 'Patching build hooks'
+  python3 tool/fdroid/patch_hooks.py "$PUB_CACHE" pubspec.lock "$native_dir/pdfium-binaries" "$PDFIUM_BRANCH"
+}
+
+build_sqlcipher() {
+  local sqlite3_version src openssl_version openssl_url tarball checksum_line
+  sqlite3_version=$(locked_version sqlite3)
+  src="$native_dir/sqlite3.dart"
+  log "Building SQLCipher from sqlite3.dart tag sqlite3-$sqlite3_version"
+  rm -rf "$src" "$native_dir/sqlcipher-out"
+  git clone --quiet --depth 1 --branch "sqlite3-$sqlite3_version" https://github.com/simolus3/sqlite3.dart.git "$src"
+  (
+    cd "$src"
+    openssl_version=$(tr -d '[:space:]' < tool/openssl_version)
+    openssl_url="https://github.com/openssl/openssl/releases/download/openssl-$openssl_version/openssl-$openssl_version.tar.gz"
+    tarball="$native_dir/downloads/openssl-$openssl_version.tar.gz"
+    mkdir -p "$native_dir/downloads"
+    curl -fsSL --retry 3 -o "$tarball.sha256" "$openssl_url.sha256"
+    checksum_line="$(awk '{print $1}' "$tarball.sha256")  $tarball"
+    if ! sha256sum -c - <<< "$checksum_line" >/dev/null 2>&1; then
+      curl -fsSL --retry 3 -o "$tarball" "$openssl_url"
+      sha256sum -c - <<< "$checksum_line"
+    fi
+    tar -xzf "$tarball"
+    mv "openssl-$openssl_version" openssl-src
+    "$dart" pub get
+    "$dart" run tool/compile/download_sqlite.dart
+    "$dart" run tool/compile/build_openssl.dart android
+    "$dart" run tool/compile/build_sqlite.dart android
+  )
+  mkdir -p "$native_dir/sqlcipher-out"
+  cp "$src"/sqlite-compiled/libsqlcipher.*.android.so "$native_dir/sqlcipher-out/"
+}
+
+build_pdfium() {
+  local src="$native_dir/pdfium-binaries" abi
+  log "Building PDFium $PDFIUM_BRANCH"
+  rm -rf "$src"
+  git clone --quiet --depth 1 --branch "$PDFIUM_BRANCH" https://github.com/bblanchon/pdfium-binaries.git "$src"
+  (
+    cd "$src"
+    export PDFium_BRANCH=$PDFIUM_BRANCH PDFium_VERSION=$PDFIUM_VERSION
+    sed -i 's|sudo |echo |g' steps/01-install.sh
+    echo 'sed -i "s|  sys.exit(main())|  sys.exit(0)|g" pdfium/build/install-build-deps.py' >> steps/02-checkout.sh
+    truncate -s 0 steps/09-test.sh
+    for abi in $PDFIUM_ABIS; do
+      ./build.sh -b "$PDFIUM_BRANCH" android "$abi"
+    done
+  )
+}
+
+build_apk() {
+  log 'Building the APK'
+  "$flutter" build apk --release
+}
+
+check_toolchain
+mkdir -p "$native_dir"
+build_sqlcipher
+build_pdfium
+prepare_source
+build_apk

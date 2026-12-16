@@ -1,0 +1,19 @@
+VitArca keeps your health records in an encrypted vault on your phone. Nothing leaves the device unless you export it.
+
+<b>What it does</b>
+<ul>
+<li>Imports lab reports from PDF files. You review every extracted result before it is saved.</li>
+<li>Normalizes lab units and charts each test over time.</li>
+<li>Keeps separate profiles, for example for family members.</li>
+<li>Stores records as HL7 FHIR R4 and imports and exports FHIR bundles.</li>
+<li>Creates PDF summaries to share with a doctor.</li>
+<li>Moves records between phones with offline QR codes.</li>
+<li>Makes encrypted backup files.</li>
+<li>Syncs vitals, steps and glucose with Health Connect when you allow it.</li>
+</ul>
+
+<b>Privacy</b>
+The vault is a SQLCipher database. Records stay on the device. Optional AI extraction can send a report's text to OpenAI or Google Gemini, but only after you enter your own API key.
+
+<b>Scanned reports</b>
+This F-Droid build does not include text recognition, because the recognizer the app uses elsewhere is proprietary. Reports saved as text PDFs import normally. For scanned pages, you enter the results by hand.

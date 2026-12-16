@@ -10,7 +10,7 @@ import 'package:vitarca/features/parsing/data/file_local_model_manager.dart';
 import 'package:vitarca/features/parsing/data/http_byok_llm_client.dart';
 import 'package:vitarca/features/parsing/data/method_channel_device_capability_service.dart';
 import 'package:vitarca/features/parsing/data/method_channel_local_llm_runtime.dart';
-import 'package:vitarca/features/parsing/data/mlkit_ocr_engine.dart';
+import 'package:vitarca/features/parsing/data/ocr_engine_factory.dart';
 import 'package:vitarca/features/parsing/data/secure_byok_settings_repository.dart';
 import 'package:vitarca/features/parsing/domain/byok_config_service.dart';
 import 'package:vitarca/features/parsing/domain/byok_llm_extractor.dart';
@@ -96,7 +96,7 @@ final deviceProfileRecommendationProvider =
       );
     });
 
-final ocrEngineProvider = Provider<OcrEngine>((ref) => MlKitOcrEngine());
+final ocrEngineProvider = Provider<OcrEngine>((ref) => createOcrEngine());
 
 final llmExtractionJsonParserProvider = Provider<LlmExtractionJsonParser>(
   (ref) => LlmExtractionJsonParser(ref.watch(metricNormalizerProvider)),

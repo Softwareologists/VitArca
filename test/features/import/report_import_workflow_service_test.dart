@@ -27,6 +27,7 @@ import 'package:vitarca/features/parsing/domain/heuristic_report_extractor.dart'
 import 'package:vitarca/features/parsing/domain/layout_fingerprinter.dart';
 import 'package:vitarca/features/parsing/domain/layout_template_learner.dart';
 import 'package:vitarca/features/parsing/domain/learned_template_extractor.dart';
+import 'package:vitarca/features/parsing/domain/ocr_engine.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 import 'package:vitarca/features/parsing/domain/parsing_pipeline.dart';
 import 'package:path/path.dart' as p;
@@ -118,6 +119,53 @@ void main() {
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
+  });
+
+  test('keeps text-page results and says scanned pages were skipped when the build has no OCR', () async {
+    final pdf = await _buildTextAndScannedPdf();
+
+    final result = await workflow.extractFromPdf(
+      file: PickedPdfFile(fileName: 'mixed.pdf', bytes: pdf),
+    );
+
+    expect(result, isA<Success<PreparedPdfImport>>());
+    final draft = (result as Success<PreparedPdfImport>).value.initialDraft;
+    expect(draft.observations, hasLength(1));
+    expect(
+      draft.warnings.first,
+      ReportImportWorkflowService.scannedPagesUnreadableWarning,
+    );
+    expect(draft.warnings, isNot(contains(scannedPagesIncompleteTextWarning)));
+  });
+
+  test('reads scanned pages through OCR and omits the no-OCR warning when OCR is available', () async {
+    final withOcr = ReportImportWorkflowService(
+      pdfIngestionService: workflow.pdfIngestionService,
+      parsingPipeline: workflow.parsingPipeline,
+      draftToFhirMapper: workflow.draftToFhirMapper,
+      layoutTemplateLearner: workflow.layoutTemplateLearner,
+      retentionSettingsRepository: workflow.retentionSettingsRepository,
+      metricNormalizer: workflow.metricNormalizer,
+      ocrDocumentEnricher: OcrDocumentEnricher(
+        pdfEngine: TestPdfEngine(),
+        ocrEngine: const _LabTextOcrEngine(),
+      ),
+    );
+    final pdf = await _buildTextAndScannedPdf();
+
+    final result = await withOcr.extractFromPdf(
+      file: PickedPdfFile(fileName: 'mixed.pdf', bytes: pdf),
+    );
+
+    expect(result, isA<Success<PreparedPdfImport>>());
+    final draft = (result as Success<PreparedPdfImport>).value.initialDraft;
+    expect(draft.observations, hasLength(2));
+    expect(
+      draft.warnings,
+      isNot(
+        contains(ReportImportWorkflowService.scannedPagesUnreadableWarning),
+      ),
+    );
   });
 
   test('applies user edits to persisted FHIR records, learns vendor template, and matches second report via learned template', () async {
@@ -429,4 +477,51 @@ Future<Uint8List> _buildUnstructuredPdf() async {
     ),
   );
   return doc.save();
+}
+
+Future<Uint8List> _buildTextAndScannedPdf() async {
+  final doc = pw.Document();
+  doc.addPage(
+    pw.Page(
+      pageFormat: pw_pdf.PdfPageFormat.a4,
+      build: (context) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text('Metro Diagnostics Lab'),
+          pw.Text('Patient: Priya Sharma'),
+          pw.Text('Date: 2026-05-10'),
+          pw.Text('Test | Result | Unit | Reference Range'),
+          pw.Text('Hemoglobin | 14.2 | g/dL | 12.0 - 15.5'),
+        ],
+      ),
+    ),
+  );
+  final rawImg = pw_pdf.PdfImage(
+    doc.document,
+    image: Uint8List(4 * 4 * 4),
+    width: 4,
+    height: 4,
+  );
+  doc.addPage(
+    pw.Page(
+      pageFormat: pw_pdf.PdfPageFormat.a4,
+      build: (context) => pw.Center(child: pw.Image(pw.ImageProxy(rawImg))),
+    ),
+  );
+  return doc.save();
+}
+
+class _LabTextOcrEngine implements OcrEngine {
+  const _LabTextOcrEngine();
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<Result<String>> recognizeText(RenderedPagePreview pageImage) async {
+    return const Success(
+      'Test | Result | Unit | Reference Range\n'
+      'Fasting Glucose | 92 | mg/dL | 70 - 99',
+    );
+  }
 }
