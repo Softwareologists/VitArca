@@ -285,6 +285,25 @@ class PdfImportController extends Notifier<PdfImportState> {
     state = state.copyWith(draft: current.copyWith(observations: updated));
   }
 
+  /// Marks a flagged entry as checked by the user without changing its value.
+  /// Entries with no value cannot be approved.
+  void approveObservation(String id) {
+    final current = state.draft;
+    if (current == null) return;
+    final updated = [
+      for (final obs in current.observations)
+        if (obs.id == id && obs.hasValue)
+          obs.copyWith(
+            userConfirmed: true,
+            needsReview: false,
+            reviewReasons: const [],
+          )
+        else
+          obs,
+    ];
+    state = state.copyWith(draft: current.copyWith(observations: updated));
+  }
+
   void addObservation(ObservationEditInput input) {
     final current = state.draft;
     if (current == null) return;

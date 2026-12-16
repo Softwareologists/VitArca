@@ -28,6 +28,7 @@ class ExtractedObservationDraft extends Equatable {
     this.sourceSnippet,
     this.needsReview = false,
     this.reviewReasons = const [],
+    this.userConfirmed = false,
   });
 
   final String id;
@@ -45,6 +46,7 @@ class ExtractedObservationDraft extends Equatable {
   final String? sourceSnippet;
   final bool needsReview;
   final List<String> reviewReasons;
+  final bool userConfirmed;
 
   bool get hasValue =>
       numericValue != null ||
@@ -73,6 +75,7 @@ class ExtractedObservationDraft extends Equatable {
     String? sourceSnippet,
     bool? needsReview,
     List<String>? reviewReasons,
+    bool? userConfirmed,
   }) {
     return ExtractedObservationDraft(
       id: id,
@@ -98,6 +101,7 @@ class ExtractedObservationDraft extends Equatable {
       sourceSnippet: sourceSnippet ?? this.sourceSnippet,
       needsReview: needsReview ?? this.needsReview,
       reviewReasons: reviewReasons ?? this.reviewReasons,
+      userConfirmed: userConfirmed ?? this.userConfirmed,
     );
   }
 
@@ -118,6 +122,7 @@ class ExtractedObservationDraft extends Equatable {
     sourceSnippet,
     needsReview,
     reviewReasons,
+    userConfirmed,
   ];
 }
 

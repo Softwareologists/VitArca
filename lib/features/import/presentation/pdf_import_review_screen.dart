@@ -6,6 +6,7 @@ import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/widgets/clinical_status_badge.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
+import 'package:vitarca/features/import/presentation/observation_check_sheet.dart';
 import 'package:vitarca/features/import/presentation/observation_editor_sheet.dart';
 import 'package:vitarca/features/import/presentation/observation_review_card.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
@@ -139,13 +140,8 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
     }
   }
 
-  Future<void> _openSourceInspector({
-    int initialPage = 1,
-    String? highlightSnippet,
-    String? highlightLabel,
-  }) async {
-    final state = ref.read(pdfImportControllerProvider);
-    final doc = state.document;
+  Future<void> _openSourceInspector() async {
+    final doc = ref.read(pdfImportControllerProvider).document;
     if (doc == null) return;
     await showSourcePageInspectorSheet(
       context,
@@ -153,9 +149,16 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
       renderPage: (pageNumber) => ref
           .read(pdfImportControllerProvider.notifier)
           .renderSourcePage(pageNumber),
-      initialPage: initialPage,
-      highlightSnippet: highlightSnippet,
-      highlightLabel: highlightLabel,
+    );
+  }
+
+  Future<void> _openCheckSheet(ExtractedObservationDraft obs) async {
+    final doc = ref.read(pdfImportControllerProvider).document;
+    if (doc == null) return;
+    await showObservationCheckSheet(
+      context,
+      observationId: obs.id,
+      document: doc,
     );
   }
 
@@ -166,22 +169,6 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
     );
     if (input != null && mounted) {
       ref.read(pdfImportControllerProvider.notifier).addObservation(input);
-    }
-  }
-
-  Future<void> _editObservation(
-    ExtractedObservationDraft existing,
-    int pageCount,
-  ) async {
-    final input = await showObservationEditorSheet(
-      context,
-      existing: existing,
-      pageCount: pageCount,
-    );
-    if (input != null && mounted) {
-      ref
-          .read(pdfImportControllerProvider.notifier)
-          .updateObservation(existing.id, input);
     }
   }
 
@@ -472,13 +459,9 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
               key: ValueKey(obs.id),
               observation: obs,
               interpretation: controller.evaluateInterpretation(obs),
-              onEdit: () => _editObservation(obs, pageCount),
+              onCheck: () => _openCheckSheet(obs),
               onRemove: () => _removeObservation(obs),
-              onInspectPage: () => _openSourceInspector(
-                initialPage: obs.sourcePage,
-                highlightSnippet: obs.sourceSnippet,
-                highlightLabel: obs.rawLabel,
-              ),
+              onApprove: () => controller.approveObservation(obs.id),
             ),
             const SizedBox(height: 10),
           ],
@@ -567,7 +550,7 @@ class _PdfImportReviewScreenState extends ConsumerState<PdfImportReviewScreen> {
                   ),
               ],
             ),
-            if (reviewCount > 0) ...[
+            if (reviewCount > 0 || filterLowConfidenceOnly) ...[
               const SizedBox(height: 10),
               FilterChip(
                 label: Text('Needs check ($reviewCount)'),

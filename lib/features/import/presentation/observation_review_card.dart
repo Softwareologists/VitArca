@@ -10,16 +10,16 @@ class ObservationReviewCard extends StatelessWidget {
     super.key,
     required this.observation,
     required this.interpretation,
-    required this.onEdit,
+    required this.onCheck,
     required this.onRemove,
-    required this.onInspectPage,
+    required this.onApprove,
   });
 
   final ExtractedObservationDraft observation;
   final ObservationInterpretation? interpretation;
-  final VoidCallback onEdit;
+  final VoidCallback onCheck;
   final VoidCallback onRemove;
-  final VoidCallback onInspectPage;
+  final VoidCallback onApprove;
 
   @override
   Widget build(BuildContext context) {
@@ -138,22 +138,34 @@ class ObservationReviewCard extends StatelessWidget {
             const SizedBox(height: 6),
             Row(
               children: [
-                TextButton.icon(
-                  onPressed: onInspectPage,
-                  icon: const Icon(Icons.pageview_outlined, size: 18),
-                  label: Text('Page ${observation.sourcePage}'),
+                Text(
+                  'Page ${observation.sourcePage}',
+                  style: theme.textTheme.bodySmall,
                 ),
-                const Spacer(),
-                OutlinedButton.icon(
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 17),
-                  label: const Text('Edit'),
-                ),
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: 'Remove result',
-                  onPressed: onRemove,
-                  icon: Icon(Icons.delete_outline, color: colors.error),
+                Expanded(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 4,
+                    children: [
+                      if (needsAttention)
+                        TextButton.icon(
+                          onPressed: observation.hasValue ? onApprove : null,
+                          icon: const Icon(Icons.check_rounded, size: 18),
+                          label: const Text('Approve'),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: onCheck,
+                        icon: const Icon(Icons.fact_check_outlined, size: 17),
+                        label: const Text('Check'),
+                      ),
+                      IconButton(
+                        tooltip: 'Remove result',
+                        onPressed: onRemove,
+                        icon: Icon(Icons.delete_outline, color: colors.error),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
