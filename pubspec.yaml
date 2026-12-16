@@ -22,7 +22,7 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.5
   pdf: ^3.11.3
-  pdfrx: '>=2.6.0 <2.7.0'
+  pdfrx: ^3.7.0
   qr: ^3.0.3
   sqlite3: ^3.9.3
   zstandard: ^1.5.0
