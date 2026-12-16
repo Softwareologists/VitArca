@@ -168,7 +168,7 @@ jobs:
           git log --no-merges --format='- %s (%h)' "$revision_range" >> release/CHANGELOG.md
           cp build/app/outputs/flutter-apk/app-release.apk "release/VitArca-$RELEASE_TAG.apk"
           cp build/app/outputs/bundle/release/app-release.aab "release/VitArca-$RELEASE_TAG.aab"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-release
           path: release/
@@ -205,7 +205,7 @@ jobs:
           test -f build/ios/iphoneos/Runner.app/Runner
           mkdir -p release
           ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app "release/VitArca-$RELEASE_TAG-ios-unsigned.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ios-release
           path: release/
