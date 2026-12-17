@@ -86,6 +86,9 @@ jobs:
           flutter analyze
           flutter test
           bash tool/release/test-version.sh
+          bash tool/release/test-release-notes.sh
+          bash tool/release/test-play-upload.sh
+          bash tool/release/validate-release-notes.sh
 
   verify-fdroid:
     name: F-Droid source verification
