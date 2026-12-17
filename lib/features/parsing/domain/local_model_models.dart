@@ -63,24 +63,6 @@ class LocalModelSpec extends Equatable {
 class LocalModelCatalog {
   static const List<LocalModelSpec> builtIn = [
     LocalModelSpec(
-      id: 'smoldocling_256m_q4',
-      displayName: 'SmolDocling 256M Vision (i1-Q4_K_S)',
-      fileName: 'SmolDocling-256M-preview.i1-Q4_K_S.gguf',
-      downloadUrl: 'https://huggingface.co/mradermacher/SmolDocling-256M-preview-i1-GGUF/resolve/main/SmolDocling-256M-preview.i1-Q4_K_S.gguf',
-      expectedSizeBytes: 121637504,
-      sha256:
-          'fefb2871ddc0116fb039b9e3dccf6b752f8e2fc2d7efad7e5f4a200e6a1aad6f',
-      minRamMb: 4096,
-      minAvailableRamMb: 1024,
-      minFreeStorageMb: 1024,
-      estimatedPeakRamMb: 900,
-      tier: ModelRamTier.lightweight,
-      modality: ModelModality.visionLanguage,
-      quantization: 'i1-Q4_K_S',
-      recommendedTemperature: 0.0,
-      qualityRank: 15,
-    ),
-    LocalModelSpec(
       id: 'qwen2_5_1_5b_q4',
       displayName: 'Qwen 2.5 1.5B Instruct (Q4_K_M)',
       fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
