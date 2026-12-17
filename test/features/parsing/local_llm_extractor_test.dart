@@ -40,7 +40,7 @@ void main() {
     'maps clean structured LLM JSON into normalized ParsedReportDraft',
     () async {
       const runtime = _StubLocalLlmRuntime(
-        isModelLoaded: true,
+        isAvailable: true,
         output: Success('''
 {
   "vendorName": "Quest Diagnostics",
@@ -83,7 +83,7 @@ void main() {
 
   test('recovers markdown-fenced JSON with prose, string numbers, and malformed rows', () async {
     const runtime = _StubLocalLlmRuntime(
-      isModelLoaded: true,
+      isAvailable: true,
       output: Success('''
 Here is the extracted lab report:
 ```json
@@ -129,7 +129,7 @@ Let me know if you need anything else.
   test('returns ParsingFailure on unrecoverable garbage and falls back in pipeline when no model is installed', () async {
     final brokenExtractor = LocalLlmExtractor(
       runtime: const _StubLocalLlmRuntime(
-        isModelLoaded: true,
+        isAvailable: true,
         output: Success('Sorry, I cannot parse that PDF.'),
       ),
       jsonParser: jsonParser,
@@ -140,7 +140,7 @@ Let me know if you need anything else.
 
     final unloadedExtractor = LocalLlmExtractor(
       runtime: const _StubLocalLlmRuntime(
-        isModelLoaded: false,
+        isAvailable: false,
         output: Failure(PlatformFailure('not loaded')),
       ),
       jsonParser: jsonParser,
@@ -431,7 +431,7 @@ Let me know if you need anything else.
     expect(ReportTextUtils.safeUtcDate(2025, 2, 29), isNull);
 
     const runtime = _StubLocalLlmRuntime(
-      isModelLoaded: true,
+      isAvailable: true,
       output: Success('''
 {
   "vendorName": "LabCorp",
@@ -591,7 +591,7 @@ Unknown Marker   5.0
 
     // LLM misses Potassium completely, omits Glucose unit/range, and disagrees on Hemoglobin value (14.8 vs 14.2).
     const runtime = _StubLocalLlmRuntime(
-      isModelLoaded: true,
+      isAvailable: true,
       output: Success('''
 {
   "vendorName": "Quest Diagnostics",
@@ -663,13 +663,10 @@ Unknown Marker   5.0
 }
 
 class _StubLocalLlmRuntime implements LocalLlmRuntime {
-  const _StubLocalLlmRuntime({
-    required this.isModelLoaded,
-    required this.output,
-  });
+  const _StubLocalLlmRuntime({required this.isAvailable, required this.output});
 
   @override
-  final bool isModelLoaded;
+  final bool isAvailable;
   final Result<String> output;
 
   @override
@@ -680,6 +677,16 @@ class _StubLocalLlmRuntime implements LocalLlmRuntime {
   }) async {
     return output;
   }
+
+  @override
+  Future<Result<String>> generateText({
+    required String systemPrompt,
+    required String userPrompt,
+    int maxTokens = 512,
+  }) async => const Failure(PlatformFailure('unused'));
+
+  @override
+  Future<void> unload(LlmUnloadReason reason) async {}
 }
 
 class _RecordingLocalLlmRuntime implements LocalLlmRuntime {
@@ -690,7 +697,7 @@ class _RecordingLocalLlmRuntime implements LocalLlmRuntime {
   var _index = 0;
 
   @override
-  bool get isModelLoaded => true;
+  bool get isAvailable => true;
 
   @override
   Future<Result<String>> generateStructuredJson({
@@ -703,4 +710,14 @@ class _RecordingLocalLlmRuntime implements LocalLlmRuntime {
     _index++;
     return response;
   }
+
+  @override
+  Future<Result<String>> generateText({
+    required String systemPrompt,
+    required String userPrompt,
+    int maxTokens = 512,
+  }) async => const Failure(PlatformFailure('unused'));
+
+  @override
+  Future<void> unload(LlmUnloadReason reason) async {}
 }

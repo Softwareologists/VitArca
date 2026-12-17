@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +27,7 @@ import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
 import 'package:vitarca/features/parsing/domain/learned_template_extractor.dart';
 import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
+import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
 import 'package:vitarca/features/parsing/domain/local_model_models.dart';
 import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
 import 'package:vitarca/features/parsing/domain/ocr_engine.dart';
@@ -102,9 +105,43 @@ final llmExtractionJsonParserProvider = Provider<LlmExtractionJsonParser>(
   (ref) => LlmExtractionJsonParser(ref.watch(metricNormalizerProvider)),
 );
 
-final localLlmRuntimeProvider = Provider<LocalLlmRuntime>(
-  (ref) => MethodChannelLocalLlmRuntime(),
-);
+final localLlmRuntimeProvider = Provider<MethodChannelLocalLlmRuntime>((ref) {
+  final runtime = MethodChannelLocalLlmRuntime();
+  ref.onDispose(runtime.dispose);
+  unawaited(_restoreActiveModel(ref, runtime));
+  return runtime;
+});
+
+Future<void> _restoreActiveModel(
+  Ref ref,
+  MethodChannelLocalLlmRuntime runtime,
+) async {
+  try {
+    final capability = await ref.read(deviceCapabilityProvider.future);
+    if (capability is Success<DeviceCapability>) {
+      runtime.threads = min(4, capability.value.cpuCores);
+    }
+    final manager = await ref.read(localModelManagerProvider.future);
+    final activeResult = await manager.getActiveModelId();
+    final activeId = activeResult is Success<String?>
+        ? activeResult.value
+        : null;
+    if (activeId == null) return;
+    final spec = manager.catalog.where((s) => s.id == activeId).firstOrNull;
+    final pathResult = await manager.getInstalledModelPath(activeId);
+    final path = pathResult is Success<String?> ? pathResult.value : null;
+    if (spec == null || path == null) {
+      await manager.setActiveModelId(null);
+      logLocalLlm('active_model_missing', {'model': activeId});
+      return;
+    }
+    await runtime.setActiveModel(spec, path);
+  } catch (error) {
+    logLocalLlm('active_model_restore_failed', {
+      'error': error.runtimeType.toString(),
+    });
+  }
+}
 
 final heuristicReportExtractorProvider = Provider<HeuristicReportExtractor>(
   (ref) => HeuristicReportExtractor(ref.watch(metricNormalizerProvider)),

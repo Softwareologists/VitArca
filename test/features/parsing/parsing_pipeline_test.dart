@@ -4,6 +4,8 @@ import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/domain/heuristic_report_extractor.dart';
+import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart';
+import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 import 'package:vitarca/features/parsing/domain/parsing_pipeline.dart';
 import 'package:vitarca/features/parsing/domain/report_extractor.dart';
@@ -165,6 +167,20 @@ void main() {
       expect(draft.warnings, isEmpty);
     },
   );
+  test('an available local model extracts the report', () async {
+    final extractor = LocalLlmExtractor(
+      runtime: _JsonRuntime(
+        '{"vendorName":"Quest","reportTitle":"CBC","observations":['
+        '{"label":"Hemoglobin","numericValue":14.1,"unit":"g/dL",'
+        '"refLow":12.0,"refHigh":17.5,"sourcePage":1,"confidence":0.95}]}',
+      ),
+      jsonParser: LlmExtractionJsonParser(MetricNormalizer()),
+    );
+    final result = await ParsingPipeline(extractors: [extractor])
+        .extract(sampleDoc);
+    final draft = (result as Success<ParsedReportDraft>).value;
+    expect(draft.strategyUsed, ExtractionStrategy.localLlm);
+  });
 }
 
 class _FakeExtractor implements ReportExtractor {
@@ -239,4 +255,30 @@ class _UnmatchedPartialExtractor implements PartialPageExtractor {
       PartialExtractionResult(matchedDraft: null, remainingPageNumbers: [1]),
     );
   }
+}
+
+class _JsonRuntime implements LocalLlmRuntime {
+  _JsonRuntime(this.json);
+
+  final String json;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<Result<String>> generateStructuredJson({
+    required String systemPrompt,
+    required String userPrompt,
+    required String jsonSchema,
+  }) async => Success(json);
+
+  @override
+  Future<Result<String>> generateText({
+    required String systemPrompt,
+    required String userPrompt,
+    int maxTokens = 512,
+  }) async => Success(json);
+
+  @override
+  Future<void> unload(LlmUnloadReason reason) async {}
 }

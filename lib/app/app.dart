@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/app/router.dart';
 import 'package:vitarca/app/theme.dart';
+import 'package:vitarca/features/parsing/data/parsing_providers.dart';
+import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
 import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
 import 'package:vitarca/features/security/presentation/app_lock_screen.dart';
 
@@ -33,6 +37,9 @@ class _VitArcaAppState extends ConsumerState<VitArcaApp>
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
         notifier.onAppBackgrounded();
+        unawaited(
+          ref.read(localLlmRuntimeProvider).unload(LlmUnloadReason.background),
+        );
       case AppLifecycleState.resumed:
         notifier.onAppResumed();
       case AppLifecycleState.inactive:

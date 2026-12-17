@@ -6,6 +6,7 @@ import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
@@ -1379,7 +1380,7 @@ class _CountingLocalLlmRuntime implements LocalLlmRuntime {
   String Function(String userPrompt)? responseBuilder;
 
   @override
-  bool get isModelLoaded => true;
+  bool get isAvailable => true;
 
   @override
   Future<Result<String>> generateStructuredJson({
@@ -1409,4 +1410,14 @@ class _CountingLocalLlmRuntime implements LocalLlmRuntime {
       }),
     );
   }
+
+  @override
+  Future<Result<String>> generateText({
+    required String systemPrompt,
+    required String userPrompt,
+    int maxTokens = 512,
+  }) async => const Failure(PlatformFailure('unused'));
+
+  @override
+  Future<void> unload(LlmUnloadReason reason) async {}
 }

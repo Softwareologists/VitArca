@@ -6,14 +6,24 @@ import 'package:vitarca/features/parsing/domain/llm_page_extraction_runner.dart'
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 import 'package:vitarca/features/parsing/domain/report_extractor.dart';
 
+enum LlmUnloadReason { idle, background, deleted, switched }
+
 abstract class LocalLlmRuntime {
-  bool get isModelLoaded;
+  bool get isAvailable;
 
   Future<Result<String>> generateStructuredJson({
     required String systemPrompt,
     required String userPrompt,
     required String jsonSchema,
   });
+
+  Future<Result<String>> generateText({
+    required String systemPrompt,
+    required String userPrompt,
+    int maxTokens = 512,
+  });
+
+  Future<void> unload(LlmUnloadReason reason);
 }
 
 class LocalLlmExtractor implements ReportExtractor {
@@ -34,7 +44,7 @@ class LocalLlmExtractor implements ReportExtractor {
   ExtractionStrategy get strategy => ExtractionStrategy.localLlm;
 
   @override
-  bool get isAvailable => runtime.isModelLoaded;
+  bool get isAvailable => runtime.isAvailable;
 
   @override
   Future<Result<ParsedReportDraft>> extract(IngestedPdfDocument document) {
