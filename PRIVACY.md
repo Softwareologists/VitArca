@@ -36,7 +36,7 @@ VitArca reads scanned report pages with Google ML Kit text recognition, which ru
 
 ## Deleting your data
 
-Uninstalling VitArca deletes every record stored on your device. You can delete a single profile inside the app. You can delete Google Drive backups from the app's cloud backup screen, or by removing VitArca's access in your Google Account settings.
+Uninstalling VitArca deletes every record stored on your device. You can delete a single profile inside the app. You can delete Google Drive backups from the app's cloud backup screen, or with "Delete hidden app data" next to VitArca under Manage apps in Google Drive settings. Report text sent to an AI provider is kept under that provider's policy, so ask that provider to delete it.
 
 ## Children
 
