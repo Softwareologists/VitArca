@@ -13,8 +13,10 @@ import os
   private let secureStorageChannelName = "tech.softwareologists.vitarca/secure_storage"
   private let biometricAuthChannelName = "tech.softwareologists.vitarca/biometric_auth"
   private let healthKitChannelName = "tech.softwareologists.vitarca/health_kit"
+  private let localLlmChannelName = "tech.softwareologists.vitarca/local_llm"
   private let keychainServiceName = "tech.softwareologists.vitarca.secure_storage"
   private lazy var healthStore = HKHealthStore()
+  private let localLlm = LocalLlmBridge()
   private var pendingPdfPickerResult: FlutterResult?
 
   override func application(
@@ -105,6 +107,22 @@ import os
       }
       self.handleHealthKitCall(method: call.method, arguments: call.arguments, result: result)
     }
+
+    let localLlmChannel = FlutterMethodChannel(
+      name: localLlmChannelName,
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    localLlmChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self.localLlm.handle(call, result: result)
+    }
+  }
+
+  func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+    localLlm.unloadForMemoryWarning()
   }
 
   private func handleSecureStorageCall(
