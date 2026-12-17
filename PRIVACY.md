@@ -20,9 +20,10 @@ Each feature below is off until you turn it on. Each one sends data only to the 
 | Feature | What is sent | Where it goes |
 |---|---|---|
 | Google Drive backup | An encrypted backup file, which only your backup password can open | The app's private folder in your own Google Drive |
-| Cloud AI extraction | The text of the lab report pages you import, and test names, units and candidate codes when VitArca asks for help matching results | The AI provider you configure with your own API key, such as OpenAI or Google Gemini, under that provider's privacy policy |
+| Cloud AI extraction | The text of the lab report pages you import, including any name, address, phone number, date of birth or patient number printed on them, the PDF's file name, and test names, units and candidate codes when VitArca asks for help matching results | The AI provider you configure with your own API key, such as OpenAI or Google Gemini, under that provider's privacy policy |
 | On-device AI model download | A download request only; no health data | Hugging Face, which hosts the model files |
-| Sharing and export | The doctor summary PDF, QR code or FHIR file you create | The app or person you choose in the Android share sheet |
+| Sharing and export | The doctor summary PDF or FHIR file you create | The app or person you choose in the Android share sheet |
+| QR transfer | The records you select, shown on screen as a sequence of QR codes, without encryption | The phone that scans them; no server is involved |
 
 ## Health Connect
 
