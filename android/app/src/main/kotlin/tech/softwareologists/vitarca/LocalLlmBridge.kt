@@ -1,0 +1,187 @@
+package tech.softwareologists.vitarca
+
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.concurrent.Executors
+
+internal object LlmNative {
+    private val loaded: Boolean = try {
+        System.loadLibrary("vitarca_llm_jni")
+        true
+    } catch (error: UnsatisfiedLinkError) {
+        false
+    }
+
+    val available: Boolean get() = loaded
+
+    @JvmStatic external fun isSupported(): Boolean
+    @JvmStatic external fun load(path: ByteArray, contextTokens: Int, threads: Int): Long
+    @JvmStatic external fun generate(
+        handle: Long,
+        system: ByteArray,
+        user: ByteArray,
+        schema: ByteArray?,
+        maxTokens: Int,
+        temperature: Float,
+        stats: LongArray,
+    ): ByteArray
+    @JvmStatic external fun unload(handle: Long)
+}
+
+/**
+ * Serves the local_llm channel. All native work runs on one executor thread, so calls are
+ * serialized and never block the main thread. Logs carry the model file name, counts and
+ * durations, never prompt or output text.
+ */
+internal class LocalLlmBridge(@Suppress("unused") private val context: Context) {
+    private val executor = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    // Touched only on the executor thread.
+    private var handle = 0L
+    private var loadedPath: String? = null
+
+    fun handle(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "isSupported" -> run(result) { LlmNative.available && LlmNative.isSupported() }
+            "loadModel" -> {
+                val path = call.argument<String>("path")
+                val contextTokens = call.argument<Int>("contextTokens")
+                val threads = call.argument<Int>("threads")
+                if (path == null || contextTokens == null || threads == null) {
+                    result.error("LOAD_FAILED", "Missing loadModel arguments.", null)
+                    return
+                }
+                runCatching(result, "LOAD_FAILED") { load(path, contextTokens, threads) }
+            }
+            "generateJson" -> generate(call, result, call.argument<String>("jsonSchema"))
+            "generateText" -> generate(call, result, null)
+            "unloadModel" -> {
+                val reason = call.argument<String>("reason") ?: "requested"
+                run(result) { unload(reason) }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun onTrimMemory(level: Int) {
+        if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return
+        executor.execute { unload("trim_memory_$level") }
+    }
+
+    private fun generate(call: MethodCall, result: MethodChannel.Result, schema: String?) {
+        val system = call.argument<String>("systemPrompt")
+        val user = call.argument<String>("userPrompt")
+        val maxTokens = call.argument<Int>("maxTokens")
+        val temperature = call.argument<Double>("temperature")
+        if (system == null || user == null || maxTokens == null || temperature == null ||
+            (call.method == "generateJson" && schema == null)
+        ) {
+            result.error("GENERATE_FAILED", "Missing generate arguments.", null)
+            return
+        }
+        executor.execute {
+            val outcome = try {
+                if (handle == 0L) {
+                    Outcome.Failure("NOT_LOADED", "No model is loaded.")
+                } else {
+                    Outcome.Success(generateLoaded(system, user, schema, maxTokens, temperature.toFloat()))
+                }
+            } catch (error: Exception) {
+                Outcome.Failure("GENERATE_FAILED", error.message ?: "Generation failed.")
+            }
+            post(result, outcome)
+        }
+    }
+
+    private fun generateLoaded(
+        system: String,
+        user: String,
+        schema: String?,
+        maxTokens: Int,
+        temperature: Float,
+    ): String {
+        val stats = LongArray(3)
+        val bytes = LlmNative.generate(
+            handle,
+            system.toByteArray(Charsets.UTF_8),
+            user.toByteArray(Charsets.UTF_8),
+            schema?.toByteArray(Charsets.UTF_8),
+            maxTokens,
+            temperature,
+            stats,
+        )
+        Log.i(
+            TAG,
+            "generate model=${File(loadedPath ?: "").name} promptTokens=${stats[0]} " +
+                "outputTokens=${stats[1]} durationMs=${stats[2]} grammar=${if (schema != null) "yes" else "no"}",
+        )
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    private fun load(path: String, contextTokens: Int, threads: Int) {
+        if (handle != 0L && loadedPath == path) return
+        if (handle != 0L) unload("replaced")
+        val started = System.nanoTime()
+        handle = LlmNative.load(path.toByteArray(Charsets.UTF_8), contextTokens, threads)
+        loadedPath = path
+        Log.i(
+            TAG,
+            "load model=${File(path).name} contextTokens=$contextTokens threads=$threads " +
+                "durationMs=${(System.nanoTime() - started) / 1_000_000}",
+        )
+    }
+
+    private fun unload(reason: String) {
+        if (handle == 0L) return
+        val name = File(loadedPath ?: "").name
+        LlmNative.unload(handle)
+        handle = 0L
+        loadedPath = null
+        Log.i(TAG, "unload model=$name reason=$reason")
+    }
+
+    private fun run(result: MethodChannel.Result, block: () -> Any?) {
+        executor.execute {
+            post(result, try { Outcome.Success(block()) } catch (error: Exception) {
+                Outcome.Failure("INTERNAL", error.message ?: "Local LLM call failed.")
+            })
+        }
+    }
+
+    private fun runCatching(result: MethodChannel.Result, code: String, block: () -> Unit) {
+        executor.execute {
+            post(result, try {
+                block()
+                Outcome.Success(null)
+            } catch (error: Throwable) {
+                Outcome.Failure(code, error.message ?: "Local LLM call failed.")
+            })
+        }
+    }
+
+    private fun post(result: MethodChannel.Result, outcome: Outcome) {
+        main.post {
+            when (outcome) {
+                is Outcome.Success -> result.success(outcome.value)
+                is Outcome.Failure -> result.error(outcome.code, outcome.message, null)
+            }
+        }
+    }
+
+    private sealed interface Outcome {
+        class Success(val value: Any?) : Outcome
+        class Failure(val code: String, val message: String) : Outcome
+    }
+
+    private companion object {
+        const val TAG = "VitArcaLlm"
+    }
+}

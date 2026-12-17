@@ -133,10 +133,12 @@ char *vl_generate(vl_model *m, const char *system_prompt, const char *user_promp
         set_err(err, err_len, "tokenization failed");
         return nullptr;
     }
-    if (n_prompt + max_tokens > m->n_ctx) {
+    constexpr int32_t kMinOutputTokens = 16;
+    if (m->n_ctx - n_prompt < kMinOutputTokens) {
         set_err(err, err_len, "prompt exceeds context");
         return nullptr;
     }
+    max_tokens = std::min(max_tokens, m->n_ctx - n_prompt);
 
     llama_sampler *chain = llama_sampler_chain_init(llama_sampler_chain_default_params());
     if (json_schema) {

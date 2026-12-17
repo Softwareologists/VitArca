@@ -39,6 +39,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val SECURE_STORAGE_CHANNEL = "tech.softwareologists.vitarca/secure_storage"
         private const val BIOMETRIC_AUTH_CHANNEL = "tech.softwareologists.vitarca/biometric_auth"
         private const val HEALTH_CONNECT_CHANNEL = "tech.softwareologists.vitarca/health_connect"
+        private const val LOCAL_LLM_CHANNEL = "tech.softwareologists.vitarca/local_llm"
         private const val PICK_PDF_REQUEST_CODE = 10410
         private const val PICK_BACKUP_FILE_REQUEST_CODE = 10411
         private const val SAVE_BACKUP_FILE_REQUEST_CODE = 10412
@@ -51,6 +52,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private val healthConnectBridge = HealthConnectBridge(this)
+    private val localLlmBridge = LocalLlmBridge(this)
 
     private var pendingPdfPickerResult: MethodChannel.Result? = null
     private var pendingFilePickerResult: MethodChannel.Result? = null
@@ -108,6 +110,13 @@ class MainActivity : FlutterFragmentActivity() {
             HEALTH_CONNECT_CHANNEL,
         ).setMethodCallHandler { call, result ->
             healthConnectBridge.handle(call, result)
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            LOCAL_LLM_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            localLlmBridge.handle(call, result)
         }
 
         MethodChannel(
@@ -534,6 +543,11 @@ class MainActivity : FlutterFragmentActivity() {
             "cpuCores" to Runtime.getRuntime().availableProcessors(),
             "platform" to "android",
         )
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        localLlmBridge.onTrimMemory(level)
     }
 
     override fun onDestroy() {
