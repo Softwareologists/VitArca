@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:io';
 
@@ -11,6 +12,8 @@ import 'package:vitarca/features/parsing/data/file_local_model_manager.dart';
 import 'package:vitarca/features/parsing/data/http_byok_llm_client.dart';
 import 'package:vitarca/features/parsing/data/method_channel_device_capability_service.dart';
 import 'package:vitarca/features/parsing/data/method_channel_local_llm_runtime.dart';
+import 'package:vitarca/features/parsing/data/method_channel_model_download_scheduler.dart';
+import 'package:vitarca/features/parsing/data/model_download_reconcile.dart';
 import 'package:vitarca/features/parsing/data/ocr_engine_factory.dart';
 import 'package:vitarca/features/parsing/data/secure_byok_settings_repository.dart';
 import 'package:vitarca/features/parsing/domain/byok_config_service.dart';
@@ -28,6 +31,7 @@ import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart'
 import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
 import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
 import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:vitarca/features/parsing/domain/model_download.dart';
 import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
 import 'package:vitarca/features/parsing/domain/ocr_engine.dart';
 import 'package:vitarca/features/parsing/domain/parsing_pipeline.dart';
@@ -57,8 +61,39 @@ final localModelManagerProvider = FutureProvider<LocalModelManager>((
     capabilityService: ref.watch(deviceCapabilityServiceProvider),
     compatibilityEvaluator: ref.watch(modelCompatibilityEvaluatorProvider),
   );
-  ref.onDispose(manager.dispose);
   return manager;
+});
+
+final modelDownloadSchedulerProvider = Provider<ModelDownloadScheduler>(
+  (ref) => MethodChannelModelDownloadScheduler(
+    capabilityService: ref.watch(deviceCapabilityServiceProvider),
+  ),
+);
+
+/// Verifies finished background downloads at startup and on every completed
+/// update. Read once from the app shell to start it.
+final modelDownloadReconcilerProvider = Provider<void>((ref) {
+  var disposed = false;
+  StreamSubscription<ModelDownloadStatus>? subscription;
+  ref.onDispose(() {
+    disposed = true;
+    subscription?.cancel();
+  });
+  Future(() async {
+    try {
+      final manager = await ref.read(localModelManagerProvider.future);
+      if (disposed) return;
+      subscription = watchModelDownloads(
+        manager,
+        ref.read(modelDownloadSchedulerProvider),
+        ref.read(localLlmRuntimeProvider),
+      );
+    } catch (error) {
+      logLocalLlm('download_reconcile_failed', {
+        'error': error.runtimeType.toString(),
+      });
+    }
+  });
 });
 
 final modelCompatibilityProvider =

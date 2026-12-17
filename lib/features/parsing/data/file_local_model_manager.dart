@@ -1,11 +1,12 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
-import 'package:http/http.dart' as http;
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/parsing/domain/device_capability.dart';
+import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
 import 'package:vitarca/features/parsing/domain/local_model_models.dart';
 import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
 import 'package:path/path.dart' as p;
@@ -14,32 +15,22 @@ class FileLocalModelManager implements LocalModelManager {
   FileLocalModelManager({
     required this._modelsDir,
     required this._db,
-    http.Client? httpClient,
     List<LocalModelSpec>? catalog,
     this._capabilityService,
     this._compatibilityEvaluator = const ModelCompatibilityEvaluator(),
-  }) : _httpClient = httpClient ?? http.Client(),
-       _ownsClient = httpClient == null,
-       _catalog = catalog ?? LocalModelCatalog.builtIn;
+  }) : _catalog = catalog ?? LocalModelCatalog.builtIn;
 
   static const String _activeModelKey = 'active_local_model_id';
+  static const String _declinedKeyPrefix = 'ai_model_declined:';
 
   final Directory _modelsDir;
   final AppDatabase _db;
-  final http.Client _httpClient;
-  final bool _ownsClient;
   final List<LocalModelSpec> _catalog;
   final DeviceCapabilityService? _capabilityService;
   final ModelCompatibilityEvaluator _compatibilityEvaluator;
 
   @override
   List<LocalModelSpec> get catalog => _catalog;
-
-  void dispose() {
-    if (_ownsClient) {
-      _httpClient.close();
-    }
-  }
 
   @override
   Future<Result<String?>> getActiveModelId() async {
@@ -115,93 +106,94 @@ class FileLocalModelManager implements LocalModelManager {
   }
 
   @override
-  Future<Result<LocalModelInstallResult>> downloadAndVerify({
-    required LocalModelSpec spec,
-    void Function(int receivedBytes, int totalBytes)? onProgress,
-  }) async {
-    final capabilityFailure = await _checkCompatibility(
-      spec: spec,
-      checkStorageWhenNotInstalled: false,
-    );
-    if (capabilityFailure != null) {
-      return Failure(capabilityFailure);
-    }
+  String partPathFor(LocalModelSpec spec) =>
+      '${p.join(_modelsDir.path, spec.fileName)}.part';
 
-    final finalFile = File(p.join(_modelsDir.path, spec.fileName));
-    final partFile = File('${finalFile.path}.part');
-    IOSink? fileSink;
+  @override
+  Future<Result<LocalModelInstallResult>> verifyAndInstall(
+    LocalModelSpec spec,
+  ) async {
+    final partFile = File(partPathFor(spec));
     try {
-      await _modelsDir.create(recursive: true);
-      if (await partFile.exists()) {
-        await partFile.delete();
-      }
-      final request = http.Request('GET', Uri.parse(spec.downloadUrl));
-      final response = await _httpClient.send(request);
-      if (response.statusCode != 200) {
-        try {
-          await response.stream.drain<void>();
-        } catch (_) {}
+      if (!await partFile.exists()) {
+        logLocalLlm('hash_result', {'model': spec.id, 'result': 'missing'});
         return Failure(
-          NetworkFailure(
-            'Model download failed with HTTP ${response.statusCode}.',
-          ),
+          StorageFailure('Downloaded file for ${spec.id} is missing.'),
         );
       }
-
-      final totalBytes = response.contentLength ?? spec.expectedSizeBytes;
-      final digestSink = _DigestAccumulator();
-      final hashInput = sha256.startChunkedConversion(digestSink);
-      fileSink = partFile.openWrite();
-
-      var receivedBytes = 0;
-      await for (final chunk in response.stream) {
-        fileSink.add(chunk);
-        hashInput.add(chunk);
-        receivedBytes += chunk.length;
-        onProgress?.call(receivedBytes, totalBytes);
-      }
-      await fileSink.flush();
-      await fileSink.close();
-      fileSink = null;
-      hashInput.close();
-
-      final actualSha = digestSink.digest.toString().toLowerCase();
-      if (actualSha != spec.sha256.toLowerCase()) {
-        if (await partFile.exists()) await partFile.delete();
+      final bytes = await partFile.length();
+      final actualSha = await _sha256Of(partFile.path);
+      final matches = actualSha == spec.sha256.toLowerCase();
+      logLocalLlm('hash_result', {
+        'model': spec.id,
+        'result': matches ? 'match' : 'mismatch',
+        'bytes': bytes,
+      });
+      if (!matches) {
+        await partFile.delete();
         return Failure(
           ValidationFailure(
             'Model SHA-256 mismatch: expected ${spec.sha256}, got $actualSha.',
           ),
         );
       }
-
-      if (await finalFile.exists()) {
-        await finalFile.delete();
-      }
+      final finalFile = File(p.join(_modelsDir.path, spec.fileName));
+      if (await finalFile.exists()) await finalFile.delete();
       await partFile.rename(finalFile.path);
 
+      final active = await getActiveModelId();
+      if (active is Success<String?> && active.value == null) {
+        await setActiveModelId(spec.id);
+      }
       return Success(
         LocalModelInstallResult(
           modelId: spec.id,
           filePath: finalFile.path,
-          verifiedBytes: receivedBytes,
+          verifiedBytes: bytes,
           sha256: actualSha,
         ),
       );
     } catch (error) {
-      try {
-        await fileSink?.close();
-      } catch (_) {}
-      try {
-        if (await partFile.exists()) {
-          await partFile.delete();
-        }
-      } catch (_) {}
       return Failure(
-        NetworkFailure(
-          'Failed to download model ${spec.id}: $error',
+        StorageFailure(
+          'Failed to verify model ${spec.id}: $error',
           cause: error,
         ),
+      );
+    }
+  }
+
+  @override
+  Future<Result<void>> recordDeclined(String modelId) async {
+    try {
+      await _db
+          .into(_db.syncState)
+          .insertOnConflictUpdate(
+            SyncStateCompanion.insert(
+              key: '$_declinedKeyPrefix$modelId',
+              value: 'true',
+              updatedAt: DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+      return const Success(null);
+    } catch (error) {
+      return Failure(
+        StorageFailure('Failed to record model decline: $error', cause: error),
+      );
+    }
+  }
+
+  @override
+  Future<Result<bool>> isDeclined(String modelId) async {
+    try {
+      final row =
+          await (_db.select(_db.syncState)
+                ..where((s) => s.key.equals('$_declinedKeyPrefix$modelId')))
+              .getSingleOrNull();
+      return Success(row != null);
+    } catch (error) {
+      return Failure(
+        StorageFailure('Failed to read model decline: $error', cause: error),
       );
     }
   }
@@ -276,22 +268,7 @@ class FileLocalModelManager implements LocalModelManager {
   }
 }
 
-class _DigestAccumulator implements Sink<Digest> {
-  Digest? _digest;
-
-  Digest get digest {
-    final value = _digest;
-    if (value == null) {
-      throw StateError('SHA-256 digest was not finalized.');
-    }
-    return value;
-  }
-
-  @override
-  void add(Digest data) {
-    _digest = data;
-  }
-
-  @override
-  void close() {}
-}
+Future<String> _sha256Of(String path) => Isolate.run(() async {
+  final digest = await sha256.bind(File(path).openRead()).first;
+  return digest.toString().toLowerCase();
+});

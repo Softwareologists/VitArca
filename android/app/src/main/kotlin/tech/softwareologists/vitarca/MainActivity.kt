@@ -19,6 +19,7 @@ import android.util.Base64
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -40,6 +41,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val BIOMETRIC_AUTH_CHANNEL = "tech.softwareologists.vitarca/biometric_auth"
         private const val HEALTH_CONNECT_CHANNEL = "tech.softwareologists.vitarca/health_connect"
         private const val LOCAL_LLM_CHANNEL = "tech.softwareologists.vitarca/local_llm"
+        private const val MODEL_DOWNLOAD_CHANNEL = "tech.softwareologists.vitarca/model_download"
         private const val PICK_PDF_REQUEST_CODE = 10410
         private const val PICK_BACKUP_FILE_REQUEST_CODE = 10411
         private const val SAVE_BACKUP_FILE_REQUEST_CODE = 10412
@@ -53,6 +55,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private val healthConnectBridge = HealthConnectBridge(this)
     private val localLlmBridge = LocalLlmBridge(this)
+    private val modelDownloadBridge = ModelDownloadBridge(this)
 
     private var pendingPdfPickerResult: MethodChannel.Result? = null
     private var pendingFilePickerResult: MethodChannel.Result? = null
@@ -118,6 +121,17 @@ class MainActivity : FlutterFragmentActivity() {
         ).setMethodCallHandler { call, result ->
             localLlmBridge.handle(call, result)
         }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            MODEL_DOWNLOAD_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            modelDownloadBridge.handle(call, result)
+        }
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "$MODEL_DOWNLOAD_CHANNEL/events",
+        ).setStreamHandler(modelDownloadBridge)
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

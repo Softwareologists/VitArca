@@ -63,9 +63,9 @@ class MethodChannelLocalLlmRuntime
   }
 
   Future<void> setActiveModel(LocalModelSpec? spec, String? path) {
-    _idleTimer?.cancel();
     return _enqueue(() async {
       if (_spec?.id != spec?.id || _path != path) {
+        _idleTimer?.cancel();
         await _unloadNow(LlmUnloadReason.switched);
       }
       _spec = spec;

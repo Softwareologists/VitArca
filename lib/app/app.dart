@@ -23,6 +23,7 @@ class _VitArcaAppState extends ConsumerState<VitArcaApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ref.read(localLlmRuntimeProvider);
+    ref.read(modelDownloadReconcilerProvider);
   }
 
   @override

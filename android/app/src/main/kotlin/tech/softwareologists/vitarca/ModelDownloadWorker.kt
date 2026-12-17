@@ -1,0 +1,160 @@
+package tech.softwareologists.vitarca
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/**
+ * Downloads one model file to the part path, resuming with a Range request. It never hashes or
+ * activates the file; Dart does that. Logs carry the model id and byte counts, never the URL.
+ */
+class ModelDownloadWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
+
+    companion object {
+        const val KEY_MODEL_ID = "modelId"
+        const val KEY_URL = "url"
+        const val KEY_PART_PATH = "partPath"
+        const val KEY_RECEIVED = "received"
+        const val KEY_TOTAL = "total"
+        const val TAG = "model-download"
+        private const val LOG_TAG = "VitArcaLlm"
+        private const val CHANNEL_ID = "model_download"
+        private const val MAX_ATTEMPTS = 5
+        private const val PROGRESS_INTERVAL_MS = 500L
+    }
+
+    private class HttpFailure(val code: Int) : IOException("HTTP $code")
+
+    override suspend fun doWork(): Result {
+        val modelId = inputData.getString(KEY_MODEL_ID) ?: return Result.failure()
+        val url = inputData.getString(KEY_URL) ?: return Result.failure()
+        val partPath = inputData.getString(KEY_PART_PATH) ?: return Result.failure()
+        val store = ModelDownloadStore(applicationContext)
+        try {
+            setForeground(foregroundInfo(modelId, 0, 0))
+        } catch (error: Exception) {
+            Log.w(LOG_TAG, "download foreground not started: ${error.javaClass.simpleName}")
+        }
+        return try {
+            val (received, total) = withContext(Dispatchers.IO) { download(modelId, url, File(partPath)) }
+            store.putState(modelId, ModelDownloadStore.COMPLETED, received, total, null)
+            Log.i(LOG_TAG, "download completed model=$modelId bytes=$received")
+            Result.success()
+        } catch (error: HttpFailure) {
+            val retryable = error.code >= 500 || error.code == 408 || error.code == 429
+            if (retryable && runAttemptCount < MAX_ATTEMPTS) return Result.retry()
+            fail(store, modelId, "HTTP ${error.code}")
+        } catch (error: IOException) {
+            if (runAttemptCount < MAX_ATTEMPTS) return Result.retry()
+            fail(store, modelId, error.javaClass.simpleName)
+        }
+    }
+
+    private fun fail(store: ModelDownloadStore, modelId: String, message: String): Result {
+        store.putState(modelId, ModelDownloadStore.FAILED, 0, 0, message)
+        Log.w(LOG_TAG, "download failed model=$modelId reason=$message")
+        return Result.failure()
+    }
+
+    private suspend fun download(modelId: String, url: String, part: File): Pair<Long, Long> {
+        part.parentFile?.mkdirs()
+        var restarted = false
+        while (true) {
+            val offset = if (part.exists()) part.length() else 0L
+            val connection = URL(url).openConnection() as HttpURLConnection
+            try {
+                connection.connectTimeout = 30_000
+                connection.readTimeout = 30_000
+                if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
+                val code = connection.responseCode
+                if (code == 416 && offset > 0 && !restarted) {
+                    part.delete()
+                    restarted = true
+                    continue
+                }
+                if (code != 200 && code != 206) throw HttpFailure(code)
+                val resumed = code == 206 && offset > 0
+                val start = if (resumed) offset else 0L
+                val total = totalBytes(connection, start)
+                Log.i(LOG_TAG, "download start model=$modelId resumeOffset=$start total=$total")
+                var received = start
+                var lastReport = 0L
+                FileOutputStream(part, resumed).use { out ->
+                    connection.inputStream.use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            out.write(buffer, 0, n)
+                            received += n
+                            val now = System.currentTimeMillis()
+                            if (now - lastReport >= PROGRESS_INTERVAL_MS) {
+                                lastReport = now
+                                setProgress(workDataOf(KEY_RECEIVED to received, KEY_TOTAL to total))
+                                try {
+                                    setForeground(foregroundInfo(modelId, received, total))
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                    }
+                }
+                if (total > 0 && received != total) throw IOException("Truncated download")
+                return received to (if (total > 0) total else received)
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    private fun totalBytes(connection: HttpURLConnection, start: Long): Long {
+        val range = connection.getHeaderField("Content-Range")
+        if (range != null) {
+            val slash = range.lastIndexOf('/')
+            if (slash >= 0) range.substring(slash + 1).toLongOrNull()?.let { return it }
+        }
+        val length = connection.contentLengthLong
+        return if (length >= 0) start + length else 0L
+    }
+
+    private fun foregroundInfo(modelId: String, received: Long, total: Long): ForegroundInfo {
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Model downloads", NotificationManager.IMPORTANCE_LOW),
+            )
+        }
+        val percent = if (total > 0) (received * 100 / total).toInt() else 0
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Downloading on-device AI model")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(100, percent, total <= 0)
+            .build()
+        val id = modelId.hashCode()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(id, notification)
+        }
+    }
+}

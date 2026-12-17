@@ -216,4 +216,18 @@ void main() {
       runtime.dispose();
     },
   );
+
+  test('re-activating the loaded model keeps the idle unload armed', () async {
+    final runtime = await ready(idle: const Duration(milliseconds: 100));
+    await json(runtime);
+    await runtime.setActiveModel(spec, modelPath);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(calls.where((c) => c.method == 'unloadModel'), hasLength(1));
+    expect(
+      (calls.singleWhere((c) => c.method == 'unloadModel').args
+          as Map)['reason'],
+      'idle',
+    );
+    runtime.dispose();
+  });
 }

@@ -14,9 +14,11 @@ import os
   private let biometricAuthChannelName = "tech.softwareologists.vitarca/biometric_auth"
   private let healthKitChannelName = "tech.softwareologists.vitarca/health_kit"
   private let localLlmChannelName = "tech.softwareologists.vitarca/local_llm"
+  private let modelDownloadChannelName = "tech.softwareologists.vitarca/model_download"
   private let keychainServiceName = "tech.softwareologists.vitarca.secure_storage"
   private lazy var healthStore = HKHealthStore()
   private let localLlm = LocalLlmBridge()
+  private let modelDownload = ModelDownloadBridge()
   private var pendingPdfPickerResult: FlutterResult?
 
   override func application(
@@ -119,6 +121,34 @@ import os
       }
       self.localLlm.handle(call, result: result)
     }
+
+    let modelDownloadChannel = FlutterMethodChannel(
+      name: modelDownloadChannelName,
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    modelDownloadChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self.modelDownload.handle(call, result: result)
+    }
+    FlutterEventChannel(
+      name: modelDownloadChannelName + "/events",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setStreamHandler(modelDownload)
+  }
+
+  override func application(
+    _ application: UIApplication,
+    handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    guard identifier == ModelDownloadBridge.sessionIdentifier else {
+      completionHandler()
+      return
+    }
+    modelDownload.attachSession(completionHandler: completionHandler)
   }
 
   func applicationDidReceiveMemoryWarning(_ application: UIApplication) {

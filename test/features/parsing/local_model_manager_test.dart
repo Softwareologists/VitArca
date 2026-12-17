@@ -18,7 +18,6 @@ void main() {
   late Directory tempDir;
   late Directory modelsDir;
   late AppDatabase db;
-  late HttpServer server;
 
   setUpAll(verifyHostSqlCipher);
 
@@ -33,80 +32,67 @@ void main() {
         runInBackground: false,
       ),
     );
-    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   });
 
   tearDown(() async {
-    await server.close(force: true);
     await db.close();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
   });
 
+  LocalModelSpec specFor(
+    List<int> payload, {
+    String id = 'test_qwen_1_5b',
+    String? sha,
+  }) => LocalModelSpec(
+    id: id,
+    displayName: 'Test Qwen 1.5B',
+    fileName: 'test-qwen.gguf',
+    downloadUrl: 'https://example.invalid/model.gguf',
+    expectedSizeBytes: payload.length,
+    sha256: sha ?? sha256.convert(payload).toString(),
+    minRamMb: 3072,
+    tier: ModelRamTier.lightweight,
+  );
+
+  Future<void> writePart(
+    FileLocalModelManager m,
+    LocalModelSpec s,
+    List<int> b,
+  ) async {
+    final part = File(m.partPathFor(s));
+    await part.parent.create(recursive: true);
+    await part.writeAsBytes(b);
+  }
+
   test(
-    'downloads, verifies SHA-256, tracks active model, and deletes cleanly',
+    'verifies a completed part file, activates it and deletes cleanly',
     () async {
-      final payloadBytes = utf8.encode('GGUF_SYNTHETIC_WEIGHTS_' * 500);
-      final expectedSha = sha256.convert(payloadBytes).toString();
-
-      server.listen((request) async {
-        request.response.statusCode = HttpStatus.ok;
-        request.response.contentLength = payloadBytes.length;
-        request.response.add(payloadBytes);
-        await request.response.close();
-      });
-
-      final spec = LocalModelSpec(
-        id: 'test_qwen_1_5b',
-        displayName: 'Test Qwen 1.5B',
-        fileName: 'test-qwen.gguf',
-        downloadUrl: 'http://127.0.0.1:${server.port}/model.gguf',
-        expectedSizeBytes: payloadBytes.length,
-        sha256: expectedSha,
-        minRamMb: 3072,
-        tier: ModelRamTier.lightweight,
-      );
-
+      final payload = utf8.encode('GGUF_SYNTHETIC_WEIGHTS_' * 500);
+      final spec = specFor(payload);
       final manager = FileLocalModelManager(
         modelsDir: modelsDir,
         db: db,
         catalog: [spec],
       );
-      addTearDown(manager.dispose);
+      await writePart(manager, spec, payload);
 
-      final progressEvents = <(int, int)>[];
-      final installResult = await manager.downloadAndVerify(
-        spec: spec,
-        onProgress: (received, total) => progressEvents.add((received, total)),
-      );
+      final result = await manager.verifyAndInstall(spec);
 
-      expect(installResult, isA<Success<LocalModelInstallResult>>());
-      final installed =
-          (installResult as Success<LocalModelInstallResult>).value;
-      expect(installed.verifiedBytes, equals(payloadBytes.length));
-      expect(installed.sha256, equals(expectedSha));
-      expect(progressEvents, isNotEmpty);
-      expect(progressEvents.last.$1, equals(payloadBytes.length));
-
-      final pathResult = await manager.getInstalledModelPath(spec.id);
-      expect(
-        (pathResult as Success<String?>).value,
-        equals(installed.filePath),
-      );
-      expect(
-        await File(installed.filePath).readAsBytes(),
-        equals(payloadBytes),
-      );
-
-      await manager.setActiveModelId(spec.id);
+      final installed = (result as Success<LocalModelInstallResult>).value;
+      expect(installed.verifiedBytes, equals(payload.length));
+      expect(await File(installed.filePath).readAsBytes(), equals(payload));
+      expect(await File(manager.partPathFor(spec)).exists(), isFalse);
       expect(
         ((await manager.getActiveModelId()) as Success<String?>).value,
         equals(spec.id),
       );
 
-      final deleted = await manager.deleteModel(spec.id);
-      expect((deleted as Success<bool>).value, isTrue);
+      expect(
+        ((await manager.deleteModel(spec.id)) as Success<bool>).value,
+        isTrue,
+      );
       expect(await File(installed.filePath).exists(), isFalse);
       expect(
         ((await manager.getActiveModelId()) as Success<String?>).value,
@@ -115,81 +101,90 @@ void main() {
     },
   );
 
-  test('rejects corrupted downloads on SHA-256 mismatch and leaves no artifacts on disk', () async {
-    final corruptedBytes = utf8.encode('TAMPERED_OR_CORRUPT_WEIGHTS');
-    server.listen((request) async {
-      request.response.statusCode = HttpStatus.ok;
-      request.response.add(corruptedBytes);
-      await request.response.close();
-    });
-
-    final spec = LocalModelSpec(
-      id: 'corrupt_model',
-      displayName: 'Corrupt Model',
-      fileName: 'corrupt.gguf',
-      downloadUrl: 'http://127.0.0.1:${server.port}/corrupt.gguf',
-      expectedSizeBytes: corruptedBytes.length,
-      sha256: '0' * 64,
+  test('a second installed model does not replace the active one', () async {
+    final payload = utf8.encode('GGUF_SECOND_' * 100);
+    final first = specFor(payload, id: 'first');
+    final second = LocalModelSpec(
+      id: 'second',
+      displayName: 'Second',
+      fileName: 'second.gguf',
+      downloadUrl: 'https://example.invalid/second.gguf',
+      expectedSizeBytes: payload.length,
+      sha256: sha256.convert(payload).toString(),
       minRamMb: 3072,
       tier: ModelRamTier.lightweight,
     );
-
     final manager = FileLocalModelManager(
       modelsDir: modelsDir,
       db: db,
-      catalog: [spec],
+      catalog: [first, second],
     );
-    addTearDown(manager.dispose);
+    await writePart(manager, first, payload);
+    await manager.verifyAndInstall(first);
+    await writePart(manager, second, payload);
+    await manager.verifyAndInstall(second);
 
-    final result = await manager.downloadAndVerify(spec: spec);
-    expect(result, isA<Failure<LocalModelInstallResult>>());
     expect(
-      (result as Failure<LocalModelInstallResult>).error,
-      isA<ValidationFailure>(),
+      ((await manager.getActiveModelId()) as Success<String?>).value,
+      equals('first'),
     );
-    expect(await modelsDir.list().toList(), isEmpty);
   });
 
-  test('blocks downloading or activating unsupported models by RAM or storage without hitting network', () async {
-    var httpRequestCount = 0;
-    final payloadBytes = utf8.encode('GGUF_LIGHTWEIGHT_WEIGHTS_' * 100);
-    final lightSha = sha256.convert(payloadBytes).toString();
+  test(
+    'a hash mismatch deletes the part file and leaves no active model',
+    () async {
+      final payload = utf8.encode('TAMPERED_OR_CORRUPT_WEIGHTS');
+      final spec = specFor(payload, sha: '0' * 64);
+      final manager = FileLocalModelManager(
+        modelsDir: modelsDir,
+        db: db,
+        catalog: [spec],
+      );
+      await writePart(manager, spec, payload);
 
-    server.listen((request) async {
-      httpRequestCount++;
-      request.response.statusCode = HttpStatus.ok;
-      request.response.contentLength = payloadBytes.length;
-      request.response.add(payloadBytes);
-      await request.response.close();
-    });
+      final result = await manager.verifyAndInstall(spec);
 
+      expect(
+        (result as Failure<LocalModelInstallResult>).error,
+        isA<ValidationFailure>(),
+      );
+      expect(await modelsDir.list().toList(), isEmpty);
+      expect(
+        ((await manager.getActiveModelId()) as Success<String?>).value,
+        isNull,
+      );
+    },
+  );
+
+  test('records a decline per model id', () async {
+    final manager = FileLocalModelManager(
+      modelsDir: modelsDir,
+      db: db,
+      catalog: [
+        specFor([1]),
+      ],
+    );
+    expect(((await manager.isDeclined('a')) as Success<bool>).value, isFalse);
+    await manager.recordDeclined('a');
+    expect(((await manager.isDeclined('a')) as Success<bool>).value, isTrue);
+    expect(((await manager.isDeclined('b')) as Success<bool>).value, isFalse);
+  });
+
+  test('activation is refused for models the device cannot run', () async {
+    final payload = utf8.encode('GGUF_LIGHTWEIGHT_WEIGHTS_' * 100);
     final lightSpec = LocalModelSpec(
       id: 'qwen_light_test',
       displayName: 'Qwen 1.5B',
       fileName: 'qwen_1_5b.gguf',
-      downloadUrl: 'http://127.0.0.1:${server.port}/qwen_1_5b.gguf',
-      expectedSizeBytes: payloadBytes.length,
-      sha256: lightSha,
+      downloadUrl: 'https://example.invalid/qwen_1_5b.gguf',
+      expectedSizeBytes: payload.length,
+      sha256: sha256.convert(payload).toString(),
       minRamMb: 4096,
       minAvailableRamMb: 1600,
       minFreeStorageMb: 2048,
       tier: ModelRamTier.lightweight,
       qualityRank: 20,
     );
-    final heavySpec = LocalModelSpec(
-      id: 'gemma_flagship_test',
-      displayName: 'Gemma 3n Flagship',
-      fileName: 'gemma.gguf',
-      downloadUrl: 'http://127.0.0.1:${server.port}/gemma.gguf',
-      expectedSizeBytes: payloadBytes.length,
-      sha256: lightSha,
-      minRamMb: 8192,
-      minAvailableRamMb: 4600,
-      minFreeStorageMb: 6144,
-      tier: ModelRamTier.flagship,
-      qualityRank: 50,
-    );
-
     final capabilityService = _MutableCapabilityService(
       const DeviceCapability(
         totalRamMb: 2048,
@@ -199,40 +194,15 @@ void main() {
         platform: 'android',
       ),
     );
-
     final manager = FileLocalModelManager(
       modelsDir: modelsDir,
       db: db,
-      catalog: [lightSpec, heavySpec],
+      catalog: [lightSpec],
       capabilityService: capabilityService,
     );
-    addTearDown(manager.dispose);
 
-    final rejectedOn2Gb = await manager.downloadAndVerify(spec: lightSpec);
-    expect(rejectedOn2Gb, isA<Failure<LocalModelInstallResult>>());
-    expect(
-      (rejectedOn2Gb as Failure<LocalModelInstallResult>).error,
-      isA<ValidationFailure>(),
-    );
-    expect(httpRequestCount, equals(0));
-    expect(await modelsDir.exists(), isFalse);
-
-    final rejectedActivate2Gb = await manager.setActiveModelId(lightSpec.id);
-    expect(rejectedActivate2Gb, isA<Failure<void>>());
-    expect(
-      (rejectedActivate2Gb as Failure<void>).error,
-      isA<ValidationFailure>(),
-    );
-
-    capabilityService.current = const DeviceCapability(
-      totalRamMb: 4096,
-      availableRamMb: 2000,
-      freeStorageMb: 1024,
-      platform: 'android',
-    );
-    final lowStorageDownload = await manager.downloadAndVerify(spec: lightSpec);
-    expect(lowStorageDownload, isA<Failure<LocalModelInstallResult>>());
-    expect(httpRequestCount, equals(0));
+    final rejected = await manager.setActiveModelId(lightSpec.id);
+    expect((rejected as Failure<void>).error, isA<ValidationFailure>());
 
     capabilityService.current = const DeviceCapability(
       totalRamMb: 4096,
@@ -240,24 +210,11 @@ void main() {
       freeStorageMb: 3072,
       platform: 'android',
     );
-    final rejectedHeavy4Gb = await manager.downloadAndVerify(spec: heavySpec);
-    expect(rejectedHeavy4Gb, isA<Failure<LocalModelInstallResult>>());
-    expect(httpRequestCount, equals(0));
-
-    final okDownload = await manager.downloadAndVerify(spec: lightSpec);
-    expect(okDownload, isA<Success<LocalModelInstallResult>>());
-    expect(httpRequestCount, equals(1));
-
-    capabilityService.current = const DeviceCapability(
-      totalRamMb: 4096,
-      availableRamMb: 2000,
-      freeStorageMb: 512,
-      platform: 'android',
+    await writePart(manager, lightSpec, payload);
+    expect(
+      await manager.verifyAndInstall(lightSpec),
+      isA<Success<LocalModelInstallResult>>(),
     );
-    final activateInstalledWithLowStorage = await manager.setActiveModelId(
-      lightSpec.id,
-    );
-    expect(activateInstalledWithLowStorage, isA<Success<void>>());
 
     capabilityService.current = const DeviceCapability(
       totalRamMb: 4096,
@@ -265,10 +222,7 @@ void main() {
       freeStorageMb: 512,
       platform: 'android',
     );
-    final activateUnderRamPressure = await manager.setActiveModelId(
-      lightSpec.id,
-    );
-    expect(activateUnderRamPressure, isA<Failure<void>>());
+    expect(await manager.setActiveModelId(lightSpec.id), isA<Failure<void>>());
   });
 
   test('DeviceRamAdvisor selects appropriate model tier by RAM budget', () {

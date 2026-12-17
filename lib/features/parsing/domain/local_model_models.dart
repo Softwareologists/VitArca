@@ -166,10 +166,16 @@ abstract class LocalModelManager {
 
   Future<Result<String?>> getInstalledModelPath(String modelId);
 
-  Future<Result<LocalModelInstallResult>> downloadAndVerify({
-    required LocalModelSpec spec,
-    void Function(int receivedBytes, int totalBytes)? onProgress,
-  });
+  String partPathFor(LocalModelSpec spec);
+
+  /// Hashes the finished `.part` file. On a match it renames the file into
+  /// place and activates the model when none is active; on a mismatch it
+  /// deletes the `.part` file.
+  Future<Result<LocalModelInstallResult>> verifyAndInstall(LocalModelSpec spec);
+
+  Future<Result<void>> recordDeclined(String modelId);
+
+  Future<Result<bool>> isDeclined(String modelId);
 
   Future<Result<bool>> deleteModel(String modelId);
 }
