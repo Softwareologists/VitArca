@@ -26,6 +26,11 @@ abstract class LocalLlmRuntime {
   Future<void> unload(LlmUnloadReason reason);
 }
 
+/// Implemented by runtimes that restore their active model asynchronously.
+abstract interface class LocalLlmReadiness {
+  Future<void> get ready;
+}
+
 class LocalLlmExtractor implements ReportExtractor {
   const LocalLlmExtractor({
     required this.runtime,
@@ -45,6 +50,11 @@ class LocalLlmExtractor implements ReportExtractor {
 
   @override
   bool get isAvailable => runtime.isAvailable;
+
+  Future<void> ensureReady() async {
+    final r = runtime;
+    if (r is LocalLlmReadiness) await (r as LocalLlmReadiness).ready;
+  }
 
   @override
   Future<Result<ParsedReportDraft>> extract(IngestedPdfDocument document) {

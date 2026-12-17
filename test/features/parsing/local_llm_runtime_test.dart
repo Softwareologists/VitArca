@@ -161,4 +161,59 @@ void main() {
     expect(runtime.isAvailable, isFalse);
     expect(runtime.activeModelId, spec.id);
   });
+
+  test(
+    'no active model returns a failure without touching the channel',
+    () async {
+      final runtime = MethodChannelLocalLlmRuntime();
+      final result = await json(runtime);
+      expect(result, isA<Failure<String>>());
+      expect(calls, isEmpty);
+    },
+  );
+
+  test('a second NOT_LOADED fails instead of looping', () async {
+    final runtime = await ready();
+    handler = (call) async {
+      if (call.method == 'generateJson') {
+        throw PlatformException(code: 'NOT_LOADED');
+      }
+      return call.method == 'isSupported' ? true : null;
+    };
+    final result = await json(runtime);
+    expect(result, isA<Failure<String>>());
+    expect(calls.where((c) => c.method == 'loadModel'), hasLength(2));
+    expect(calls.where((c) => c.method == 'generateJson'), hasLength(2));
+    runtime.dispose();
+  });
+
+  test('another native error returns a failure without reloading', () async {
+    final runtime = await ready();
+    handler = (call) async {
+      if (call.method == 'generateJson') {
+        throw PlatformException(code: 'GENERATE_FAILED');
+      }
+      return call.method == 'isSupported' ? true : null;
+    };
+    final result = await json(runtime);
+    expect(result, isA<Failure<String>>());
+    expect(calls.where((c) => c.method == 'loadModel'), hasLength(1));
+    runtime.dispose();
+  });
+
+  test(
+    'switching models unloads the old one before the next generation',
+    () async {
+      final runtime = await ready();
+      await json(runtime);
+      final pending = runtime.setActiveModel(null, null);
+      final after = json(runtime);
+      await pending;
+      expect(await after, isA<Failure<String>>());
+      final unload = calls.singleWhere((c) => c.method == 'unloadModel');
+      expect((unload.args as Map)['reason'], 'switched');
+      expect(calls.where((c) => c.method == 'generateJson'), hasLength(1));
+      runtime.dispose();
+    },
+  );
 }

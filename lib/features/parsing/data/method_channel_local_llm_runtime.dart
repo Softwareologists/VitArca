@@ -12,7 +12,8 @@ import 'package:vitarca/features/parsing/domain/local_model_models.dart';
 /// one native call at a time, and unloads after an idle timeout or when asked.
 /// Native code can unload on its own under memory pressure, so a NOT_LOADED
 /// reply triggers one reload and retry.
-class MethodChannelLocalLlmRuntime implements LocalLlmRuntime {
+class MethodChannelLocalLlmRuntime
+    implements LocalLlmRuntime, LocalLlmReadiness {
   MethodChannelLocalLlmRuntime({
     MethodChannel? channel,
     this.idleTimeout = const Duration(minutes: 5),
@@ -33,7 +34,12 @@ class MethodChannelLocalLlmRuntime implements LocalLlmRuntime {
   bool _loaded = false;
   bool? _supported;
   Timer? _idleTimer;
+  bool _disposed = false;
   Future<void> _queue = Future<void>.value();
+
+  /// Completes when the startup restore of the active model has finished.
+  @override
+  Future<void> ready = Future<void>.value();
 
   String? get activeModelId => _spec?.id;
 
@@ -56,11 +62,15 @@ class MethodChannelLocalLlmRuntime implements LocalLlmRuntime {
     return _supported!;
   }
 
-  Future<void> setActiveModel(LocalModelSpec? spec, String? path) async {
-    final changed = _spec?.id != spec?.id || _path != path;
-    if (changed) await unload(LlmUnloadReason.switched);
-    _spec = spec;
-    _path = path;
+  Future<void> setActiveModel(LocalModelSpec? spec, String? path) {
+    _idleTimer?.cancel();
+    return _enqueue(() async {
+      if (_spec?.id != spec?.id || _path != path) {
+        await _unloadNow(LlmUnloadReason.switched);
+      }
+      _spec = spec;
+      _path = path;
+    });
   }
 
   @override
@@ -93,23 +103,26 @@ class MethodChannelLocalLlmRuntime implements LocalLlmRuntime {
   @override
   Future<void> unload(LlmUnloadReason reason) {
     _idleTimer?.cancel();
-    return _enqueue(() async {
-      if (!_loaded) return;
-      _loaded = false;
-      try {
-        await _channel.invokeMethod<void>('unloadModel', {
-          'reason': reason.name,
-        });
-      } on MissingPluginException {
-        // Nothing native to unload.
-      } on PlatformException {
-        // Native already dropped the model.
-      }
-      logLocalLlm('unload', {'model': _spec?.id, 'reason': reason.name});
-    });
+    return _enqueue(() => _unloadNow(reason));
   }
 
-  void dispose() => _idleTimer?.cancel();
+  Future<void> _unloadNow(LlmUnloadReason reason) async {
+    if (!_loaded) return;
+    _loaded = false;
+    try {
+      await _channel.invokeMethod<void>('unloadModel', {'reason': reason.name});
+    } on MissingPluginException {
+      // Nothing native to unload.
+    } on PlatformException {
+      // Native already dropped the model.
+    }
+    logLocalLlm('unload', {'model': _spec?.id, 'reason': reason.name});
+  }
+
+  void dispose() {
+    _disposed = true;
+    _idleTimer?.cancel();
+  }
 
   Future<T> _enqueue<T>(Future<T> Function() task) {
     final result = _queue.then((_) => task());
@@ -126,10 +139,6 @@ class MethodChannelLocalLlmRuntime implements LocalLlmRuntime {
     return _enqueue(() async {
       final spec = _spec;
       if (!isAvailable || spec == null) {
-        logLocalLlm('extractor_skipped', {
-          'id': 'local_llm',
-          'reason': 'no_active_model',
-        });
         return const Failure(
           PlatformFailure('No local LLM model is currently active.'),
         );
@@ -237,6 +246,7 @@ class MethodChannelLocalLlmRuntime implements LocalLlmRuntime {
 
   void _scheduleIdleUnload() {
     _idleTimer?.cancel();
+    if (_disposed) return;
     _idleTimer = Timer(idleTimeout, () => unload(LlmUnloadReason.idle));
   }
 }

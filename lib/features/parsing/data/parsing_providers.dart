@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math';
 import 'dart:io';
 
@@ -108,7 +107,7 @@ final llmExtractionJsonParserProvider = Provider<LlmExtractionJsonParser>(
 final localLlmRuntimeProvider = Provider<MethodChannelLocalLlmRuntime>((ref) {
   final runtime = MethodChannelLocalLlmRuntime();
   ref.onDispose(runtime.dispose);
-  unawaited(_restoreActiveModel(ref, runtime));
+  runtime.ready = _restoreActiveModel(ref, runtime);
   return runtime;
 });
 

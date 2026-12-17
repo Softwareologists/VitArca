@@ -212,6 +212,7 @@ Future<LlmStructuredJsonGenerator?> _matchModel(Ref ref) async {
     }
   }
   final local = ref.read(localLlmRuntimeProvider);
+  await local.ready;
   if (local.isAvailable) return local.generateStructuredJson;
   return null;
 }
