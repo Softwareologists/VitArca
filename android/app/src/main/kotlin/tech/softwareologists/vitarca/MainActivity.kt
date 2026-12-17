@@ -55,12 +55,18 @@ class MainActivity : FlutterFragmentActivity() {
 
     private val healthConnectBridge = HealthConnectBridge(this)
     private val localLlmBridge = LocalLlmBridge(this)
-    private val modelDownloadBridge = ModelDownloadBridge(this)
+    private var modelDownloadBridge: ModelDownloadBridge? = null
 
     private var pendingPdfPickerResult: MethodChannel.Result? = null
     private var pendingFilePickerResult: MethodChannel.Result? = null
     private var pendingFileSaveResult: MethodChannel.Result? = null
     private var pendingSaveBytes: ByteArray? = null
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        modelDownloadBridge?.close()
+        modelDownloadBridge = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -122,16 +128,18 @@ class MainActivity : FlutterFragmentActivity() {
             localLlmBridge.handle(call, result)
         }
 
+        val downloadBridge = ModelDownloadBridge(applicationContext)
+        modelDownloadBridge = downloadBridge
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             MODEL_DOWNLOAD_CHANNEL,
         ).setMethodCallHandler { call, result ->
-            modelDownloadBridge.handle(call, result)
+            downloadBridge.handle(call, result)
         }
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "$MODEL_DOWNLOAD_CHANNEL/events",
-        ).setStreamHandler(modelDownloadBridge)
+        ).setStreamHandler(downloadBridge)
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

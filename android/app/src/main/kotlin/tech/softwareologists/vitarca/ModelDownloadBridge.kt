@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /** Final download states that outlive the work record, so a launch days later can still read them. */
@@ -182,6 +183,11 @@ internal class ModelDownloadBridge(private val context: Context) : EventChannel.
                 }
             }
         }
+    }
+
+    fun close() {
+        watcher = null
+        scope.cancel()
     }
 
     override fun onCancel(arguments: Any?) {

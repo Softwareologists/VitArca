@@ -9,6 +9,8 @@ import os
 final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownloadDelegate {
   static let sessionIdentifier = "tech.softwareologists.vitarca.model-download"
   private static let defaultsPrefix = "tech.softwareologists.vitarca.model_download."
+  private static let resumePolicyPrefix = "tech.softwareologists.vitarca.model_download.resumePolicy."
+  private static let activePolicyPrefix = "tech.softwareologists.vitarca.model_download.activePolicy."
   private static let resumePrefix = "tech.softwareologists.vitarca.model_download.resume."
 
   private let logger = Logger(subsystem: "tech.softwareologists.vitarca", category: "VitArcaLlm")
@@ -41,6 +43,8 @@ final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownl
     switch call.method {
     case "enqueue":
       guard let urlString = args["url"] as? String, let url = URL(string: urlString),
+        let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+        url.host != nil,
         let partPath = args["partPath"] as? String, !partPath.isEmpty
       else {
         result(FlutterError(code: "BAD_ARGS", message: "url and partPath are required", details: nil))
@@ -79,8 +83,12 @@ final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownl
       self.clearState(modelId: modelId)
       self.defaults.set(partPath, forKey: Self.defaultsPrefix + modelId + ".partPath")
       let task: URLSessionDownloadTask
-      if let resumeData = self.defaults.data(forKey: Self.resumePrefix + modelId) {
-        self.defaults.removeObject(forKey: Self.resumePrefix + modelId)
+      let policy = "\(url.absoluteString)|\(unmeteredOnly)"
+      let resumeData = self.defaults.data(forKey: Self.resumePrefix + modelId)
+      let resumePolicy = self.defaults.string(forKey: Self.resumePolicyPrefix + modelId)
+      self.defaults.removeObject(forKey: Self.resumePrefix + modelId)
+      self.defaults.removeObject(forKey: Self.resumePolicyPrefix + modelId)
+      if let resumeData = resumeData, resumePolicy == policy {
         task = self.session.downloadTask(withResumeData: resumeData)
       } else {
         var request = URLRequest(url: url)
@@ -89,6 +97,7 @@ final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownl
         task = self.session.downloadTask(with: request)
       }
       task.taskDescription = modelId
+      self.defaults.set(policy, forKey: Self.activePolicyPrefix + modelId)
       task.resume()
       self.logger.info("download enqueued model=\(modelId, privacy: .public)")
       DispatchQueue.main.async { completion() }
@@ -98,6 +107,8 @@ final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownl
   private func cancel(modelId: String, completion: @escaping () -> Void) {
     clearState(modelId: modelId)
     defaults.removeObject(forKey: Self.resumePrefix + modelId)
+    defaults.removeObject(forKey: Self.resumePolicyPrefix + modelId)
+    defaults.removeObject(forKey: Self.activePolicyPrefix + modelId)
     session.getAllTasks { tasks in
       tasks.filter { $0.taskDescription == modelId }.forEach { $0.cancel() }
       DispatchQueue.main.async { completion() }
@@ -174,7 +185,12 @@ final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownl
     guard let modelId = downloadTask.taskDescription else { return }
     let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
-      record(modelId: modelId, state: "failed", received: 0, total: 0, error: "HTTP \(status)")
+      let base = Self.defaultsPrefix + modelId + "."
+      record(
+        modelId: modelId, state: "failed",
+        received: defaults.object(forKey: base + "received") as? Int64 ?? 0,
+        total: defaults.object(forKey: base + "total") as? Int64 ?? 0,
+        error: "HTTP \(status)")
       logger.error("download failed model=\(modelId, privacy: .public) status=\(status)")
       return
     }
@@ -206,9 +222,15 @@ final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownl
     guard hasRecord else { return }
     if let resumeData = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
       defaults.set(resumeData, forKey: Self.resumePrefix + modelId)
+      if let policy = defaults.string(forKey: Self.activePolicyPrefix + modelId) {
+        defaults.set(policy, forKey: Self.resumePolicyPrefix + modelId)
+      }
     }
+    let base = Self.defaultsPrefix + modelId + "."
     record(
-      modelId: modelId, state: "failed", received: 0, total: 0,
+      modelId: modelId, state: "failed",
+      received: defaults.object(forKey: base + "received") as? Int64 ?? 0,
+      total: defaults.object(forKey: base + "total") as? Int64 ?? 0,
       error: "\(error.domain) \(error.code)")
     logger.error("download failed model=\(modelId, privacy: .public) code=\(error.code)")
   }

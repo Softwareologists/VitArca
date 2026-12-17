@@ -138,8 +138,15 @@ class MethodChannelModelDownloadScheduler implements ModelDownloadScheduler {
   @override
   Stream<ModelDownloadStatus> get updates => _events
       .receiveBroadcastStream()
-      .where((event) => event is Map)
-      .map((event) => _parse(event as Map<Object?, Object?>, ''));
+      .map((event) => event is Map ? _tryParse(event) : null)
+      .where((status) => status != null)
+      .cast<ModelDownloadStatus>();
+
+  static ModelDownloadStatus? _tryParse(Map<Object?, Object?> raw) {
+    final id = raw['modelId'];
+    if (id is! String || id.isEmpty) return null;
+    return _parse(raw, id);
+  }
 
   static ModelDownloadStatus _parse(
     Map<Object?, Object?> raw,

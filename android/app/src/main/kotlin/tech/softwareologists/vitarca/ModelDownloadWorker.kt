@@ -16,6 +16,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -63,6 +64,10 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
             fail(store, modelId, "HTTP ${error.code}")
         } catch (error: IOException) {
             if (runAttemptCount < MAX_ATTEMPTS) return Result.retry()
+            fail(store, modelId, error.javaClass.simpleName)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
             fail(store, modelId, error.javaClass.simpleName)
         }
     }
