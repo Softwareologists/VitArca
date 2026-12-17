@@ -1,0 +1,27 @@
+#ifndef VITARCA_LLM_H
+#define VITARCA_LLM_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct vl_model vl_model;
+typedef struct { int32_t prompt_tokens; int32_t output_tokens; int64_t duration_ms; } vl_stats;
+
+int vl_is_supported(void);
+vl_model *vl_load(const char *path, int32_t n_ctx, int32_t n_threads, char *err, size_t err_len);
+/* Returns a malloc'd UTF-8 string, or NULL with err filled. json_schema may be NULL for plain text. */
+char *vl_generate(vl_model *model, const char *system_prompt, const char *user_prompt,
+                  const char *json_schema, int32_t max_tokens, float temperature,
+                  vl_stats *stats, char *err, size_t err_len);
+void vl_free_string(char *s);
+void vl_unload(vl_model *model);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
