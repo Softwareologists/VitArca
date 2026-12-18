@@ -204,8 +204,8 @@ class ReportImportWorkflowService {
   }
 
   /// Runs the matching tiers on every row: matches set the row's code,
-  /// suggestions wait for the user, and rows nothing matched are marked for
-  /// the AI tier when a model is ready.
+  /// suggestions wait for the user, and rows with several suggestions or
+  /// nothing matched are marked for the AI tier when a model is ready.
   Future<ParsedReportDraft> _applyMatching(
     ParsedReportDraft draft,
     LoincKnowledgeBase? kb,
@@ -225,7 +225,10 @@ class ReportImportWorkflowService {
       final unclearSpecimen = obs.reviewReasons.contains(specimenUnclearReason);
       updated.add(switch (outcome) {
         AutoMatchedOutcome(:final candidates) when unclearSpecimen =>
-          obs.copyWith(matchSuggestions: candidates),
+          obs.copyWith(
+            matchSuggestions: candidates,
+            matchPending: aiReady && candidates.length > 1,
+          ),
         MatchedOutcome(:final candidate) => obs.copyWith(
           canonicalCode: candidate.code,
           canonicalName: candidate.name,
@@ -237,6 +240,7 @@ class ReportImportWorkflowService {
         ),
         SuggestedOutcome(:final candidates) => obs.copyWith(
           matchSuggestions: candidates,
+          matchPending: aiReady && candidates.length > 1,
         ),
         NoMatchOutcome(keptSeparate: true) => obs.copyWith(
           clearCanonicalCode: true,
@@ -260,9 +264,14 @@ class ReportImportWorkflowService {
     return draft.copyWith(observations: updated);
   }
 
-  /// Asks the AI tier about the rows marked pending in [draft]. Every pending
-  /// row id is in the result, mapped to its suggestion or to null.
-  Future<Map<String, MatchCandidate?>> suggestMatchesWithAi(
+  /// Asks the AI tier to rank the candidates of the rows marked pending in
+  /// [draft]. Every pending row id is in the result, mapped to its chips in
+  /// the AI's order, or to an empty list when the AI gave no answer.
+  ///
+  /// A row with suggestions gets the AI's picks followed by the rest of its
+  /// tier's candidates in resolver order. A row nothing matched gets only the
+  /// AI's picks. Both are capped at [MetricResolver.maxSuggestions].
+  Future<Map<String, List<MatchCandidate>>> suggestMatchesWithAi(
     ParsedReportDraft draft,
   ) async {
     final pending = [
@@ -271,26 +280,59 @@ class ReportImportWorkflowService {
     ];
     if (pending.isEmpty) return const {};
     final advisor = matchAdvisor;
-    var answers = const <String, MatchCandidate>{};
+    final pools = <String, List<MatchCandidate>>{};
+    var answers = const <String, List<MatchCandidate>>{};
     if (advisor != null) {
       final resolver = await _resolver(await _loadKnowledgeBase());
-      answers = await advisor.suggest([
-        for (final obs in pending)
+      final queries = <AiMatchQuery>[];
+      for (final obs in pending) {
+        final isStatus = obs.numericValue == null;
+        final outcome = resolver.resolve(
+          label: obs.rawLabel,
+          specimen: obs.specimen,
+          unit: obs.unit,
+          isStatus: isStatus,
+        );
+        final candidates = switch (outcome) {
+          SuggestedOutcome(:final pool) ||
+          AutoMatchedOutcome(:final pool) => pools[obs.id] = pool,
+          NoMatchOutcome(keptSeparate: false) => resolver.aiCandidates(
+            label: obs.rawLabel,
+            specimen: obs.specimen,
+            unit: obs.unit,
+            isStatus: isStatus,
+          ),
+          _ => const <MatchCandidate>[],
+        };
+        queries.add(
           AiMatchQuery(
             rowId: obs.id,
             label: obs.rawLabel,
             specimen: obs.specimen,
             unit: obs.unit,
-            candidates: resolver.aiCandidates(
-              label: obs.rawLabel,
-              specimen: obs.specimen,
-              unit: obs.unit,
-              isStatus: obs.numericValue == null,
-            ),
+            candidates: candidates,
           ),
-      ]);
+        );
+      }
+      answers = await advisor.rank(queries);
     }
-    return {for (final obs in pending) obs.id: answers[obs.id]};
+    return {
+      for (final obs in pending)
+        obs.id: _chips(answers[obs.id] ?? const [], pools[obs.id]),
+    };
+  }
+
+  static List<MatchCandidate> _chips(
+    List<MatchCandidate> ranked,
+    List<MatchCandidate>? pool,
+  ) {
+    if (ranked.isEmpty) return const [];
+    final picked = {for (final c in ranked) c.code};
+    return [
+      ...ranked,
+      for (final c in pool ?? const <MatchCandidate>[])
+        if (!picked.contains(c.code)) c,
+    ].take(MetricResolver.maxSuggestions).toList();
   }
 
   Future<MetricResolver> _resolver(LoincKnowledgeBase? kb) async {
@@ -503,6 +545,7 @@ class ReportImportWorkflowService {
         ? edited.copyWith(
             matchSuggestions: existing.matchSuggestions,
             automaticMatch: existing.automaticMatch,
+            aiRanked: existing.aiRanked,
           )
         : edited;
   }

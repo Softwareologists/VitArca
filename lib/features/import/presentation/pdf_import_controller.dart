@@ -252,13 +252,15 @@ class PdfImportController extends Notifier<PdfImportState> {
     return true;
   }
 
-  /// Asks the AI tier about rows nothing else matched, in the background.
+  /// Asks the AI tier to rank the candidates of pending rows, in the
+  /// background. A row the AI answered for shows its chips in the AI's order;
+  /// any other row keeps its chips.
   /// Rows the user changed meanwhile keep the user's change, and answers that
   /// arrive after another import started are dropped.
   Future<void> _runAiMatching(ParsedReportDraft draft) async {
     if (!draft.observations.any((o) => o.matchPending)) return;
     final generation = _importGeneration;
-    var answers = const <String, MatchCandidate?>{};
+    var answers = const <String, List<MatchCandidate>>{};
     try {
       answers = await ref
           .read(reportImportWorkflowServicePortProvider)
@@ -274,9 +276,10 @@ class PdfImportController extends Notifier<PdfImportState> {
         if (obs.matchPending)
           obs.copyWith(
             matchPending: false,
-            matchSuggestions: answers[obs.id] == null
-                ? obs.matchSuggestions
-                : [answers[obs.id]!],
+            matchSuggestions: answers[obs.id]?.isNotEmpty ?? false
+                ? answers[obs.id]
+                : obs.matchSuggestions,
+            aiRanked: answers[obs.id]?.isNotEmpty ?? false,
           )
         else
           obs,
@@ -301,6 +304,7 @@ class PdfImportController extends Notifier<PdfImportState> {
         matchSuggestions: const [],
         automaticMatch: const [],
         matchPending: false,
+        aiRanked: false,
       ),
       (service) => service.acceptMatch(
         label: row.rawLabel,
@@ -327,6 +331,7 @@ class PdfImportController extends Notifier<PdfImportState> {
       matchSuggestions: const [],
       automaticMatch: const [],
       matchPending: false,
+      aiRanked: false,
     );
     return _decide(
       row,

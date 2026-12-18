@@ -55,7 +55,7 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
   var _formKey = GlobalKey<ObservationEditFormState>();
   var _dirty = false;
   var _confirmingClose = false;
-  var _selectedMatch = 0;
+  MatchCandidate? _selected;
   var _changingMatch = false;
 
   @override
@@ -72,7 +72,7 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
       _currentId = id;
       _formKey = GlobalKey<ObservationEditFormState>();
       _dirty = false;
-      _selectedMatch = 0;
+      _selected = null;
       _changingMatch = false;
     });
   }
@@ -187,14 +187,24 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
 
     final needsAttention = observationNeedsAttention(obs);
     final automatic = obs.automaticMatch;
-    final suggestions = obs.matchSuggestions.isNotEmpty
+    final offered = obs.matchSuggestions.isNotEmpty
         ? obs.matchSuggestions
         : _changingMatch
         ? automatic
         : const <MatchCandidate>[];
+    final picked = _selected;
+    final suggestions =
+        picked == null ||
+            offered.isEmpty ||
+            offered.any((c) => c.code == picked.code)
+        ? offered
+        : [...offered, picked];
     final selectedMatch = suggestions.isEmpty
         ? null
-        : suggestions[_selectedMatch.clamp(0, suggestions.length - 1)];
+        : suggestions.firstWhere(
+            (c) => c.code == picked?.code,
+            orElse: () => suggestions.first,
+          );
     final (:position, :total) = flaggedPosition(all, _currentId);
     final counter = total == 0
         ? null
@@ -269,7 +279,8 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
                     candidates: suggestions,
                     selected: suggestions.indexOf(selectedMatch),
                     onSelected: (index) =>
-                        setState(() => _selectedMatch = index),
+                        setState(() => _selected = suggestions[index]),
+                    aiPick: obs.aiRanked,
                   ),
                   const SizedBox(height: 4),
                 ] else if (automatic.isNotEmpty) ...[

@@ -45,18 +45,27 @@ final class MatchedOutcome extends MatchOutcome {
   final MatchCandidate candidate;
 }
 
+/// Suggestions the user must accept. [candidates] are the first
+/// [MetricResolver.maxSuggestions] of [pool], every candidate the tier found
+/// up to [MetricResolver.maxRanked], in resolver order.
 final class SuggestedOutcome extends MatchOutcome {
-  const SuggestedOutcome(this.candidates);
+  const SuggestedOutcome(this.candidates, {List<MatchCandidate>? pool})
+    : pool = pool ?? candidates;
 
   final List<MatchCandidate> candidates;
+  final List<MatchCandidate> pool;
 }
 
 /// A confident match the import applies without asking. [candidates] lists
 /// the applied pick first, then the alternatives the user may change to.
+/// [pool] holds every candidate the tier found, up to
+/// [MetricResolver.maxRanked], in resolver order.
 final class AutoMatchedOutcome extends MatchOutcome {
-  const AutoMatchedOutcome(this.candidates);
+  const AutoMatchedOutcome(this.candidates, {List<MatchCandidate>? pool})
+    : pool = pool ?? candidates;
 
   final List<MatchCandidate> candidates;
+  final List<MatchCandidate> pool;
 
   MatchCandidate get candidate => candidates.first;
 }
@@ -83,6 +92,9 @@ class MetricResolver {
 
   static const double fuzzyThreshold = 0.5;
   static const int maxSuggestions = 3;
+
+  /// The most candidates a tier hands to the AI to rank.
+  static const int maxRanked = 15;
 
   /// The lowest similarity at which the top similar name is applied
   /// automatically.
@@ -161,25 +173,27 @@ class MetricResolver {
         return MatchedOutcome(_fromTerm(exact.single, MatchTier.loinc));
       }
       if (exact.length > 1) {
-        final candidates = [
-          for (final term in exact.take(maxSuggestions))
+        final pool = [
+          for (final term in exact.take(maxRanked))
             _fromTerm(term, MatchTier.loinc),
         ];
+        final candidates = pool.take(maxSuggestions).toList();
         return exact.first.commonTestRank > 0
-            ? AutoMatchedOutcome(candidates)
-            : SuggestedOutcome(candidates);
+            ? AutoMatchedOutcome(candidates, pool: pool)
+            : SuggestedOutcome(candidates, pool: pool);
       }
     }
 
     final fuzzy = _fuzzy(cleaned, specimen, unit, isStatus);
     if (fuzzy.isEmpty) return const NoMatchOutcome();
-    final candidates = [for (final s in fuzzy) s.$3];
+    final pool = [for (final s in fuzzy) s.$3];
+    final candidates = pool.take(maxSuggestions).toList();
     final top = fuzzy.first.$1;
     final lead = fuzzy.length == 1 ? top : top - fuzzy[1].$1;
     if (top >= autoMatchThreshold && lead >= autoMatchMargin - _epsilon) {
-      return AutoMatchedOutcome(candidates);
+      return AutoMatchedOutcome(candidates, pool: pool);
     }
-    return SuggestedOutcome(candidates);
+    return SuggestedOutcome(candidates, pool: pool);
   }
 
   /// Candidates sharing any meaningful word with [label], most common first,
@@ -309,7 +323,7 @@ class MetricResolver {
       if (byScore != 0) return byScore;
       return _rankOrder(a.$2).compareTo(_rankOrder(b.$2));
     });
-    return scored.take(maxSuggestions).toList();
+    return scored.take(maxRanked).toList();
   }
 
   static const _epsilon = 1e-9;

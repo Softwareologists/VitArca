@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -58,6 +59,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
+import '../../support/quorbium_kb.dart';
 import '../../support/test_pdf_engine.dart';
 
 void main() {
@@ -71,6 +73,11 @@ void main() {
   late ReportImportWorkflowService workflow;
   late ReportImportWorkflowService Function(MetricMatchAiAdvisor advisor)
   withAdvisor;
+  late ReportImportWorkflowService Function({
+    MetricMatchAiAdvisor? advisor,
+    LoincKnowledgeBase? kb,
+  })
+  withMatching;
   late ReportImportWorkflowService Function(LoincKnowledgeBase kb)
   withKnowledgeBase;
 
@@ -135,6 +142,7 @@ void main() {
     workflow = build();
     withAdvisor = (advisor) => build(advisor: advisor);
     withKnowledgeBase = (kb) => build(kb: kb);
+    withMatching = build;
 
     await fhirRepo.savePatient(
       const FhirPatient(
@@ -593,15 +601,17 @@ void main() {
     late ProviderContainer container;
     late PdfImportController controller;
 
-    Future<void> open({LabelReindexer? reindex}) async {
-      final pdfBytes = await _buildPagedLabPdf([
-        const [
-          'City Diagnostics',
-          'Date: 2026-09-12',
-          'Test | Result | Unit | Reference Range',
-          'Glucose Post Prandial | 143 | mg/dL | 70 - 140',
-        ],
-      ]);
+    Future<void> open({
+      LabelReindexer? reindex,
+      LoincKnowledgeBase? kb,
+      List<String> lines = const [
+        'City Diagnostics',
+        'Date: 2026-09-12',
+        'Test | Result | Unit | Reference Range',
+        'Glucose Post Prandial | 143 | mg/dL | 70 - 140',
+      ],
+    }) async {
+      final pdfBytes = await _buildPagedLabPdf([lines]);
       replies = [];
       Future<Result<String>> model({
         required String systemPrompt,
@@ -616,7 +626,10 @@ void main() {
       container = ProviderContainer(
         overrides: [
           reportImportWorkflowServicePortProvider.overrideWithValue(
-            withAdvisor(MetricMatchAiAdvisor(generator: () async => model)),
+            withMatching(
+              advisor: MetricMatchAiAdvisor(generator: () async => model),
+              kb: kb,
+            ),
           ),
           pdfFilePickerPortProvider.overrideWithValue(
             _FixedPdfFilePicker(pdfBytes),
@@ -642,7 +655,9 @@ void main() {
     ExtractedObservationDraft row() =>
         container.read(pdfImportControllerProvider).draft!.observations.single;
 
-    const answer = Success<String>('{"matches":[{"id":"r1","code":"2345-7"}]}');
+    const answer = Success<String>(
+      '{"matches":[{"id":"r1","codes":["2345-7"]}]}',
+    );
 
     test(
       'a late answer from an earlier import never lands on the next one',
@@ -661,6 +676,25 @@ void main() {
         replies.last.complete(answer);
         await pumpEventQueue();
         expect(row().matchSuggestions.single.code, '2345-7');
+        expect(row().aiRanked, isTrue);
+      },
+    );
+
+    test(
+      'a failed AI answer leaves the chips as they were, with no AI pick',
+      () async {
+        await open(kb: quorbiumKb(), lines: _quorbiumPdfLines);
+        await controller.pickAndExtract();
+        await pumpEventQueue();
+        final before = row().matchSuggestions;
+        expect(before, hasLength(3));
+
+        replies.single.complete(const Failure(StorageFailure('model crashed')));
+        await pumpEventQueue();
+
+        expect(row().matchSuggestions, before);
+        expect(row().aiRanked, isFalse);
+        expect(row().matchPending, isFalse);
       },
     );
 
@@ -822,9 +856,18 @@ void main() {
         'Glucose | 5 | mg/dL | 0 - 15',
       ],
     ]);
-    final prepared = await withKnowledgeBase(kb).extractFromPdf(
-      file: PickedPdfFile(fileName: 'protein.pdf', bytes: pdfBytes),
-    );
+    Future<Result<String>> model({
+      required String systemPrompt,
+      required String userPrompt,
+      required String jsonSchema,
+    }) async => const Success('{"matches":[]}');
+    final prepared =
+        await withMatching(
+          advisor: MetricMatchAiAdvisor(generator: () async => model),
+          kb: kb,
+        ).extractFromPdf(
+          file: PickedPdfFile(fileName: 'protein.pdf', bytes: pdfBytes),
+        );
     final row = (prepared as Success<PreparedPdfImport>)
         .value
         .initialDraft
@@ -835,6 +878,44 @@ void main() {
     expect(row.automaticMatch, isEmpty);
     expect(row.canonicalCode, isNull);
     expect(row.matchSuggestions.map((c) => c.code), ['2885-2', '2884-5']);
+    expect(row.matchPending, isTrue);
+  });
+
+  test('a value edit keeps the AI order and its AI pick tag', () {
+    const existing = ExtractedObservationDraft(
+      id: 'obs-1',
+      rawLabel: 'Quorbium',
+      numericValue: 12,
+      unit: 'ug/dL',
+      confidence: 0.95,
+      sourcePage: 1,
+      matchSuggestions: [
+        MatchCandidate(
+          code: '94-0',
+          name: 'Quorbium 94',
+          tier: MatchTier.loinc,
+        ),
+        MatchCandidate(
+          code: '91-0',
+          name: 'Quorbium 91',
+          tier: MatchTier.loinc,
+        ),
+      ],
+      aiRanked: true,
+    );
+
+    final edited = workflow.applyUserEdit(
+      id: existing.id,
+      existing: existing,
+      input: const ObservationEditInput(
+        rawLabel: 'Quorbium',
+        numericValue: 13,
+        unit: 'ug/dL',
+      ),
+    );
+
+    expect(edited.matchSuggestions, existing.matchSuggestions);
+    expect(edited.aiRanked, isTrue);
   });
 
   group('import review with an automatic match', () {
@@ -925,6 +1006,79 @@ void main() {
     });
   });
 
+  test('the AI reorders a row with several names and may bring back one the cap dropped', () async {
+    final prompts = <String>[];
+    var reply = <String>[];
+    Future<Result<String>> model({
+      required String systemPrompt,
+      required String userPrompt,
+      required String jsonSchema,
+    }) async {
+      prompts.add(userPrompt);
+      return Success(
+        jsonEncode({
+          'matches': [
+            {'id': 'r1', 'codes': reply},
+          ],
+        }),
+      );
+    }
+
+    final matching = withMatching(
+      advisor: MetricMatchAiAdvisor(generator: () async => model),
+      kb: quorbiumKb(),
+    );
+    final prepared = await matching.extractFromPdf(
+      file: PickedPdfFile(
+        fileName: 'q.pdf',
+        bytes: await _buildPagedLabPdf([_quorbiumPdfLines]),
+      ),
+    );
+    final draft = (prepared as Success<PreparedPdfImport>).value.initialDraft;
+    final row = draft.observations.single;
+    final shown = [for (final c in row.matchSuggestions) c.code];
+    expect(shown, hasLength(3));
+    expect(row.matchPending, isTrue);
+
+    final dropped = quorbiumCodes.firstWhere((c) => !shown.contains(c));
+    reply = [dropped, shown[1]];
+    final ranked = await matching.suggestMatchesWithAi(draft);
+
+    expect(
+      [for (final c in ranked[row.id]!) c.code],
+      [dropped, shown[1], shown[0]],
+    );
+    expect(prompts.single, contains(dropped));
+  });
+
+  test('an automatic match is never sent to the AI', () async {
+    var calls = 0;
+    Future<Result<String>> model({
+      required String systemPrompt,
+      required String userPrompt,
+      required String jsonSchema,
+    }) async {
+      calls++;
+      return const Success('{"matches":[]}');
+    }
+
+    final matching = withMatching(
+      advisor: MetricMatchAiAdvisor(generator: () async => model),
+      kb: _ferritinKb(),
+    );
+    final prepared = await matching.extractFromPdf(
+      file: PickedPdfFile(
+        fileName: 'ferritin.pdf',
+        bytes: await _buildPagedLabPdf([_ferritinPdfLines]),
+      ),
+    );
+    final draft = (prepared as Success<PreparedPdfImport>).value.initialDraft;
+
+    expect(draft.observations.single.matchPending, isFalse);
+    expect(await matching.suggestMatchesWithAi(draft), isEmpty);
+    expect(calls, 0);
+  });
+
   test('AI suggestions never block review and send no values', () async {
     final pdfBytes = await _buildPagedLabPdf([
       const [
@@ -954,7 +1108,7 @@ void main() {
       required String jsonSchema,
     }) async {
       prompts.add(userPrompt);
-      return const Success('{"matches":[{"id":"r1","code":"2345-7"}]}');
+      return const Success('{"matches":[{"id":"r1","codes":["2345-7"]}]}');
     }
 
     final hanging = withModel(silent);
@@ -965,7 +1119,7 @@ void main() {
     final row = import.initialDraft.observations.single;
     expect(row.matchPending, isTrue);
     expect(await hanging.suggestMatchesWithAi(import.initialDraft), {
-      row.id: null,
+      row.id: <MatchCandidate>[],
     });
     final committed = await hanging.commitReviewedImport(
       patientId: 'p1',
@@ -979,8 +1133,8 @@ void main() {
 
     final suggested = await withModel(answering)
         .suggestMatchesWithAi(import.initialDraft);
-    expect(suggested[row.id]?.code, '2345-7');
-    expect(suggested[row.id]?.tier, MatchTier.ai);
+    expect(suggested[row.id]!.single.code, '2345-7');
+    expect(suggested[row.id]!.single.tier, MatchTier.ai);
     expect(prompts.single, contains('Glucose Post Prandial'));
     for (final secret in ['143', '2026', '09-12', 'Priya', 'Sharma']) {
       expect(prompts.single, isNot(contains(secret)));
@@ -1118,4 +1272,11 @@ const _ferritinPdfLines = [
   'Date: 2026-09-12',
   'Test | Result | Unit | Reference Range',
   'Ferritin | 20 | ng/mL | 15 - 150',
+];
+
+const _quorbiumPdfLines = [
+  'City Diagnostics',
+  'Date: 2026-09-12',
+  'Test | Result | Unit | Reference Range',
+  'Quorbium | 12 | ug/dL | 10 - 20',
 ];

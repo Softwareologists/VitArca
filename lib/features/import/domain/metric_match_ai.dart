@@ -23,12 +23,13 @@ class AiMatchQuery {
   final List<MatchCandidate> candidates;
 }
 
-/// Asks a language model which candidate metric each printed test name
-/// belongs to, in one call per import.
+/// Asks a language model to rank the candidate metrics each printed test name
+/// may belong to, best first. Rows go in as few calls as fit the on-device
+/// model's context, and a call that fails loses only its own rows.
 ///
 /// The prompt carries only names, specimens, units and candidate codes,
-/// never values, dates or patient details. A model that fails, answers late
-/// or names a code outside a row's candidates yields no suggestion.
+/// never values, dates or patient details. A model that fails or answers
+/// late yields no ranking, and codes outside a row's candidates are dropped.
 class MetricMatchAiAdvisor {
   const MetricMatchAiAdvisor({
     required this.generator,
@@ -39,11 +40,15 @@ class MetricMatchAiAdvisor {
   final Future<LlmStructuredJsonGenerator?> Function() generator;
   final Duration timeout;
 
+  /// The longest user prompt one call sends, so the prompt and the answer fit
+  /// the on-device model's 4096-token context.
+  static const int maxPromptChars = 6000;
+
   static const String systemPrompt =
       'You match laboratory test names printed on lab reports to standard '
-      'tests. For each row, pick the candidate code that names the same test '
-      'measured in the same specimen, or null when no candidate does. '
-      'Answer only with JSON.';
+      'tests. For each row, list the candidate codes that name the same test '
+      'measured in the same specimen, best first, or an empty list when no '
+      'candidate does. Answer only with JSON.';
 
   static const String jsonSchema = '''
 {
@@ -56,10 +61,14 @@ class MetricMatchAiAdvisor {
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "code"],
+        "required": ["id", "codes"],
         "properties": {
           "id": { "type": "string" },
-          "code": { "type": ["string", "null"] }
+          "codes": {
+            "type": "array",
+            "maxItems": 3,
+            "items": { "type": "string" }
+          }
         }
       }
     }
@@ -93,8 +102,9 @@ class MetricMatchAiAdvisor {
     ],
   });
 
-  /// The suggested candidate per row id; rows without one are left out.
-  Future<Map<String, MatchCandidate>> suggest(
+  /// Each row's candidates in the model's order, by row id. Rows the model
+  /// found no match for, or whose call failed, are left out.
+  Future<Map<String, List<MatchCandidate>>> rank(
     List<AiMatchQuery> queries,
   ) async {
     final asked = [
@@ -102,22 +112,48 @@ class MetricMatchAiAdvisor {
         if (q.candidates.isNotEmpty) q,
     ];
     if (asked.isEmpty) return const {};
+    final LlmStructuredJsonGenerator? generate;
     try {
-      final generate = await generator();
-      if (generate == null) return const {};
-      final reply = await generate(
-        systemPrompt: systemPrompt,
-        userPrompt: buildUserPrompt(asked),
-        jsonSchema: jsonSchema,
-      ).timeout(timeout);
-      if (reply is! Success<String>) return const {};
-      return _parse(reply.value, asked);
+      generate = await generator();
     } on Object {
       return const {};
     }
+    if (generate == null) return const {};
+    final result = <String, List<MatchCandidate>>{};
+    for (final batch in _batches(asked)) {
+      try {
+        final reply = await generate(
+          systemPrompt: systemPrompt,
+          userPrompt: buildUserPrompt(batch),
+          jsonSchema: jsonSchema,
+        ).timeout(timeout);
+        if (reply is Success<String>) result.addAll(_parse(reply.value, batch));
+      } on Object {
+        continue;
+      }
+    }
+    return result;
   }
 
-  static Map<String, MatchCandidate> _parse(
+  /// [asked] split in order into runs whose prompt stays within
+  /// [maxPromptChars]. A row too long on its own goes alone.
+  static List<List<AiMatchQuery>> _batches(List<AiMatchQuery> asked) {
+    final batches = <List<AiMatchQuery>>[];
+    var current = <AiMatchQuery>[];
+    for (final query in asked) {
+      final next = [...current, query];
+      if (current.isNotEmpty && buildUserPrompt(next).length > maxPromptChars) {
+        batches.add(current);
+        current = [query];
+      } else {
+        current = next;
+      }
+    }
+    if (current.isNotEmpty) batches.add(current);
+    return batches;
+  }
+
+  static Map<String, List<MatchCandidate>> _parse(
     String raw,
     List<AiMatchQuery> asked,
   ) {
@@ -133,25 +169,21 @@ class MetricMatchAiAdvisor {
     if (decoded is! Map<String, Object?>) return const {};
     final matches = decoded['matches'];
     if (matches is! List) return const {};
-    final result = <String, MatchCandidate>{};
+    final result = <String, List<MatchCandidate>>{};
     for (final match in matches.whereType<Map<String, Object?>>()) {
       final id = match['id'];
-      final code = match['code'];
-      if (id is! String || code is! String || !id.startsWith('r')) continue;
+      final codes = match['codes'];
+      if (id is! String || codes is! List || !id.startsWith('r')) continue;
       final index = int.tryParse(id.substring(1));
       if (index == null || index < 1 || index > asked.length) continue;
       final query = asked[index - 1];
-      for (final candidate in query.candidates) {
-        if (candidate.code == code) {
-          result[query.rowId] = MatchCandidate(
-            code: candidate.code,
-            name: candidate.name,
-            panelName: candidate.panelName,
-            tier: MatchTier.ai,
-          );
-          break;
-        }
+      final byCode = {for (final c in query.candidates) c.code: c};
+      final ranked = <String, MatchCandidate>{};
+      for (final code in codes.whereType<String>()) {
+        final candidate = byCode[code];
+        if (candidate != null) ranked.putIfAbsent(code, () => candidate);
       }
+      if (ranked.isNotEmpty) result[query.rowId] = ranked.values.toList();
     }
     return result;
   }

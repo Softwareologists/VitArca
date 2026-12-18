@@ -37,6 +37,7 @@ class ExtractedObservationDraft extends Equatable {
     this.matchSuggestions = const [],
     this.automaticMatch = const [],
     this.matchPending = false,
+    this.aiRanked = false,
   });
 
   final String id;
@@ -72,6 +73,9 @@ class ExtractedObservationDraft extends Equatable {
   /// True while the AI tier is still looking for a match for this row.
   final bool matchPending;
 
+  /// True when [matchSuggestions] are in the AI's order, best first.
+  final bool aiRanked;
+
   bool get hasValue =>
       numericValue != null ||
       (textValue != null && textValue!.trim().isNotEmpty);
@@ -106,6 +110,7 @@ class ExtractedObservationDraft extends Equatable {
     List<MatchCandidate>? matchSuggestions,
     List<MatchCandidate>? automaticMatch,
     bool? matchPending,
+    bool? aiRanked,
   }) {
     return ExtractedObservationDraft(
       id: id,
@@ -138,6 +143,7 @@ class ExtractedObservationDraft extends Equatable {
       matchSuggestions: matchSuggestions ?? this.matchSuggestions,
       automaticMatch: automaticMatch ?? this.automaticMatch,
       matchPending: matchPending ?? this.matchPending,
+      aiRanked: aiRanked ?? this.aiRanked,
     );
   }
 
@@ -165,6 +171,7 @@ class ExtractedObservationDraft extends Equatable {
     matchSuggestions,
     automaticMatch,
     matchPending,
+    aiRanked,
   ];
 }
 
