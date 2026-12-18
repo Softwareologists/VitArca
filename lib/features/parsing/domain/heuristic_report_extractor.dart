@@ -94,11 +94,16 @@ class HeuristicReportExtractor implements ReportExtractor {
   }) {
     final observations = <ExtractedObservationDraft>[];
     final lines = _extractPageLines(page);
+    var methodBeforeValue = false;
     for (var i = 0; i < lines.length; i++) {
+      if (_isTableHeader(lines[i])) {
+        methodBeforeValue = _methodBeforeValueOf(lines[i]) ?? methodBeforeValue;
+      }
       final parsed = _parseLine(
         lines[i],
         pageNumber: page.pageNumber,
         index: indexOffset + observations.length + 1,
+        methodBeforeValue: methodBeforeValue,
       );
       if (parsed == null) continue;
       if (parsed.refLow != null ||
@@ -129,10 +134,39 @@ class HeuristicReportExtractor implements ReportExtractor {
   List<String> _extractPageLines(IngestedPdfPage page) =>
       SpatialPageTextFormatter.formatPageLines(page);
 
+  /// Whether a table header such as "TEST NAME   TECHNOLOGY   VALUE   UNITS"
+  /// prints a method column between the test name and the value, or null for
+  /// a header line with no value column, such as "Bio. Ref. Interval. :".
+  bool? _methodBeforeValueOf(String header) {
+    final cells = header
+        .trim()
+        .split(RegExp(r'\s{2,}|\||\t'))
+        .map(
+          (c) => c
+              .toLowerCase()
+              .split(RegExp(r'[^a-z]+'))
+              .where((w) => w.isNotEmpty)
+              .toSet(),
+        )
+        .toList();
+    final methodColumn = cells.indexWhere(
+      (words) => words.intersection(_methodHeaderWords).isNotEmpty,
+    );
+    final valueColumn = cells.indexWhere(
+      (words) => words.intersection(_valueHeaderWords).isNotEmpty,
+    );
+    if (valueColumn < 0) return null;
+    return methodColumn > 0 && valueColumn > methodColumn;
+  }
+
+  static const _methodHeaderWords = {'method', 'methodology', 'technology'};
+  static const _valueHeaderWords = {'value', 'result', 'results', 'observed'};
+
   ExtractedObservationDraft? _parseLine(
     String rawLine, {
     required int pageNumber,
     required int index,
+    bool methodBeforeValue = false,
   }) {
     final line = rawLine.trim();
     if (ReportTextUtils.isIgnoredNonDataLine(line) ||
@@ -146,6 +180,7 @@ class HeuristicReportExtractor implements ReportExtractor {
         rawLine: line,
         pageNumber: pageNumber,
         index: index,
+        methodBeforeValue: methodBeforeValue,
       );
     }
 
@@ -155,6 +190,7 @@ class HeuristicReportExtractor implements ReportExtractor {
         rawLine: line,
         pageNumber: pageNumber,
         index: index,
+        methodBeforeValue: methodBeforeValue,
       );
     }
 
@@ -165,6 +201,7 @@ class HeuristicReportExtractor implements ReportExtractor {
         rawLine: line,
         pageNumber: pageNumber,
         index: index,
+        methodBeforeValue: methodBeforeValue,
       );
       if (parsed != null) return parsed;
     }
@@ -192,6 +229,7 @@ class HeuristicReportExtractor implements ReportExtractor {
     required String rawLine,
     required int pageNumber,
     required int index,
+    bool methodBeforeValue = false,
   }) {
     final cells = rawCells
         .map((c) => c.trim())
@@ -202,7 +240,10 @@ class HeuristicReportExtractor implements ReportExtractor {
     final label = cells.first;
     if (!_isValidLabel(label)) return null;
 
-    final rest = cells.sublist(1);
+    var rest = cells.sublist(1);
+    if (methodBeforeValue && rest.length >= 2 && !_isValueCell(rest.first)) {
+      rest = rest.sublist(1);
+    }
     String? printedFlag = ReportTextUtils.attachedFlagOf(rest.first);
     final valueToken = _stripAbnormalFlag(rest.first);
     if (valueToken.isEmpty) return null;
@@ -432,6 +473,13 @@ class HeuristicReportExtractor implements ReportExtractor {
       ReportTextUtils.parseReferenceRange(raw);
 
   bool _looksLikeRange(String text) => _parseReferenceRange(text) != null;
+
+  bool _isValueCell(String cell) {
+    final value = _stripAbnormalFlag(cell);
+    return ReportTextUtils.numberPrefixRegex.hasMatch(value) ||
+        ReportTextUtils.isCountRange(value) ||
+        ReportTextUtils.isStatusText(value);
+  }
 
   bool _looksLikeUnit(String text) => ReportTextUtils.looksLikeUnit(text);
 

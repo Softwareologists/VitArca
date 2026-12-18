@@ -550,6 +550,50 @@ Below 5.7%   : Normal   Below 6.5% : Good Control
       expect((rows['HbA1c']!.refLow, rows['HbA1c']!.refHigh), (null, null));
     },
   );
+
+  test(
+    'reads the test name alone when a method column comes before the value',
+    () async {
+      final doc = _docFromText(
+        fileName: 'thyrocare.pdf',
+        text: '''
+TEST NAME   TECHNOLOGY   VALUE   UNITS
+IRON   PHOTOMETRY   73   µg/dL
+Bio. Ref. Interval. :
+Male : 65 - 175
+Female : 50 - 170
+Method :   Ferrozine method without deproteinization
+TOTAL IRON BINDING CAPACITY (TIBC)   PHOTOMETRY   323   µg/dL
+% TRANSFERRIN SATURATION   CALCULATED   23   %
+Bio. Ref. Interval. :
+13 - 45
+HbA1c   H.P.L.C   5.5   %
+Bio. Ref. Interval. :
+As per ADA Guidelines   Guidance For Known Diabetics
+AVERAGE BLOOD GLUCOSE (ABG)   CALCULATED   111   mg/dL
+TEST NAME   TECHNOLOGY   VALUE   UNITS   Bio. Ref. Interval.
+UREA (CALCULATED)   CALCULATED   19.54   mg/dL   Adult : 17-43
+UREA / SR.CREATININE RATIO   CALCULATED   21.01   Ratio   < 52
+''',
+      );
+
+      final draft =
+          (await extractor.extract(doc) as Success<ParsedReportDraft>).value;
+
+      expect(
+        draft.observations.map((o) => (o.rawLabel, o.numericValue)).toList(),
+        [
+          ('IRON', 73),
+          ('TOTAL IRON BINDING CAPACITY (TIBC)', 323),
+          ('% TRANSFERRIN SATURATION', 23),
+          ('HbA1c', 5.5),
+          ('AVERAGE BLOOD GLUCOSE (ABG)', 111),
+          ('UREA (CALCULATED)', 19.54),
+          ('UREA / SR.CREATININE RATIO', 21.01),
+        ],
+      );
+    },
+  );
 }
 
 IngestedPdfDocument _docFromText({
