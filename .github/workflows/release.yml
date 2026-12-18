@@ -193,6 +193,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/phr-release.jks"
 
   play:
+    if: false
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -227,6 +228,7 @@ jobs:
         run: bash tool/release/play-upload.sh "release/WellStrand-$RELEASE_TAG.aab" "$RELEASE_TAG"
 
   ios:
+    if: false
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -324,7 +326,7 @@ jobs:
 
   publish:
     needs: [build, ios, fdroid]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.ios.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.ios.result == 'success' || needs.ios.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -338,6 +340,7 @@ jobs:
       - name: Checksum mobile artifacts
         run: |
           cd release
+          shopt -s nullglob
           sha256sum ./*.apk ./*.aab ./*.zip > SHA256SUMS.txt
       - name: Publish release with generated changelist
         env:
