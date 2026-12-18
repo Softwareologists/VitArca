@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,10 +12,13 @@ import 'package:vitarca/core/normalization/loinc_providers.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/core/widgets/brand_graphics.dart';
+import 'package:vitarca/features/backup/data/backup_providers.dart';
+import 'package:vitarca/features/backup/domain/auto_backup_prompt_store.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/backup_restore_screen.dart';
-import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/cloud_backup_screen.dart';
+import 'package:vitarca/features/backup/presentation/restore_backup_screen.dart';
 import 'package:vitarca/features/health_sync/presentation/health_sync_screen.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_review_screen.dart';
@@ -104,6 +109,50 @@ Future<void> launchPdfImport(BuildContext context, WidgetRef ref) async {
       ? 'Saved ${committed.report.title} · Lab format remembered'
       : 'Saved ${committed.report.title} (${committed.observationCount} results)';
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+  await _maybePromptForBackup(context, ref);
+}
+
+/// Asks once whether to set up backup, after the first committed import. It
+/// stays silent when the backup service is absent, a passphrase is already
+/// set, or the prompt was shown before.
+Future<void> _maybePromptForBackup(BuildContext context, WidgetRef ref) async {
+  late final AutoBackupPromptStore store;
+  try {
+    final status = await ref.read(autoBackupControllerProvider.future);
+    if (!context.mounted || status == null || status.passphraseSet) return;
+    store = ref.read(autoBackupPromptStoreProvider);
+    if (await store.wasShown()) return;
+  } catch (_) {
+    return;
+  }
+  if (!context.mounted) return;
+
+  final target = defaultTargetPlatform == TargetPlatform.iOS
+      ? 'iCloud'
+      : 'your Google account';
+  final setUp = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text('Back up your records to $target?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Not now'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Set passphrase'),
+        ),
+      ],
+    ),
+  );
+  try {
+    await store.markShown();
+  } catch (_) {}
+  if (setUp == true && context.mounted) {
+    await context.push('/settings/cloud-backup');
+  }
 }
 
 void _showFailureSnackBar(
@@ -409,20 +458,13 @@ class SettingsTab extends ConsumerWidget {
     final retentionAsync = ref.watch(pdfRetentionModeControllerProvider);
     final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
     final lockState = ref.watch(appLockControllerProvider).value;
-    final cloudBackupState = ref.watch(cloudBackupControllerProvider).value;
-    final cloudSettings = cloudBackupState?.settings;
-    final cloudBadge = cloudSettings != null && cloudSettings.isConnected
-        ? (cloudSettings.autoBackupEnabled
-              ? '${cloudSettings.backend.label} · Auto'
-              : cloudSettings.backend.label)
-        : 'Not set up';
+    final cloudBackupStatus = ref.watch(autoBackupControllerProvider).value;
 
     return SettingsScreen(
       profileCount: snapshot?.profiles.length ?? 0,
       retentionModeAsync: retentionAsync,
       unitPreferences: unitPreferences,
       appLockEnabled: lockState?.isLockEnabled ?? false,
-      cloudBackupBadge: cloudBadge,
       onOpenAppLock: () => context.push('/settings/security'),
       onUnitSystemChanged: (system) async {
         final messenger = ScaffoldMessenger.of(context);
@@ -442,6 +484,9 @@ class SettingsTab extends ConsumerWidget {
       },
       onManageProfiles: () => context.push('/profiles'),
       onOpenCloudBackup: () => context.push('/settings/cloud-backup'),
+      cloudBackupBadge: cloudBackupStatus?.passphraseSet == true
+          ? 'On'
+          : 'Not set up',
       onOpenLearnedTemplates: () => context.push('/templates'),
       onOpenOnDeviceAi: () => context.push('/settings/on-device-ai'),
       onToggleKeepPdfs: (keep) async {
@@ -532,6 +577,17 @@ class CloudBackupRoute extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return CloudBackupScreen(
       onDataImported: () => refreshAfterHealthDataImport(ref),
+    );
+  }
+}
+
+class RestoreBackupRoute extends ConsumerWidget {
+  const RestoreBackupRoute({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return RestoreBackupScreen(
+      onRestored: () => refreshAfterHealthDataImport(ref),
     );
   }
 }

@@ -77,6 +77,27 @@ void main() {
     expect((separate as NoMatchOutcome).keptSeparate, isTrue);
   });
 
+  test('a tier with many names keeps the first 3 as chips and up to 15 for the AI', () {
+    final kb = LoincKnowledgeBase.parseTsv(
+      '#LOINC\t2.80\n$_header\n'
+      '${[for (var i = 1; i <= 20; i++) '9$i-0\tQuorbium\tSer/Plas\tQn\tCHEM\tQb$i SerPl\tQuorbium $i in Serum\t\tug/dL\t0'].join('\n')}\n',
+    );
+    final resolver = MetricResolver(
+      normalizer: MetricNormalizer(),
+      knowledgeBase: kb,
+    );
+
+    for (final label in ['Quorbium', 'Quorbium total']) {
+      final outcome =
+          resolver.resolve(label: label, unit: 'ug/dL') as SuggestedOutcome;
+      expect(outcome.pool, hasLength(MetricResolver.maxRanked));
+      expect(
+        outcome.candidates,
+        outcome.pool.take(MetricResolver.maxSuggestions).toList(),
+      );
+    }
+  });
+
   test('ranks a term first when one of its LOINC synonyms names the test', () {
     final kb = LoincKnowledgeBase.parseTsv(
       '#LOINC\t2.83\n$_header\n'

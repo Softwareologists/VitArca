@@ -33,7 +33,7 @@ class AppLockSettingsScreen extends ConsumerWidget {
                 layout.pageHorizontalPadding,
                 16,
                 layout.pageHorizontalPadding,
-                24,
+                24 + MediaQuery.paddingOf(context).bottom,
               ),
               children: [
                 Card(
@@ -73,7 +73,7 @@ class AppLockSettingsScreen extends ConsumerWidget {
               layout.pageHorizontalPadding,
               16,
               layout.pageHorizontalPadding,
-              24,
+              24 + MediaQuery.paddingOf(context).bottom,
             ),
             children: [
               Card(

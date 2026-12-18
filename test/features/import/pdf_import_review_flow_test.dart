@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,7 @@ import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
 import 'package:vitarca/core/normalization/match_rule_providers.dart';
 import 'package:vitarca/core/normalization/match_rule_repository.dart';
 import 'package:vitarca/core/normalization/match_rule_service.dart';
@@ -21,7 +24,11 @@ import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/data/backup_providers.dart';
+import 'package:vitarca/features/backup/data/drift_auto_backup_prompt_store.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
+import 'package:vitarca/features/import/domain/metric_match_ai.dart';
 import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
 import 'package:vitarca/features/import/presentation/observation_review_card.dart';
 import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
@@ -48,8 +55,10 @@ import 'package:path/path.dart' as p;
 import 'package:pdf/pdf.dart' as pw_pdf;
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../support/fake_auto_backup_service.dart';
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
+import '../../support/quorbium_kb.dart';
 import '../../support/test_pdf_engine.dart';
 
 class _QueuedPdfFilePicker implements PdfFilePicker {
@@ -154,7 +163,7 @@ void main() {
     }
   });
 
-  Widget buildApp(PdfFilePicker picker) {
+  Widget buildApp(PdfFilePicker picker, {List<Override> extra = const []}) {
     return VitArcaProviderScope(
       overrides: [
         profileRepositoryPortProvider.overrideWithValue(profileRepo),
@@ -163,6 +172,7 @@ void main() {
         pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
         pdfFilePickerPortProvider.overrideWithValue(picker),
         reportImportWorkflowServicePortProvider.overrideWithValue(workflow),
+        ...extra,
       ],
       child: const VitArcaApp(),
     );
@@ -171,6 +181,8 @@ void main() {
   Future<void> pumpFlaggedImport(
     WidgetTester tester, {
     ReportExtractor? extractor,
+    MetricMatchAiAdvisor? matchAdvisor,
+    LoincKnowledgeBase? kb,
   }) async {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1.0;
@@ -213,6 +225,8 @@ void main() {
       ),
       retentionSettingsRepository: retentionRepo,
       metricNormalizer: normalizer,
+      matchAdvisor: matchAdvisor,
+      knowledgeBase: kb == null ? null : () async => kb,
     );
 
     final picker = _QueuedPdfFilePicker([
@@ -908,6 +922,138 @@ void main() {
     }
   });
 
+  Future<List<Completer<Result<String>>>> pumpQuorbiumImport(
+    WidgetTester tester,
+  ) async {
+    final replies = <Completer<Result<String>>>[];
+    Future<Result<String>> model({
+      required String systemPrompt,
+      required String userPrompt,
+      required String jsonSchema,
+    }) {
+      final reply = Completer<Result<String>>();
+      replies.add(reply);
+      return reply.future;
+    }
+
+    await pumpFlaggedImport(
+      tester,
+      extractor: _StubQuorbiumExtractor(),
+      kb: quorbiumKb(),
+      matchAdvisor: MetricMatchAiAdvisor(generator: () async => model),
+    );
+    return replies;
+  }
+
+  Result<String> answerRanking(List<MatchCandidate> ranked) => Success(
+    '{"matches":[{"id":"r1","codes":[${ranked.map((c) => '"${c.code}"').join(',')}]}]}',
+  );
+
+  Future<void> tapChip(
+    WidgetTester tester,
+    Finder within,
+    MatchCandidate candidate,
+  ) async {
+    final chip = find.descendant(
+      of: within,
+      matching: find.ancestor(
+        of: find.text(MatchSuggestionLine.candidateLabel(candidate)),
+        matching: find.byType(ChoiceChip),
+      ),
+    );
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getRect(chip).centerLeft + const Offset(24, 0));
+    await tester.pump();
+    expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+  }
+
+  ExtractedObservationDraft quorbiumRow(WidgetTester tester) =>
+      ProviderScope.containerOf(
+        tester.element(find.byType(ObservationReviewCard)),
+      ).read(pdfImportControllerProvider).draft!.observations.single;
+
+  testWidgets(
+    'a chip chosen on the card before the AI answers is the one Accept applies, and the AI pick is tagged',
+    (tester) async {
+      final replies = await pumpQuorbiumImport(tester);
+      final shown = quorbiumRow(tester).matchSuggestions;
+      expect(shown, hasLength(3));
+      expect(find.textContaining('AI pick'), findsNothing);
+
+      await tapChip(tester, find.byType(ObservationReviewCard), shown[2]);
+      replies.single.complete(answerRanking([shown[0], shown[2]]));
+      await tester.pumpAndSettle();
+
+      expect(quorbiumRow(tester).matchSuggestions, [
+        shown[0],
+        shown[2],
+        shown[1],
+      ]);
+      expect(find.textContaining('AI pick'), findsOneWidget);
+      await tester.tap(find.byTooltip('Accept'));
+      await tester.pumpAndSettle();
+
+      expect(quorbiumRow(tester).canonicalCode, shown[2].code);
+    },
+  );
+
+  testWidgets(
+    'a chip the AI answer leaves out stays on the card and is the one Accept applies',
+    (tester) async {
+      final replies = await pumpQuorbiumImport(tester);
+      final shown = quorbiumRow(tester).matchSuggestions;
+      final dropped = quorbiumCodes.firstWhere(
+        (code) => !shown.any((c) => c.code == code),
+      );
+
+      await tapChip(tester, find.byType(ObservationReviewCard), shown[2]);
+      replies.single.complete(
+        Success('{"matches":[{"id":"r1","codes":["$dropped"]}]}'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        quorbiumRow(tester).matchSuggestions.map((c) => c.code),
+        isNot(contains(shown[2].code)),
+      );
+      final chip = find.ancestor(
+        of: find.text(MatchSuggestionLine.candidateLabel(shown[2])),
+        matching: find.byType(ChoiceChip),
+      );
+      expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+      await tester.tap(find.byTooltip('Accept'));
+      await tester.pumpAndSettle();
+
+      expect(quorbiumRow(tester).canonicalCode, shown[2].code);
+    },
+  );
+
+  testWidgets(
+    'a chip chosen on the Check page before the AI answers is the one Accept applies',
+    (tester) async {
+      final replies = await pumpQuorbiumImport(tester);
+      final shown = quorbiumRow(tester).matchSuggestions;
+      await tester.tap(checkButtonIn(cardFor('Quorbium')));
+      await pumpUntilPageImage(tester);
+      await tester.pump();
+
+      await tapChip(
+        tester,
+        find.byKey(const ValueKey('observation_check_page')),
+        shown[2],
+      );
+      replies.single.complete(answerRanking([shown[0], shown[2]]));
+      await tester.pumpAndSettle();
+
+      expect(inCheckPage(find.textContaining('AI pick')), findsOneWidget);
+      await tester.tap(inCheckPage(find.text('Accept')));
+      await tester.pumpAndSettle();
+
+      expect(quorbiumRow(tester).canonicalCode, shown[2].code);
+    },
+  );
+
   testWidgets('accepts a suggested match from the card', (tester) async {
     await pumpFlaggedImport(tester, extractor: _StubSuggestionExtractor());
 
@@ -950,10 +1096,83 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(matchesRow);
+    await tester.pumpAndSettle();
     await tester.tap(matchesRow);
     await tester.pumpAndSettle();
     expect(find.text('Serum Creat'), findsOneWidget);
   });
+
+  testWidgets(
+    'the Check page zooms onto the row, shows long match names whole, and stays until both the match and the value are done',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await pumpFlaggedImport(tester, extractor: _StubMatchAndCheckExtractor());
+
+      await tester.tap(checkButtonIn(cardFor('Hemoglobin')));
+      await pumpUntilPageImage(tester);
+      await tester.pump();
+
+      final page = find.byType(RawImage);
+      expect(
+        tester.getRect(page).width / tester.getSize(page).width,
+        greaterThan(1.2),
+      );
+      final viewport = tester.getRect(find.byType(InteractiveViewer));
+      final highlight = tester.getRect(
+        find.byKey(const ValueKey('source_highlight_overlay')),
+      );
+      expect(viewport.inflate(1).contains(highlight.topLeft), isTrue);
+      expect(viewport.inflate(1).contains(highlight.bottomRight), isTrue);
+
+      for (final candidate in _StubMatchAndCheckExtractor.candidates) {
+        final name = inCheckPage(find.text(candidate.name));
+        await tester.ensureVisible(name);
+        await tester.pumpAndSettle();
+        expect(
+          tester.renderObject<RenderParagraph>(name).debugHasOverflowShader,
+          isFalse,
+        );
+      }
+      final lastChip = inCheckPage(
+        find.ancestor(
+          of: find.text(_StubMatchAndCheckExtractor.candidates.last.name),
+          matching: find.byType(ChoiceChip),
+        ),
+      );
+      await tester.tapAt(
+        tester.getRect(lastChip).centerLeft + const Offset(24, 0),
+      );
+      await tester.pump();
+      await tester.tap(inCheckPage(find.text('Accept')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Check result'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'Hemoglobin'), findsOneWidget);
+      expect(inCheckPage(find.textContaining('Looks like')), findsNothing);
+
+      await tester.tap(inCheckPage(find.text('Approve')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Check result'), findsNothing);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ObservationReviewCard)),
+      );
+      final row = container
+          .read(pdfImportControllerProvider)
+          .draft!
+          .observations
+          .single;
+      expect(
+        row.canonicalCode,
+        _StubMatchAndCheckExtractor.candidates.last.code,
+      );
+      expect(observationNeedsAttention(row), isFalse);
+    },
+  );
 
   testWidgets(
     'an automatic match shows its metric and Change opens the chooser',
@@ -1026,6 +1245,102 @@ void main() {
       expect(find.text('93 mg/dL'), findsOneWidget);
     },
   );
+
+  testWidgets('backup prompt shows once after the first import', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final pdfs = [
+      for (final date in ['2026-08-15', '2026-09-18'])
+        await _buildPipeLabPdf(
+          vendorHeader: 'Metro Diagnostics Lab',
+          dateLine: 'Date: $date',
+          rows: const [
+            'Test | Result | Unit | Reference Range',
+            'Fasting Glucose | 94 | mg/dL | 70 - 99',
+          ],
+        ),
+    ];
+    final picker = _QueuedPdfFilePicker([
+      Success(PickedPdfFile(fileName: 'first.pdf', bytes: pdfs[0])),
+      Success(PickedPdfFile(fileName: 'second.pdf', bytes: pdfs[1])),
+    ]);
+    await tester.pumpWidget(
+      buildApp(
+        picker,
+        extra: [
+          autoBackupServiceProvider.overrideWithValue(FakeAutoBackupService()),
+          autoBackupPromptStoreProvider.overrideWithValue(
+            DriftAutoBackupPromptStore(db),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> importReport() async {
+      await tester.tap(find.text('Import PDF'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm & Save'));
+      await tester.pumpAndSettle();
+    }
+
+    await importReport();
+    expect(
+      find.text('Back up your records to your Google account?'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Not now'));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await importReport();
+    expect(find.textContaining('Back up your records to'), findsNothing);
+
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Not set up'), findsOneWidget);
+  });
+}
+
+class _StubQuorbiumExtractor implements ReportExtractor {
+  @override
+  String get extractorId => 'stub_quorbium';
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  ExtractionStrategy get strategy => ExtractionStrategy.localLlm;
+
+  @override
+  Future<Result<ParsedReportDraft>> extract(
+    IngestedPdfDocument document,
+  ) async {
+    return Success(
+      ParsedReportDraft(
+        reportTitle: 'Apollo Checkup',
+        vendorName: 'Apollo Diagnostics',
+        reportDate: DateTime.utc(2026, 10, 1),
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.9,
+        observations: const [
+          ExtractedObservationDraft(
+            id: 'obs-1',
+            rawLabel: 'Quorbium',
+            numericValue: 12,
+            unit: 'ug/dL',
+            confidence: 0.95,
+            sourcePage: 1,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _StubSuggestionExtractor implements ReportExtractor {
@@ -1065,6 +1380,58 @@ class _StubSuggestionExtractor implements ReportExtractor {
                 tier: MatchTier.fuzzy,
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StubMatchAndCheckExtractor implements ReportExtractor {
+  static const candidates = [
+    MatchCandidate(
+      code: '718-7',
+      name: 'Hemoglobin [Mass/volume] in Blood by calculation from total oxygen capacity',
+      tier: MatchTier.fuzzy,
+    ),
+    MatchCandidate(
+      code: '30313-1',
+      name: 'Hemoglobin [Mass/volume] in Arterial blood by calculation from total oxygen capacity',
+      tier: MatchTier.fuzzy,
+    ),
+  ];
+
+  @override
+  String get extractorId => 'stub_match_and_check';
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  ExtractionStrategy get strategy => ExtractionStrategy.localLlm;
+
+  @override
+  Future<Result<ParsedReportDraft>> extract(
+    IngestedPdfDocument document,
+  ) async {
+    return Success(
+      ParsedReportDraft(
+        reportTitle: 'Apollo Checkup',
+        vendorName: 'Apollo Diagnostics',
+        reportDate: DateTime.utc(2026, 10, 1),
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.6,
+        observations: const [
+          ExtractedObservationDraft(
+            id: 'obs-1',
+            rawLabel: 'Hemoglobin',
+            numericValue: 14.1,
+            unit: 'g/dL',
+            confidence: 0.45,
+            sourcePage: 1,
+            needsReview: true,
+            reviewReasons: ['Value needs verification'],
+            matchSuggestions: candidates,
           ),
         ],
       ),

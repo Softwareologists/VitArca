@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <exclude domain="file" path="models/" />
+    <include domain="file" path="auto-backup/" />
 </full-backup-content>

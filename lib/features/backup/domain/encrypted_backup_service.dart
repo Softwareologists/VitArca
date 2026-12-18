@@ -25,12 +25,12 @@ class EncryptedBackupService {
     required this._compressionCodec,
     this._matchRules,
     this._visits,
-    Aes256Gcm? cipher,
     this.pbkdf2Iterations = defaultPbkdf2Iterations,
     Random? random,
     DateTime Function()? nowProvider,
-  }) : _cipher = cipher ?? const Aes256Gcm(),
-       _random = random ?? Random.secure(),
+    this._runHeavy,
+    this._runInTransaction,
+  }) : _random = random ?? Random.secure(),
        _nowProvider = nowProvider ?? DateTime.now;
 
   static const int defaultPbkdf2Iterations = 100000;
@@ -51,10 +51,37 @@ class EncryptedBackupService {
   final CompressionCodec _compressionCodec;
   final MatchRuleService? _matchRules;
   final VisitPrepRepository? _visits;
-  final Aes256Gcm _cipher;
   final int pbkdf2Iterations;
   final Random _random;
   final DateTime Function() _nowProvider;
+  final Future<R> Function<R>(R Function() work)? _runHeavy;
+  final Future<T> Function<T>(Future<T> Function() action)? _runInTransaction;
+
+  Future<R> _heavy<R>(R Function() work) =>
+      _runHeavy == null ? Future<R>.sync(work) : _runHeavy<R>(work);
+
+  Future<Uint8List> _encodeInBackground(Map<String, Object?> payloadMap) =>
+      _heavy(() => _encodePayload(payloadMap));
+
+  Future<Uint8List> _encryptInBackground({
+    required String passphrase,
+    required Uint8List salt,
+    required Uint8List nonce,
+    required Uint8List headerBytes,
+    required Uint8List compressedPayload,
+  }) {
+    final iterations = pbkdf2Iterations;
+    return _heavy(
+      () => _encryptArchive(
+        passphrase: passphrase,
+        salt: salt,
+        nonce: nonce,
+        iterations: iterations,
+        headerBytes: headerBytes,
+        compressedPayload: compressedPayload,
+      ),
+    );
+  }
 
   Result<BackupArchiveHeader> inspectHeader(Uint8List archiveBytes) {
     if (archiveBytes.length < _headerLength + _tagLength) {
@@ -220,9 +247,7 @@ class EncryptedBackupService {
       if (visits.isNotEmpty)
         'vitarcaVisits': [for (final v in visits) v.toJson()],
     };
-    final payloadBytes = Uint8List.fromList(
-      utf8.encode(jsonEncode(payloadMap)),
-    );
+    final payloadBytes = await _encodeInBackground(payloadMap);
 
     final compressedResult = await _compressionCodec.compress(payloadBytes);
     if (compressedResult is Failure<Uint8List>) {
@@ -239,32 +264,12 @@ class EncryptedBackupService {
       nonce: nonce,
     );
 
-    final key = pbkdf2HmacSha256(
-      password: utf8.encode(passphrase),
+    final archive = await _encryptInBackground(
+      passphrase: passphrase,
       salt: salt,
-      iterations: pbkdf2Iterations,
-      derivedKeyLength: Aes256Gcm.keyLengthBytes,
-    );
-    final encrypted = _cipher.encrypt(
-      key: key,
       nonce: nonce,
-      plaintext: compressedPayload,
-      aad: headerBytes,
-    );
-
-    final archive = Uint8List(
-      headerBytes.length + encrypted.ciphertext.length + encrypted.tag.length,
-    );
-    archive.setRange(0, headerBytes.length, headerBytes);
-    archive.setRange(
-      headerBytes.length,
-      headerBytes.length + encrypted.ciphertext.length,
-      encrypted.ciphertext,
-    );
-    archive.setRange(
-      headerBytes.length + encrypted.ciphertext.length,
-      archive.length,
-      encrypted.tag,
+      headerBytes: headerBytes,
+      compressedPayload: compressedPayload,
     );
 
     final profileCount = bundle.entries.whereType<FhirPatient>().length;
@@ -315,7 +320,7 @@ class EncryptedBackupService {
       derivedKeyLength: Aes256Gcm.keyLengthBytes,
     );
 
-    final compressedPayload = _cipher.decrypt(
+    final compressedPayload = const Aes256Gcm().decrypt(
       key: key,
       nonce: header.nonce,
       ciphertext: ciphertext,
@@ -408,81 +413,105 @@ class EncryptedBackupService {
       decodedAttachments.add((meta: entry, bytes: bytes));
     }
 
-    if (mode == BackupRestoreMode.replaceAll) {
-      final existingProfilesResult = await _profileRepository.listProfiles();
-      if (existingProfilesResult is Failure<List<ProfileSummary>>) {
-        return Failure(existingProfilesResult.error);
-      }
-      final existingProfiles =
-          (existingProfilesResult as Success<List<ProfileSummary>>).value;
-      for (final profile in existingProfiles) {
-        final deleteResult = await _profileRepository.deleteProfile(profile.id);
-        if (deleteResult is Failure<void>) {
-          return Failure(deleteResult.error);
-        }
-      }
-    }
-
-    // Store attachments before reports so SQLite FK constraints on reports.attachment_sha256 hold.
+    final payload = decoded;
     var attachmentsRestored = 0;
     var attachmentsSkipped = 0;
-    for (final item in decodedAttachments) {
-      final putResult = await _attachmentStore.put(
-        bytes: item.bytes,
-        mimeType: item.meta.mimeType,
-      );
-      if (putResult is Failure<StoredAttachmentMeta>) {
-        return Failure(putResult.error);
-      }
-      final stored = (putResult as Success<StoredAttachmentMeta>).value;
-      if (stored.deduplicated) {
-        attachmentsSkipped += 1;
-      } else {
-        attachmentsRestored += 1;
-      }
-    }
-
-    final importResult = await _fhirBundleService.importBundle(
-      bundle,
-      mode: mode,
-    );
-    if (importResult is Failure<BackupRestoreSummary>) {
-      return Failure(importResult.error);
-    }
-    final summary = (importResult as Success<BackupRestoreSummary>).value;
-
-    final rawMatchRules = decoded['matchRules'];
-    if (_matchRules != null && rawMatchRules is Map<String, Object?>) {
-      final merged = await _matchRules.mergeRules(
-        matchRulesFromConceptMap(rawMatchRules),
-      );
-      if (merged is Failure<int>) {
-        return Failure(merged.error);
-      }
-    }
-
-    final restoredVisits = await _restoreVisits(
-      decoded['vitarcaVisits'],
-      bundle: bundle,
-      mode: mode,
-    );
-    if (restoredVisits is Failure<void>) {
-      return Failure(restoredVisits.error);
-    }
-
-    final restoredActiveId = decoded['activeProfileId'];
-    if (restoredActiveId is String && restoredActiveId.isNotEmpty) {
-      final patientIdsInBundle = {
-        for (final entry in bundle.entries.whereType<FhirPatient>()) entry.id,
-      };
-      if (patientIdsInBundle.contains(restoredActiveId)) {
-        final existingActive = await _profileRepository.getActiveProfileId();
-        if (mode == BackupRestoreMode.replaceAll ||
-            (existingActive is Success<String?> &&
-                existingActive.value == null)) {
-          await _profileRepository.setActiveProfileId(restoredActiveId);
+    late final BackupRestoreSummary summary;
+    Future<void> mutate() async {
+      if (mode == BackupRestoreMode.replaceAll) {
+        final existingProfilesResult = await _profileRepository.listProfiles();
+        if (existingProfilesResult is Failure<List<ProfileSummary>>) {
+          throw _RestoreAborted(existingProfilesResult.error);
+        }
+        final existingProfiles =
+            (existingProfilesResult as Success<List<ProfileSummary>>).value;
+        for (final profile in existingProfiles) {
+          final deleteResult = await _profileRepository.deleteProfile(
+            profile.id,
+          );
+          if (deleteResult is Failure<void>) {
+            throw _RestoreAborted(deleteResult.error);
+          }
         }
       }
+
+      // Store attachments before reports so SQLite FK constraints on reports.attachment_sha256 hold.
+      for (final item in decodedAttachments) {
+        final putResult = await _attachmentStore.put(
+          bytes: item.bytes,
+          mimeType: item.meta.mimeType,
+        );
+        if (putResult is Failure<StoredAttachmentMeta>) {
+          throw _RestoreAborted(putResult.error);
+        }
+        final stored = (putResult as Success<StoredAttachmentMeta>).value;
+        if (stored.deduplicated) {
+          attachmentsSkipped += 1;
+        } else {
+          attachmentsRestored += 1;
+        }
+      }
+
+      final importResult = await _fhirBundleService.importBundle(
+        bundle,
+        mode: mode,
+      );
+      if (importResult is Failure<BackupRestoreSummary>) {
+        throw _RestoreAborted(importResult.error);
+      }
+      summary = (importResult as Success<BackupRestoreSummary>).value;
+
+      final rawMatchRules = payload['matchRules'];
+      if (_matchRules != null && rawMatchRules is Map<String, Object?>) {
+        final merged = await _matchRules.mergeRules(
+          matchRulesFromConceptMap(rawMatchRules),
+        );
+        if (merged is Failure<int>) {
+          throw _RestoreAborted(merged.error);
+        }
+      }
+
+      final restoredVisits = await _restoreVisits(
+        payload['vitarcaVisits'],
+        bundle: bundle,
+        mode: mode,
+      );
+      if (restoredVisits is Failure<void>) {
+        throw _RestoreAborted(restoredVisits.error);
+      }
+
+      final restoredActiveId = payload['activeProfileId'];
+      if (restoredActiveId is String && restoredActiveId.isNotEmpty) {
+        final patientIdsInBundle = {
+          for (final entry in bundle.entries.whereType<FhirPatient>()) entry.id,
+        };
+        if (patientIdsInBundle.contains(restoredActiveId)) {
+          final existingActive = await _profileRepository.getActiveProfileId();
+          if (mode == BackupRestoreMode.replaceAll ||
+              (existingActive is Success<String?> &&
+                  existingActive.value == null)) {
+            final activeResult = await _profileRepository.setActiveProfileId(
+              restoredActiveId,
+            );
+            if (activeResult is Failure<void>) {
+              throw _RestoreAborted(activeResult.error);
+            }
+          }
+        }
+      }
+    }
+
+    try {
+      final runner = _runInTransaction;
+      await (runner == null ? mutate() : runner<void>(mutate));
+    } on _RestoreAborted catch (aborted) {
+      await _discardUnsavedRules(payload['matchRules']);
+      return Failure(aborted.error);
+    } on Object catch (error) {
+      await _discardUnsavedRules(payload['matchRules']);
+      return Failure(
+        StorageFailure('Restoring the backup failed: $error', cause: error),
+      );
     }
 
     return Success(
@@ -497,6 +526,17 @@ class EncryptedBackupService {
         attachmentsSkipped: attachmentsSkipped,
       ),
     );
+  }
+
+  /// Removes rules from a rolled-back restore out of the in-memory rule book.
+  Future<void> _discardUnsavedRules(Object? rawMatchRules) async {
+    final service = _matchRules;
+    if (service == null || rawMatchRules is! Map<String, Object?>) return;
+    try {
+      await service.discardUnsaved(matchRulesFromConceptMap(rawMatchRules));
+    } on Object {
+      return;
+    }
   }
 
   /// Backups from before visits existed have no section and restore none.
@@ -561,4 +601,51 @@ class EncryptedBackupService {
     header[44] = _tagLength;
     return header;
   }
+}
+
+Uint8List _encodePayload(Map<String, Object?> payloadMap) =>
+    Uint8List.fromList(utf8.encode(jsonEncode(payloadMap)));
+
+Uint8List _encryptArchive({
+  required String passphrase,
+  required Uint8List salt,
+  required Uint8List nonce,
+  required int iterations,
+  required Uint8List headerBytes,
+  required Uint8List compressedPayload,
+}) {
+  final key = pbkdf2HmacSha256(
+    password: utf8.encode(passphrase),
+    salt: salt,
+    iterations: iterations,
+    derivedKeyLength: Aes256Gcm.keyLengthBytes,
+  );
+  final encrypted = const Aes256Gcm().encrypt(
+    key: key,
+    nonce: nonce,
+    plaintext: compressedPayload,
+    aad: headerBytes,
+  );
+  final archive = Uint8List(
+    headerBytes.length + encrypted.ciphertext.length + encrypted.tag.length,
+  );
+  archive.setRange(0, headerBytes.length, headerBytes);
+  archive.setRange(
+    headerBytes.length,
+    headerBytes.length + encrypted.ciphertext.length,
+    encrypted.ciphertext,
+  );
+  archive.setRange(
+    headerBytes.length + encrypted.ciphertext.length,
+    archive.length,
+    encrypted.tag,
+  );
+  return archive;
+}
+
+/// Aborts the restore transaction so every write made so far rolls back.
+class _RestoreAborted implements Exception {
+  const _RestoreAborted(this.error);
+
+  final AppFailure error;
 }

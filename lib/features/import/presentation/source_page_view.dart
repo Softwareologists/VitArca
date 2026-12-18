@@ -11,9 +11,9 @@ import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 /// Renders one page of an imported PDF with paging controls, pinch zoom and a
 /// highlight over the row that produced an entry.
 ///
-/// The highlight is drawn only on [initialPage]. The parent must give this
-/// widget a bounded height. When that height is small, only the page image is
-/// shown.
+/// The highlight is drawn only on [initialPage], which opens zoomed in on the
+/// highlighted row. The parent must give this widget a bounded height. When
+/// that height is small, only the page image is shown.
 class SourcePageView extends StatefulWidget {
   const SourcePageView({
     super.key,
@@ -39,7 +39,16 @@ class _SourcePageViewState extends State<SourcePageView> {
   /// page image keeps the space, for example when the keyboard is open.
   static const double _minHeightForControls = 160;
 
+  /// The highest zoom the page opens at, so a short highlighted row keeps some
+  /// of its surroundings in view.
+  static const double _maxHighlightZoom = 3;
+
+  /// The share of the viewport the highlighted row fills after zooming.
+  static const double _highlightFill = 0.9;
+
   late int _currentPage;
+  final _transformation = TransformationController();
+  ({ui.Image image, Size viewport})? _zoomApplied;
   bool _loadingImage = false;
   String? _imageError;
   ui.Image? _decodedImage;
@@ -54,6 +63,7 @@ class _SourcePageViewState extends State<SourcePageView> {
 
   @override
   void dispose() {
+    _transformation.dispose();
     _decodedImage?.dispose();
     super.dispose();
   }
@@ -111,6 +121,34 @@ class _SourcePageViewState extends State<SourcePageView> {
     if (clamped == _currentPage) return;
     setState(() => _currentPage = clamped);
     unawaited(_loadPageImage(clamped));
+  }
+
+  /// Zooms onto [highlightBox] once per decoded image and viewport size, so a
+  /// pinch the user made is kept until the page or the space changes. Pages
+  /// without a highlight show whole.
+  void _scheduleZoom(Size viewport, NormalizedHighlightBox? highlightBox) {
+    final image = _decodedImage;
+    if (image == null || _loadingImage || _imageError != null) return;
+    if (viewport.isEmpty) return;
+    final applied = _zoomApplied;
+    if (applied != null &&
+        applied.image == image &&
+        applied.viewport == viewport) {
+      return;
+    }
+    _zoomApplied = (image: image, viewport: viewport);
+    final target = highlightBox == null
+        ? Matrix4.identity()
+        : _zoomOntoHighlight(
+            viewport: viewport,
+            imageAspectRatio: image.width / image.height,
+            highlight: highlightBox,
+            maxScale: _maxHighlightZoom,
+            fill: _highlightFill,
+          );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _transformation.value = target;
+    });
   }
 
   @override
@@ -180,35 +218,38 @@ class _SourcePageViewState extends State<SourcePageView> {
                 border: Border.all(color: colors.outlineVariant),
               ),
               clipBehavior: Clip.antiAlias,
-              child: PdfPageImageViewport(
-                isLoading: _loadingImage,
-                errorMessage: _imageError,
-                image: _decodedImage,
-                overlayBuilder: highlightBox == null
-                    ? null
-                    : (context, constraints) => Positioned(
-                        key: const ValueKey('source_highlight_overlay'),
-                        left: highlightBox.left * constraints.maxWidth,
-                        top: highlightBox.top * constraints.maxHeight,
-                        width:
-                            (highlightBox.right - highlightBox.left) *
-                            constraints.maxWidth,
-                        height:
-                            (highlightBox.bottom - highlightBox.top) *
-                            constraints.maxHeight,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: clinical.reviewFg.withValues(alpha: 0.22),
-                              border: Border.all(
-                                color: clinical.reviewFg,
-                                width: 2,
+              child: LayoutBuilder(
+                builder: (context, viewportConstraints) {
+                  _scheduleZoom(viewportConstraints.biggest, highlightBox);
+                  return PdfPageImageViewport(
+                    isLoading: _loadingImage,
+                    errorMessage: _imageError,
+                    image: _decodedImage,
+                    transformationController: _transformation,
+                    overlayBuilder: highlightBox == null
+                        ? null
+                        : (context, constraints) => Positioned(
+                            key: const ValueKey('source_highlight_overlay'),
+                            left: highlightBox.left * constraints.maxWidth,
+                            top: highlightBox.top * constraints.maxHeight,
+                            width:
+                                (highlightBox.right - highlightBox.left) *
+                                constraints.maxWidth,
+                            height:
+                                (highlightBox.bottom - highlightBox.top) *
+                                constraints.maxHeight,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: _highlighterColor,
+                                  backgroundBlendMode: BlendMode.multiply,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
                               ),
-                              borderRadius: BorderRadius.circular(4),
                             ),
                           ),
-                        ),
-                      ),
+                  );
+                },
               ),
             ),
           ),
@@ -216,4 +257,53 @@ class _SourcePageViewState extends State<SourcePageView> {
       ),
     );
   }
+}
+
+/// Multiplied over the white page, so the printed text stays dark under it.
+const Color _highlighterColor = Color(0xFFFFE27A);
+
+/// The transform that centres [highlight] in [viewport] and scales it to fill
+/// [fill] of the viewport's width or height, between 1 and [maxScale]. The
+/// page is drawn fitted and centred in the viewport with [imageAspectRatio],
+/// and the result never pans past the viewport's edges.
+Matrix4 _zoomOntoHighlight({
+  required Size viewport,
+  required double imageAspectRatio,
+  required NormalizedHighlightBox highlight,
+  required double maxScale,
+  required double fill,
+}) {
+  final fitsWidth = viewport.width / viewport.height < imageAspectRatio;
+  final imageSize = fitsWidth
+      ? Size(viewport.width, viewport.width / imageAspectRatio)
+      : Size(viewport.height * imageAspectRatio, viewport.height);
+  final imageOrigin = Offset(
+    (viewport.width - imageSize.width) / 2,
+    (viewport.height - imageSize.height) / 2,
+  );
+  final box = Rect.fromLTRB(
+    imageOrigin.dx + highlight.left * imageSize.width,
+    imageOrigin.dy + highlight.top * imageSize.height,
+    imageOrigin.dx + highlight.right * imageSize.width,
+    imageOrigin.dy + highlight.bottom * imageSize.height,
+  );
+  if (box.isEmpty) return Matrix4.identity();
+  final scale = [
+    viewport.width * fill / box.width,
+    viewport.height * fill / box.height,
+    maxScale,
+  ].reduce((a, b) => a < b ? a : b).clamp(1.0, maxScale);
+  final dx = (viewport.width / 2 - scale * box.center.dx).clamp(
+    viewport.width - scale * viewport.width,
+    0.0,
+  );
+  final dy = (viewport.height / 2 - scale * box.center.dy).clamp(
+    viewport.height - scale * viewport.height,
+    0.0,
+  );
+  return Matrix4.identity()
+    ..setEntry(0, 0, scale)
+    ..setEntry(1, 1, scale)
+    ..setEntry(0, 3, dx)
+    ..setEntry(1, 3, dy);
 }

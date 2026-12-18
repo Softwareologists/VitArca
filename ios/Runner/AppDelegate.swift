@@ -9,6 +9,7 @@ import os
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
   private let deviceCapabilityChannelName = "tech.softwareologists.vitarca/device_capability"
+  private let backupScopeChannelName = "tech.softwareologists.vitarca/backup_scope"
   private let pdfPickerChannelName = "tech.softwareologists.vitarca/pdf_picker"
   private let secureStorageChannelName = "tech.softwareologists.vitarca/secure_storage"
   private let biometricAuthChannelName = "tech.softwareologists.vitarca/biometric_auth"
@@ -137,6 +138,29 @@ import os
       name: modelDownloadChannelName + "/events",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     ).setStreamHandler(modelDownload)
+
+    let backupScopeChannel = FlutterMethodChannel(
+      name: backupScopeChannelName,
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    backupScopeChannel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "excludeFromBackup":
+        let args = call.arguments as? [String: Any]
+        let paths = args?["paths"] as? [String] ?? []
+        for path in paths where FileManager.default.fileExists(atPath: path) {
+          var url = URL(fileURLWithPath: path)
+          var values = URLResourceValues()
+          values.isExcludedFromBackup = true
+          try? url.setResourceValues(values)
+        }
+        result(nil)
+      case "openBackupSettings":
+        result(false)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 
   override func application(

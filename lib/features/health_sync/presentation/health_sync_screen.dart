@@ -187,7 +187,7 @@ class _HealthSyncScreenState extends ConsumerState<HealthSyncScreen> {
                 layout.pageHorizontalPadding,
                 12,
                 layout.pageHorizontalPadding,
-                28,
+                28 + MediaQuery.paddingOf(context).bottom,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

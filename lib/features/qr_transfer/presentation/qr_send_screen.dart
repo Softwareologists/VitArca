@@ -178,7 +178,7 @@ class _QrSendScreenState extends ConsumerState<QrSendScreen> {
           layout.pageHorizontalPadding,
           12,
           layout.pageHorizontalPadding,
-          28,
+          28 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
           Text(

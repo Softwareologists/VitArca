@@ -67,7 +67,7 @@ internal class HealthConnectBridge(private val activity: FlutterFragmentActivity
                             pending = result
                             requestedRead = read
                             requestedWrite = write
-                            rationale = AlertDialog.Builder(activity)
+                            rationale = AlertDialog.Builder(activity, R.style.HealthDialogTheme)
                                 .setTitle("Allow health sync?")
                                 .setMessage(HealthConsentText.message(read, write))
                                 .setPositiveButton("Choose permissions") { _, _ ->

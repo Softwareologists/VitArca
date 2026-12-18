@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show LicenseRegistry;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/app/vitarca_provider_scope.dart';
 import 'package:vitarca/app/app.dart';
@@ -17,6 +18,7 @@ import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
 import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
 import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
 import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
@@ -24,9 +26,64 @@ import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/domain/profile_service.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 import 'package:path/path.dart' as p;
+import 'package:vitarca/core/security/secure_key_store.dart';
+import 'package:vitarca/features/backup/data/io_auto_backup_file_store.dart';
+import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
+import 'package:vitarca/features/backup/domain/auto_backup_service.dart';
+import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
+import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
+import 'package:vitarca/features/parsing/domain/ai_model_prompt_policy.dart';
+import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
 
+import '../support/fake_auto_backup_service.dart';
 import '../support/host_sqlcipher.dart';
 import '../support/host_zstd_codec.dart';
+
+class _MemoryKeyStore implements SecureKeyStore {
+  final values = <String, String>{};
+
+  @override
+  Future<Result<String?>> read(String key) async => Success(values[key]);
+
+  @override
+  Future<Result<void>> write(String key, String value) async {
+    values[key] = value;
+    return const Success(null);
+  }
+
+  @override
+  Future<Result<void>> delete(String key) async {
+    values.remove(key);
+    return const Success(null);
+  }
+
+  @override
+  Future<Result<bool>> containsKey(String key) async =>
+      Success(values.containsKey(key));
+}
+
+class _MemoryDecisionStore implements AiModelDecisionStore {
+  @override
+  Future<Result<AiModelOnboardingDecision?>> load() async =>
+      const Success(null);
+
+  @override
+  Future<Result<void>> save(AiModelOnboardingDecision decision) async =>
+      const Success(null);
+}
+
+const _modelSpec = LocalModelSpec(
+  id: 'test-model',
+  displayName: 'Test model',
+  fileName: 'test.gguf',
+  downloadUrl: 'https://example.invalid/test.gguf',
+  expectedSizeBytes: 1000,
+  sha256: 'abc',
+  minRamMb: 1,
+  tier: ModelRamTier.lightweight,
+);
 
 void main() {
   late Directory tempDir;
@@ -73,9 +130,10 @@ void main() {
     }
   });
 
-  Widget buildApp() {
+  Widget buildApp({List<Override> extra = const []}) {
     return VitArcaProviderScope(
       overrides: [
+        ...extra,
         profileRepositoryPortProvider.overrideWithValue(profileRepo),
         fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
         layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
@@ -323,6 +381,18 @@ void main() {
     expect(find.byType(NavigationBar), findsNothing);
   });
 
+  testWidgets('the app root starts the auto-backup service at launch', (
+    tester,
+  ) async {
+    final fake = FakeAutoBackupService();
+    await tester.pumpWidget(
+      buildApp(extra: [autoBackupServiceProvider.overrideWithValue(fake)]),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fake.startCount, 1);
+  });
+
   testWidgets('settings shows the LOINC notice', (tester) async {
     tester.view.physicalSize = const Size(384, 832);
     tester.view.devicePixelRatio = 1.0;
@@ -354,6 +424,220 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Regenstrief Institute'), findsOneWidget);
+  });
+
+  testWidgets('settings shows cloud backup "Not set up" then "On"', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(384, 832);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final service = ProfileService(repository: profileRepo);
+    await service.createProfile(
+      const ProfileInput(displayName: 'Priya Sharma'),
+    );
+    await tester.pumpWidget(
+      buildApp(
+        extra: [
+          autoBackupServiceProvider.overrideWithValue(FakeAutoBackupService()),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const ValueKey('settings_cloud_backup_row'));
+    await tester.scrollUntilVisible(
+      row,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text('Not set up')),
+      findsOneWidget,
+    );
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('auto_backup_passphrase')),
+      'correct horse',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('auto_backup_confirm')),
+      'correct horse',
+    );
+    await tester.tap(find.byKey(const ValueKey('auto_backup_save')));
+    await tester.pumpAndSettle();
+    final back = find.byTooltip('Back');
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+
+    expect(find.descendant(of: row, matching: find.text('On')), findsOneWidget);
+  });
+
+  group('new phone with an auto-backup file and no profiles', () {
+    late IoAutoBackupFileStore files;
+    late AutoBackupService autoBackup;
+    late AutoBackupEntry entry;
+
+    setUp(() async {
+      final codec = HostZstdCompressionCodec();
+      final backups = EncryptedBackupService(
+        fhirBundleService: FhirBundleService(
+          fhirRepository: fhirRepo,
+          profileRepository: profileRepo,
+          attachmentStore: AttachmentBlobStore(db, codec),
+        ),
+        profileRepository: profileRepo,
+        attachmentStore: AttachmentBlobStore(db, codec),
+        compressionCodec: codec,
+        pbkdf2Iterations: 400,
+      );
+      files = IoAutoBackupFileStore(
+        root: Directory(p.join(tempDir.path, 'auto-backup')),
+        staging: Directory(p.join(tempDir.path, 'auto-backup-staging')),
+      );
+      autoBackup = AutoBackupService(
+        backups: backups,
+        files: files,
+        keyStore: _MemoryKeyStore(),
+        hasProfiles: () async => false,
+        changes: const Stream<void>.empty(),
+        enforceAndroidBudget: false,
+      );
+
+      final created = await ProfileService(repository: profileRepo)
+          .createProfile(const ProfileInput(displayName: 'Priya Sharma'));
+      final profileId =
+          (created as Success<ProfilesSnapshot>).value.profiles.single.id;
+      final backup = (await backups.createEncryptedBackup(
+        passphrase: 'old-pass-123',
+        includeAttachments: false,
+      ) as Success<BackupCreationResult>).value;
+      await files.writeCurrent(backup.bytes, DateTime(2026, 12, 18, 9));
+      await profileRepo.deleteProfile(profileId);
+      entry = (await files.current())!;
+    });
+
+    tearDown(() => autoBackup.dispose());
+
+    Future<void> pumpRealIoUntil(WidgetTester tester, Finder target) async {
+      for (var i = 0; i < 100 && target.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    Future<void> unmountAndDrainRealIo(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
+      await tester.pump();
+    }
+
+    Widget buildNewPhoneApp() => buildApp(
+      extra: [
+        autoBackupServiceProvider.overrideWithValue(autoBackup),
+        initialPendingRestoreProvider.overrideWithValue(entry),
+        aiModelDecisionStorePortProvider.overrideWithValue(
+          _MemoryDecisionStore(),
+        ),
+        aiModelPromptSpecProvider.overrideWith(
+          (ref) async =>
+              ref.read(aiModelPromptDecidedProvider).value ? null : _modelSpec,
+        ),
+      ],
+    );
+
+    testWidgets('restores with the passphrase', (tester) async {
+      tester.view.physicalSize = const Size(384, 832);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildNewPhoneApp());
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Restore your records from 18 Dec 2026?'),
+        findsOneWidget,
+      );
+
+      final field = find.byKey(const ValueKey('restore_backup_passphrase'));
+      final restore = find.byKey(const ValueKey('restore_backup_restore'));
+      await tester.enterText(field, 'wrong-pass-999');
+      await tester.tap(restore);
+      await pumpRealIoUntil(
+        tester,
+        find.text("That passphrase doesn't open this backup"),
+      );
+      expect(
+        find.text("That passphrase doesn't open this backup"),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Restore your records from 18 Dec 2026?'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(field, 'old-pass-123');
+      await tester.tap(restore);
+      await pumpRealIoUntil(tester, find.text('Continue without AI'));
+      expect(find.text('Continue without AI'), findsOneWidget);
+
+      await tester.tap(find.text('Continue without AI'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Manage Profiles'));
+      await tester.pumpAndSettle();
+      expect(find.text('Priya Sharma'), findsWidgets);
+      await unmountAndDrainRealIo(tester);
+    });
+
+    testWidgets('Start fresh keeps the backup aside', (tester) async {
+      tester.view.physicalSize = const Size(384, 832);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildNewPhoneApp());
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('restore_backup_start_fresh')),
+      );
+      await pumpRealIoUntil(tester, find.text('Create Your Profile'));
+      expect(find.text('Create Your Profile'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextFormField).first, 'Ravi Kumar');
+      final createButton = find.widgetWithText(FilledButton, 'Create Profile');
+      await tester.ensureVisible(createButton);
+      await tester.pumpAndSettle();
+      await tester.tap(createButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue without AI'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Settings').last);
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('settings_cloud_backup_row'));
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('Backup from 18 Dec 2026'), findsOneWidget);
+      await unmountAndDrainRealIo(tester);
+    });
   });
 
   testWidgets('settings opens the open source licences page', (tester) async {

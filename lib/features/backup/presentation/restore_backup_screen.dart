@@ -1,0 +1,151 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:vitarca/core/utils/date_formatters.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
+
+/// First-launch prompt that offers to restore the auto-backup found on a new
+/// phone. [onRestored] runs after a successful restore, before the prompt is
+/// cleared, so the caller can reload what the restore replaced.
+class RestoreBackupScreen extends ConsumerStatefulWidget {
+  const RestoreBackupScreen({super.key, this.onRestored});
+
+  final Future<void> Function()? onRestored;
+
+  @override
+  ConsumerState<RestoreBackupScreen> createState() =>
+      _RestoreBackupScreenState();
+}
+
+class _RestoreBackupScreenState extends ConsumerState<RestoreBackupScreen> {
+  final _passphrase = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _passphrase.dispose();
+    super.dispose();
+  }
+
+  Future<void> _restore() async {
+    if (_busy) return;
+    final pending = ref.read(pendingRestoreProvider.notifier);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final Result<Object?> result;
+    try {
+      result = await ref
+          .read(autoBackupControllerProvider.notifier)
+          .restoreCurrent(_passphrase.text);
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Could not restore the backup. Try again.';
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    switch (result) {
+      case Success():
+        try {
+          await widget.onRestored?.call();
+        } on Object {
+          if (mounted) setState(() => _busy = false);
+        } finally {
+          pending.clear();
+        }
+      case Failure(:final error):
+        setState(() {
+          _busy = false;
+          _error = error is AuthFailure
+              ? "That passphrase doesn't open this backup"
+              : 'Could not restore the backup. Try again.';
+        });
+    }
+  }
+
+  Future<void> _startFresh() async {
+    if (_busy) return;
+    final pending = ref.read(pendingRestoreProvider.notifier);
+    setState(() => _busy = true);
+    try {
+      await ref.read(autoBackupControllerProvider.notifier).startFresh();
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Could not start fresh. Try again.';
+        });
+      }
+      return;
+    }
+    if (mounted) setState(() => _busy = false);
+    pending.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final layout = context.layoutTokens;
+    final createdAt = ref.watch(pendingRestoreProvider)?.createdAt;
+    final prompt = createdAt == null
+        ? 'Restore your records from an earlier backup?'
+        : 'Restore your records from ${formatShortDate(createdAt)}?';
+
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(layout.pageHorizontalPadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(prompt, style: theme.textTheme.headlineSmall),
+                  const SizedBox(height: 16),
+                  TextField(
+                    key: const ValueKey('restore_backup_passphrase'),
+                    controller: _passphrase,
+                    obscureText: true,
+                    enabled: !_busy,
+                    decoration: InputDecoration(
+                      labelText: 'Backup passphrase',
+                      errorText: _error,
+                    ),
+                    onSubmitted: (_) => _restore(),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    key: const ValueKey('restore_backup_restore'),
+                    onPressed: _busy ? null : _restore,
+                    child: _busy
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Restore'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    key: const ValueKey('restore_backup_start_fresh'),
+                    onPressed: _busy ? null : _startFresh,
+                    child: const Text('Start fresh'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

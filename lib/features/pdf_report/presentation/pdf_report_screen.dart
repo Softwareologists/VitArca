@@ -82,7 +82,7 @@ class _PdfReportScreenState extends ConsumerState<PdfReportScreen> {
               layout.pageHorizontalPadding,
               12,
               layout.pageHorizontalPadding,
-              32,
+              32 + MediaQuery.paddingOf(context).bottom,
             ),
             children: [
               Text(

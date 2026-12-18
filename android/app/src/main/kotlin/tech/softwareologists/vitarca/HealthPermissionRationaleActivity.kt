@@ -7,7 +7,7 @@ import android.os.Bundle
 class HealthPermissionRationaleActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.HealthDialogTheme)
             .setTitle("VitArca health permissions")
             .setMessage(
                 "VitArca copies the health data you allow into the profile you pick. " +

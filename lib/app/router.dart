@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/app/app_shell.dart';
 import 'package:vitarca/app/route_wrappers.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
 import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
 import 'package:vitarca/features/parsing/presentation/ai_model_prompt_screen.dart';
 import 'package:vitarca/features/parsing/presentation/learned_templates_screen.dart';
@@ -48,6 +49,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     }
   });
 
+  ref.listen(pendingRestoreProvider, (previous, next) {
+    refreshNotifier.trigger();
+  });
+
   var promptResolvedOnce = false;
   ref.listen<AsyncValue<bool>>(aiModelPromptNeededProvider, (previous, next) {
     if (next.isLoading) return;
@@ -76,6 +81,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       final hasProfiles = snapshot.profiles.isNotEmpty;
       final location = state.matchedLocation;
 
+      final pendingRestore = ref.read(pendingRestoreProvider);
+      if (!hasProfiles &&
+          pendingRestore != null &&
+          location != '/onboarding/restore') {
+        return '/onboarding/restore';
+      }
+      if (!hasProfiles && pendingRestore != null) return null;
       if (!hasProfiles && location != '/onboarding') {
         return '/onboarding';
       }
@@ -83,7 +95,9 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       final prompt = ref.read(aiModelPromptNeededProvider);
       final inOnboarding =
-          location == '/onboarding' || location == '/onboarding/ai-model';
+          location == '/onboarding' ||
+          location == '/onboarding/restore' ||
+          location == '/onboarding/ai-model';
       if (prompt.isLoading && !promptResolvedOnce && !inOnboarding) {
         return '/onboarding/ai-model';
       }
@@ -92,13 +106,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (inOnboarding && !promptNeeded && !prompt.isLoading) {
         return '/overview';
       }
-      if (location == '/onboarding') return '/onboarding/ai-model';
+      if (location == '/onboarding' || location == '/onboarding/restore') {
+        return '/onboarding/ai-model';
+      }
       return null;
     },
     routes: [
       GoRoute(
         path: '/onboarding',
         builder: (context, state) => const OnboardingProfileScreen(),
+      ),
+      GoRoute(
+        path: '/onboarding/restore',
+        builder: (context, state) => const RestoreBackupRoute(),
       ),
       GoRoute(
         path: '/onboarding/ai-model',

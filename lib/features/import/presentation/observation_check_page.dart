@@ -15,6 +15,8 @@ import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
 /// Opens the Check page: the source page above the entry's fields, with
 /// Approve, Save and Previous / Next over the entries that need attention.
+/// After a match choice or a save the page stays on an entry that still needs
+/// its value checked or its match chosen, and moves on once both are done.
 ///
 /// While the keyboard is open the page gives the source page a larger share,
 /// so it stays readable on small phones. Closing the page by back or the close
@@ -53,7 +55,7 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
   var _formKey = GlobalKey<ObservationEditFormState>();
   var _dirty = false;
   var _confirmingClose = false;
-  var _selectedMatch = 0;
+  MatchCandidate? _selected;
   var _changingMatch = false;
 
   @override
@@ -70,12 +72,17 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
       _currentId = id;
       _formKey = GlobalKey<ObservationEditFormState>();
       _dirty = false;
-      _selectedMatch = 0;
+      _selected = null;
       _changingMatch = false;
     });
   }
 
   void _advance() {
+    final current = _observations().where((o) => o.id == _currentId);
+    if (current.isNotEmpty && observationNeedsAttention(current.first)) {
+      _showEntry(_currentId);
+      return;
+    }
     final next = nextFlaggedId(_observations(), _currentId, wrap: true);
     if (next == null) {
       Navigator.of(context).pop();
@@ -180,14 +187,24 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
 
     final needsAttention = observationNeedsAttention(obs);
     final automatic = obs.automaticMatch;
-    final suggestions = obs.matchSuggestions.isNotEmpty
+    final offered = obs.matchSuggestions.isNotEmpty
         ? obs.matchSuggestions
         : _changingMatch
         ? automatic
         : const <MatchCandidate>[];
+    final picked = _selected;
+    final suggestions =
+        picked == null ||
+            offered.isEmpty ||
+            offered.any((c) => c.code == picked.code)
+        ? offered
+        : [...offered, picked];
     final selectedMatch = suggestions.isEmpty
         ? null
-        : suggestions[_selectedMatch.clamp(0, suggestions.length - 1)];
+        : suggestions.firstWhere(
+            (c) => c.code == picked?.code,
+            orElse: () => suggestions.first,
+          );
     final (:position, :total) = flaggedPosition(all, _currentId);
     final counter = total == 0
         ? null
@@ -262,7 +279,8 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
                     candidates: suggestions,
                     selected: suggestions.indexOf(selectedMatch),
                     onSelected: (index) =>
-                        setState(() => _selectedMatch = index),
+                        setState(() => _selected = suggestions[index]),
+                    aiPick: obs.aiRanked,
                   ),
                   const SizedBox(height: 4),
                 ] else if (automatic.isNotEmpty) ...[

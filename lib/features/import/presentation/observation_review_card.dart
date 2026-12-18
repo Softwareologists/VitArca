@@ -36,7 +36,7 @@ class ObservationReviewCard extends StatefulWidget {
 }
 
 class _ObservationReviewCardState extends State<ObservationReviewCard> {
-  var _selectedMatch = 0;
+  MatchCandidate? _selected;
   var _changingMatch = false;
 
   ExtractedObservationDraft get observation => widget.observation;
@@ -58,14 +58,24 @@ class _ObservationReviewCardState extends State<ObservationReviewCard> {
         observation.canonicalName!.trim().toLowerCase() !=
             observation.rawLabel.trim().toLowerCase();
 
-    final suggestions = observation.matchSuggestions.isNotEmpty
+    final offered = observation.matchSuggestions.isNotEmpty
         ? observation.matchSuggestions
         : _changingMatch
         ? automatic
         : const <MatchCandidate>[];
+    final picked = _selected;
+    final suggestions =
+        picked == null ||
+            offered.isEmpty ||
+            offered.any((c) => c.code == picked.code)
+        ? offered
+        : [...offered, picked];
     final selectedMatch = suggestions.isEmpty
         ? null
-        : suggestions[_selectedMatch.clamp(0, suggestions.length - 1)];
+        : suggestions.firstWhere(
+            (c) => c.code == picked?.code,
+            orElse: () => suggestions.first,
+          );
     final valueText = _formatObservationValue(observation);
     final rangeText = _formatReferenceRange(observation);
 
@@ -151,7 +161,9 @@ class _ObservationReviewCardState extends State<ObservationReviewCard> {
               MatchSuggestionLine(
                 candidates: suggestions,
                 selected: suggestions.indexOf(selectedMatch),
-                onSelected: (index) => setState(() => _selectedMatch = index),
+                onSelected: (index) =>
+                    setState(() => _selected = suggestions[index]),
+                aiPick: observation.aiRanked,
               ),
             ] else if (automatic.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -363,18 +375,23 @@ class _ObservationReviewCardState extends State<ObservationReviewCard> {
 }
 
 /// The "Looks like" line for a result with suggested metrics: one line for a
-/// single candidate, one choice chip per candidate otherwise.
+/// single candidate, otherwise one choice chip per candidate in a row that
+/// scrolls sideways, so long metric names show whole.
 class MatchSuggestionLine extends StatelessWidget {
   const MatchSuggestionLine({
     super.key,
     required this.candidates,
     required this.selected,
     required this.onSelected,
+    this.aiPick = false,
   });
 
   final List<MatchCandidate> candidates;
   final int selected;
   final ValueChanged<int> onSelected;
+
+  /// True when [candidates] are in the AI's order, so the first is tagged.
+  final bool aiPick;
 
   static String candidateLabel(MatchCandidate candidate) =>
       candidate.panelName == null
@@ -384,24 +401,28 @@ class MatchSuggestionLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.bodyMedium;
+    String label(int index) => aiPick && index == 0
+        ? '${candidateLabel(candidates[index])} · AI pick'
+        : candidateLabel(candidates[index]);
     if (candidates.length == 1) {
-      return Text(
-        'Looks like: ${candidateLabel(candidates.single)}',
-        style: style,
-      );
+      return Text('Looks like: ${label(0)}', style: style);
     }
-    return Wrap(
-      spacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text('Looks like:', style: style),
-        for (var i = 0; i < candidates.length; i++)
-          ChoiceChip(
-            label: Text(candidateLabel(candidates[i])),
-            selected: i == selected,
-            onSelected: (_) => onSelected(i),
-          ),
-      ],
+    return SingleChildScrollView(
+      key: const ValueKey('match_suggestion_chips'),
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          Text('Looks like:', style: style),
+          for (var i = 0; i < candidates.length; i++) ...[
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text(label(i)),
+              selected: i == selected,
+              onSelected: (_) => onSelected(i),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

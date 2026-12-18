@@ -3,6 +3,7 @@ package tech.softwareologists.vitarca
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
@@ -14,6 +15,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.StatFs
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -37,6 +39,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val DEVICE_CAPABILITY_CHANNEL = "tech.softwareologists.vitarca/device_capability"
         private const val PDF_PICKER_CHANNEL = "tech.softwareologists.vitarca/pdf_picker"
         private const val BACKUP_FILES_CHANNEL = "tech.softwareologists.vitarca/backup_files"
+        private const val BACKUP_SCOPE_CHANNEL = "tech.softwareologists.vitarca/backup_scope"
         private const val SHARE_CHANNEL = "tech.softwareologists.vitarca/share"
         private const val SECURE_STORAGE_CHANNEL = "tech.softwareologists.vitarca/secure_storage"
         private const val BIOMETRIC_AUTH_CHANNEL = "tech.softwareologists.vitarca/biometric_auth"
@@ -155,6 +158,38 @@ class MainActivity : FlutterFragmentActivity() {
         ).setMethodCallHandler { call, result ->
             handleShareCall(call, result)
         }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            BACKUP_SCOPE_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            handleBackupScopeCall(call, result)
+        }
+    }
+
+    /** The manifest backup rules already scope the backup, so only the settings screen needs native code. */
+    private fun handleBackupScopeCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "excludeFromBackup" -> result.success(null)
+            "openBackupSettings" -> result.success(openBackupSettings())
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun openBackupSettings(): Boolean {
+        val actions = listOf(
+            "com.google.android.gms.backup.ACTION_BACKUP_SETTINGS",
+            "android.settings.BACKUP_AND_RESET_SETTINGS",
+            Settings.ACTION_SETTINGS,
+        )
+        for (action in actions) {
+            try {
+                startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (_: ActivityNotFoundException) {
+            }
+        }
+        return false
     }
 
     private fun handleSecureStorageCall(

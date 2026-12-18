@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,12 +21,14 @@ import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
 import 'package:vitarca/core/storage/storage_providers.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/data/backup_providers.dart';
-import 'package:vitarca/features/backup/domain/cloud_backup_models.dart';
-import 'package:vitarca/features/backup/domain/cloud_backup_service.dart';
+import 'package:vitarca/features/backup/data/io_auto_backup_file_store.dart';
+import 'package:vitarca/features/backup/data/method_channel_backup_scope_port.dart';
+import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
+import 'package:vitarca/features/backup/domain/auto_backup_service.dart';
 import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
 import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
-import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
 import 'package:vitarca/features/explanations/data/explanations_providers.dart';
 import 'package:vitarca/features/explanations/presentation/explanations_controller.dart';
 import 'package:vitarca/features/health_sync/data/health_sync_providers.dart';
@@ -42,6 +46,7 @@ import 'package:vitarca/features/pdf_report/domain/pdf_report_service.dart';
 import 'package:vitarca/features/pdf_report/domain/unified_report_aggregator.dart';
 import 'package:vitarca/features/pdf_report/presentation/pdf_report_controller.dart';
 import 'package:vitarca/features/profiles/data/profile_providers.dart';
+import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 import 'package:vitarca/features/qr_transfer/data/qr_transfer_providers.dart';
 import 'package:vitarca/features/qr_transfer/presentation/qr_transfer_controller.dart';
@@ -80,7 +85,14 @@ Future<List<Override>> createAppOverrides() async {
   );
   final db = AppDatabase(executor);
 
-  return [
+  final fileStore = IoAutoBackupFileStore(
+    root: Directory(p.join(supportDir.path, 'auto-backup')),
+    staging: Directory(p.join(supportDir.path, 'auto-backup-staging')),
+  );
+  final dbPath = p.join(docsDir.path, 'vitarca.db');
+  final stagingPath = p.join(supportDir.path, 'auto-backup-staging');
+
+  final overrides = <Override>[
     appDatabaseProvider.overrideWithValue(db),
     secureKeyStoreProvider.overrideWithValue(keyStore),
     vaultKeyManagerProvider.overrideWithValue(vaultKeyManager),
@@ -181,18 +193,27 @@ Future<List<Override>> createAppOverrides() async {
         compressionCodec: ref.watch(compressionCodecProvider),
         matchRules: ref.watch(matchRuleServiceProvider),
         visits: ref.watch(visitPrepRepositoryProvider),
+        runHeavy: Isolate.run,
+        runInTransaction: db.transaction,
       ),
     ),
-    cloudBackupServicePortProvider.overrideWith((ref) {
-      final service = CloudBackupService(
-        encryptedBackupService: ref.watch(encryptedBackupServicePortProvider),
-        providers: {
-          CloudBackupBackend.googleDrive: ref.watch(googleDriveBackupProvider),
-          CloudBackupBackend.icloudDrive: ref.watch(icloudDriveBackupProvider),
+    autoBackupFileStoreProvider.overrideWithValue(fileStore),
+    autoBackupScopePortProvider.overrideWith(
+      (ref) => ref.watch(backupScopePortProvider),
+    ),
+    autoBackupServiceProvider.overrideWith((ref) {
+      final profiles = ref.watch(profileRepositoryProvider);
+      final service = AutoBackupService(
+        backups: ref.watch(encryptedBackupServicePortProvider),
+        files: ref.watch(autoBackupFileStoreProvider),
+        keyStore: ref.watch(secureKeyStoreProvider),
+        hasProfiles: () async {
+          final result = await profiles.listProfiles();
+          return result is Success<List<ProfileSummary>> &&
+              result.value.isNotEmpty;
         },
-        settingsStore: ref.watch(cloudBackupSettingsStoreProvider),
-        secureKeyStore: ref.watch(secureKeyStoreProvider),
-        networkStatusPort: ref.watch(networkStatusPortProvider),
+        changes: db.tableUpdates().map((_) {}),
+        enforceAndroidBudget: Platform.isAndroid,
       );
       ref.onDispose(service.dispose);
       return service;
@@ -245,6 +266,42 @@ Future<List<Override>> createAppOverrides() async {
       ),
     ),
   ];
+  final pendingRestore = await _readPendingRestore(overrides);
+  unawaited(_excludeFromBackup(dbPath, stagingPath));
+  return [
+    ...overrides,
+    initialPendingRestoreProvider.overrideWithValue(pendingRestore),
+  ];
+}
+
+/// Asks the auto-backup service whether a backup should be offered for
+/// restore. Any error yields null.
+Future<AutoBackupEntry?> _readPendingRestore(List<Override> overrides) async {
+  final container = ProviderContainer(overrides: overrides);
+  try {
+    return await container.read(autoBackupServiceProvider)?.pendingRestore();
+  } on Object {
+    return null;
+  } finally {
+    container.dispose();
+  }
+}
+
+/// Keeps the database and its journal files out of the operating system
+/// backup without delaying or failing app start.
+Future<void> _excludeFromBackup(String dbPath, String stagingPath) async {
+  try {
+    await Directory(stagingPath).create(recursive: true);
+    await MethodChannelBackupScopePort().excludeFromBackup([
+      dbPath,
+      '$dbPath-wal',
+      '$dbPath-shm',
+      '$dbPath-journal',
+      stagingPath,
+    ]);
+  } on Object {
+    return;
+  }
 }
 
 Future<LlmStructuredJsonGenerator?> _byokMatchModel(Ref ref) async {
