@@ -304,6 +304,98 @@ void main() {
     expect(secondDraft.observations, hasLength(2));
   });
 
+  test('a range typed for a lab test fills that test on the next report from the lab and asks for review', () async {
+    IngestedPdfDocument thyrocareStyle(String iron) => IngestedPdfDocument(
+      fileName: 'metro.pdf',
+      sha256: 'metro-$iron',
+      sizeBytes: 1,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: [
+            'Metro Diagnostics Lab',
+            'TEST NAME   TECHNOLOGY   VALUE   UNITS',
+            'SODIUM   I.S.E - INDIRECT   141.24   mmol/L',
+            'Bio. Ref. Interval. :',
+            'Adults: 136-145 mmol/l',
+            'IRON   PHOTOMETRY   $iron   ug/dL',
+            'Bio. Ref. Interval. :',
+            'Male : 65 - 175',
+            'Female : 50 - 170',
+          ].join('\n'),
+          blocks: const [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+    final pdfBytes = Uint8List.fromList(utf8.encode('%PDF-1.4\n'));
+    Future<ParsedReportDraft> extract(IngestedPdfDocument document) async {
+      final extracted = await workflow.runExtraction(
+        document: document,
+        pdfBytes: pdfBytes,
+      );
+      return (extracted
+              as Success<
+                ({IngestedPdfDocument document, ParsedReportDraft draft})
+              >)
+          .value
+          .draft;
+    }
+
+    final firstDocument = thyrocareStyle('73');
+    final first = await extract(firstDocument);
+    expect(first.observations, hasLength(2));
+    final iron = first.observations.last;
+    expect(iron.rawLabel, startsWith('IRON'));
+    expect((iron.refLow, iron.refHigh), (null, null));
+
+    final typedIron = workflow.applyUserEdit(
+      id: iron.id,
+      existing: iron,
+      input: ObservationEditInput(
+        rawLabel: iron.rawLabel,
+        numericValue: 73,
+        unit: 'ug/dL',
+        refLow: 65,
+        refHigh: 175,
+        rawReferenceText: '65 - 175',
+        sourcePage: 1,
+      ),
+    );
+    final committed = await workflow.commitReviewedImport(
+      patientId: 'p1',
+      pdfBytes: pdfBytes,
+      document: firstDocument,
+      reviewedDraft: first.copyWith(
+        observations: [first.observations.first, typedIron],
+      ),
+      retainPdf: false,
+    );
+    expect(
+      (committed as Success<CommittedReportImport>).value.templateLearned,
+      isTrue,
+    );
+
+    final second = await extract(thyrocareStyle('81'));
+
+    expect(second.strategyUsed, ExtractionStrategy.learnedTemplate);
+    expect(second.observations.map((o) => o.rawLabel), ['SODIUM', 'IRON']);
+    final sodium = second.observations.first;
+    expect((sodium.refLow, sodium.refHigh), (136, 145));
+    expect(sodium.needsReview, isFalse);
+    final rememberedIron = second.observations.last;
+    expect(rememberedIron.numericValue, 81);
+    expect((rememberedIron.refLow, rememberedIron.refHigh), (65, 175));
+    expect(rememberedIron.rawReferenceText, '65 - 175');
+    expect(rememberedIron.needsReview, isTrue);
+    expect(
+      rememberedIron.reviewReasons,
+      contains(ReportImportWorkflowService.rememberedRangeReason),
+    );
+  });
+
   test('respects per-import PDF retention overrides in both directions', () async {
     final pdfBytes = await _buildPipeLabPdf(
       vendorHeader: 'Quest Diagnostics',

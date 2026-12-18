@@ -93,15 +93,35 @@ class HeuristicReportExtractor implements ReportExtractor {
     int indexOffset = 0,
   }) {
     final observations = <ExtractedObservationDraft>[];
-    for (final line in _extractPageLines(page)) {
+    final lines = _extractPageLines(page);
+    for (var i = 0; i < lines.length; i++) {
       final parsed = _parseLine(
-        line,
+        lines[i],
         pageNumber: page.pageNumber,
         index: indexOffset + observations.length + 1,
       );
-      if (parsed != null) {
+      if (parsed == null) continue;
+      if (parsed.refLow != null ||
+          parsed.refHigh != null ||
+          parsed.rawReferenceText != null) {
         observations.add(parsed);
+        continue;
       }
+      final below = ReportTextUtils.rangeBelowRow(lines, i);
+      i += below?.consumed ?? 0;
+      observations.add(
+        below?.text == null
+            ? parsed
+            : parsed.copyWith(
+                refLow: below!.low,
+                refHigh: below.high,
+                rawReferenceText: below.text,
+                confidence: min(
+                  0.95,
+                  double.parse((parsed.confidence + 0.10).toStringAsFixed(2)),
+                ),
+              ),
+      );
     }
     return observations;
   }
@@ -199,6 +219,7 @@ class HeuristicReportExtractor implements ReportExtractor {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = _stripAbnormalFlag((numMatch.group(2) ?? '').trim());
       if (trailing.isNotEmpty && !_looksLikeRange(trailing)) {
+        if (!_looksLikeUnit(trailing)) return null;
         inlineUnit = trailing;
       }
     } else if (isCountRange) {
@@ -240,6 +261,10 @@ class HeuristicReportExtractor implements ReportExtractor {
     if (isCountRange && unit != null) {
       textValue = '$textValue $unit';
       unit = null;
+    }
+    if (isCountRange &&
+        ReportTextUtils.isUnitlessCountRange(textValue!, null)) {
+      return null;
     }
 
     if (unit == null &&
@@ -299,10 +324,12 @@ class HeuristicReportExtractor implements ReportExtractor {
     if (numMatch != null) {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = _stripAbnormalFlag((numMatch.group(2) ?? '').trim());
-      if (trailing.isNotEmpty && _looksLikeUnit(trailing)) {
+      if (trailing.isNotEmpty) {
+        if (!_looksLikeUnit(trailing)) return null;
         unit = trailing;
       }
     } else if (isCountRange) {
+      if (ReportTextUtils.isUnitlessCountRange(working, null)) return null;
       textValue = working;
     } else if (ReportTextUtils.isStatusText(working)) {
       textValue = _normalizeQualitative(working);
@@ -343,6 +370,7 @@ class HeuristicReportExtractor implements ReportExtractor {
     if (value == null || !_looksLikeUnit(rawUnit)) return null;
 
     final tail = (match.group(4) ?? '').trim();
+    if (ReportTextUtils.continuesBand(tail)) return null;
     final parsedRange = tail.isNotEmpty ? _parseReferenceRange(tail) : null;
 
     return _buildObservation(

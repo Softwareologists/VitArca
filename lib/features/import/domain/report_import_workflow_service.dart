@@ -52,6 +52,8 @@ class ReportImportWorkflowService {
 
   static const specimenUnclearReason = 'Specimen unclear';
 
+  static const rememberedRangeReason = 'Range from your earlier entry';
+
   static const scannedPagesUnreadableWarning =
       "This version can't read scanned pages. Enter those results by hand.";
 
@@ -115,7 +117,11 @@ class ReportImportWorkflowService {
             : extracted.error,
       );
     }
-    final rawDraft = (extracted as Success<ParsedReportDraft>).value;
+    final rawDraft = await layoutTemplateLearner.applyRememberedRanges(
+      document: effectiveDocument,
+      draft: (extracted as Success<ParsedReportDraft>).value,
+      reason: rememberedRangeReason,
+    );
     final kb = await _loadKnowledgeBase();
     final sectionedDraft = _applySections(rawDraft, effectiveDocument, kb);
     final matchedDraft = await _applyMatching(sectionedDraft, kb);

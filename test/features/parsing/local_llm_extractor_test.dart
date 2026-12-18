@@ -199,6 +199,28 @@ Let me know if you need anything else.
     expect(observation.rawReferenceText, equals('Adult (15-150)'));
   });
 
+  test('drops patient details, methods and interpretation bands the model returns as results', () {
+    final result = jsonParser.parseResponse(
+      rawOutput: '''
+{"observations": [
+  {"label": "Age/Gender", "numericValue": 34, "textValue": null, "unit": null},
+  {"label": "Method", "numericValue": 2021, "textValue": null, "unit": null},
+  {"label": "Borderline high", "numericValue": null, "textValue": "150 - 199", "unit": null},
+  {"label": "Hemoglobin", "numericValue": 14.2, "unit": "g/dL"},
+  {"label": "Pus cells", "numericValue": null, "textValue": "1-2", "unit": "/hpf"}
+]}
+''',
+      strategy: ExtractionStrategy.localLlm,
+      fallbackFileName: 'report.pdf',
+    );
+
+    final draft = (result as Success<ParsedReportDraft>).value;
+    expect(draft.observations.map((o) => o.rawLabel), [
+      'Hemoglobin',
+      'Pus cells',
+    ]);
+  });
+
   test('keeps a value with its unit and a parenthesised note that is not a range as text', () {
     final result = jsonParser.parseResponse(
       rawOutput: '''
