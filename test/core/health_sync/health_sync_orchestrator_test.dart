@@ -2,28 +2,29 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/health_sync/drift_health_sync_state_store.dart';
-import 'package:vitarca/core/health_sync/health_data_type.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
-import 'package:vitarca/core/health_sync/health_record.dart';
-import 'package:vitarca/core/health_sync/health_sync_models.dart';
-import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
-import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
-import 'package:vitarca/core/health_sync/health_sync_state_store.dart';
-import 'package:vitarca/core/normalization/metric_catalog.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/health_sync/drift_health_sync_state_store.dart';
+import 'package:phr/core/health_sync/health_data_type.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/health_sync/health_record.dart';
+import 'package:phr/core/health_sync/health_sync_models.dart';
+import 'package:phr/core/health_sync/health_sync_orchestrator.dart';
+import 'package:phr/core/health_sync/health_sync_preferences.dart';
+import 'package:phr/core/health_sync/health_sync_state_store.dart';
+import 'package:phr/core/normalization/metric_catalog.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
 
 import '../../support/fake_health_platform_adapter.dart';
 import '../../support/host_sqlcipher.dart';
@@ -69,7 +70,7 @@ void main() {
   }
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_health_sync_');
+    tempDir = await Directory.systemTemp.createTemp('phr_health_sync_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'sync.db')),
@@ -89,7 +90,7 @@ void main() {
           displayName: 'Profile $id',
           provenance: const SourceProvenance(
             sourceType: RecordSourceType.manual,
-            sourceName: 'VitArca',
+            sourceName: Brand.name,
           ),
         ),
       );
@@ -655,7 +656,7 @@ void main() {
         'p1',
       )) as Success<List<IndexedObservation>>).value.single;
       expect(stored.canonicalCode, 'hrv-rmssd');
-      expect(stored.observation.code.coding.first.system, 'urn:vitarca:metric');
+      expect(stored.observation.code.coding.first.system, 'urn:phr:metric');
       expect(
         stored.observation.code.coding.where(
           (c) => c.system == 'http://loinc.org',

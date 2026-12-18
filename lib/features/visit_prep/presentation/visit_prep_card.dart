@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:phr/core/theme/design_tokens.dart';
 
 /// The Overview card that opens the visit preparation.
 class VisitPrepCard extends StatelessWidget {

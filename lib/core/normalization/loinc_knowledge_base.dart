@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen.dart';
 
 /// How a LOINC term reports its result, from the `SCALE_TYP` axis.
 enum LoincValueKind {

@@ -1,8 +1,9 @@
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/theme/design_tokens.dart';
 
-enum VitArcaIllustrationKind {
+enum PhrIllustrationKind {
   onboardingVault('assets/illustrations/onboarding_vault.svg'),
   vaultLock('assets/illustrations/vault_lock.svg'),
   emptyReports('assets/illustrations/empty_reports.svg'),
@@ -10,16 +11,16 @@ enum VitArcaIllustrationKind {
   emptyTemplates('assets/illustrations/empty_templates.svg'),
   offlineQrBackup('assets/illustrations/offline_qr_backup.svg');
 
-  const VitArcaIllustrationKind(this.assetPath);
+  const PhrIllustrationKind(this.assetPath);
 
   final String assetPath;
 }
 
-class VitArcaLogo extends StatelessWidget {
-  const VitArcaLogo({
+class PhrLogo extends StatelessWidget {
+  const PhrLogo({
     super.key,
     this.size = 48,
-    this.semanticsLabel = 'VitArca logo',
+    this.semanticsLabel = '${Brand.name} logo',
   });
 
   final double size;
@@ -35,7 +36,7 @@ class VitArcaLogo extends StatelessWidget {
         : const Color(0xFFD8E7FA);
 
     return SvgPicture.asset(
-      'assets/branding/vitarca_logo.svg',
+      'assets/branding/phr_logo.svg',
       width: size,
       height: size,
       semanticsLabel: semanticsLabel,
@@ -48,11 +49,11 @@ class VitArcaLogo extends StatelessWidget {
   }
 }
 
-class VitArcaMark extends StatelessWidget {
-  const VitArcaMark({
+class PhrMark extends StatelessWidget {
+  const PhrMark({
     super.key,
     this.size = 32,
-    this.semanticsLabel = 'VitArca mark',
+    this.semanticsLabel = '${Brand.name} mark',
   });
 
   final double size;
@@ -61,7 +62,7 @@ class VitArcaMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SvgPicture.asset(
-      'assets/branding/vitarca_mark.svg',
+      'assets/branding/phr_mark.svg',
       width: size,
       height: size,
       semanticsLabel: semanticsLabel,
@@ -70,8 +71,8 @@ class VitArcaMark extends StatelessWidget {
   }
 }
 
-class VitArcaWordmark extends StatelessWidget {
-  const VitArcaWordmark({super.key, this.markSize = 28, this.fontSize = 18});
+class PhrWordmark extends StatelessWidget {
+  const PhrWordmark({super.key, this.markSize = 28, this.fontSize = 18});
 
   final double markSize;
   final double fontSize;
@@ -89,18 +90,18 @@ class VitArcaWordmark extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        VitArcaMark(size: markSize, semanticsLabel: null),
+        PhrMark(size: markSize, semanticsLabel: null),
         SizedBox(width: markSize * 0.28),
         Text.rich(
           TextSpan(
             style: baseStyle,
             children: [
               TextSpan(
-                text: 'Vit',
+                text: Brand.nameLead,
                 style: TextStyle(color: colors.onSurface),
               ),
               TextSpan(
-                text: 'Arca',
+                text: Brand.nameTail,
                 style: TextStyle(color: colors.primary),
               ),
             ],
@@ -111,15 +112,15 @@ class VitArcaWordmark extends StatelessWidget {
   }
 }
 
-class VitArcaIllustration extends StatelessWidget {
-  const VitArcaIllustration({
+class PhrIllustration extends StatelessWidget {
+  const PhrIllustration({
     super.key,
     required this.kind,
     this.height = 132,
     this.semanticsLabel,
   });
 
-  final VitArcaIllustrationKind kind;
+  final PhrIllustrationKind kind;
   final double height;
   final String? semanticsLabel;
 

@@ -1,14 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/core/widgets/status_banner.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_service.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/core/widgets/status_banner.dart';
+import 'package:phr/features/backup/domain/auto_backup_files.dart';
+import 'package:phr/features/backup/domain/auto_backup_service.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/presentation/auto_backup_controller.dart';
 
 /// Title of an earlier backup row: "Backup from 18 Dec 2026", or
 /// "Earlier backup" when the backup has no date.

@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_service.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/auto_backup_files.dart';
+import 'package:phr/features/backup/domain/auto_backup_service.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
 
 /// An in-memory [AutoBackupService] that records what the screen asked for.
 class FakeAutoBackupService extends Fake implements AutoBackupService {

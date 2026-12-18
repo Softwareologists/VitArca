@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/route_wrappers.dart';
-import 'package:vitarca/core/normalization/metric_resolver.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/features/import/domain/import_review_models.dart';
-import 'package:vitarca/features/import/presentation/observation_edit_form.dart';
-import 'package:vitarca/features/import/presentation/observation_review_card.dart';
-import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
-import 'package:vitarca/features/import/presentation/source_page_view.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/app/route_wrappers.dart';
+import 'package:phr/core/normalization/metric_resolver.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/features/import/domain/import_review_models.dart';
+import 'package:phr/features/import/presentation/observation_edit_form.dart';
+import 'package:phr/features/import/presentation/observation_review_card.dart';
+import 'package:phr/features/import/presentation/pdf_import_controller.dart';
+import 'package:phr/features/import/presentation/source_page_view.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
 
 /// Opens the Check page: the source page above the entry's fields, with
 /// Approve, Save and Previous / Next over the entries that need attention.

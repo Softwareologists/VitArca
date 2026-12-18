@@ -4,30 +4,31 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/health_sync/drift_health_sync_state_store.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
-import 'package:vitarca/core/health_sync/health_record.dart';
-import 'package:vitarca/core/health_sync/health_sync_models.dart';
-import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
-import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
-import 'package:vitarca/core/health_sync/health_sync_state_store.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/health_sync/data/health_connect_adapter.dart';
-import 'package:vitarca/features/health_sync/data/health_kit_adapter.dart';
-import 'package:vitarca/features/health_sync/data/unsupported_health_platform_adapter.dart';
-import 'package:vitarca/features/health_sync/domain/health_sync_service.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/health_sync/drift_health_sync_state_store.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/health_sync/health_record.dart';
+import 'package:phr/core/health_sync/health_sync_models.dart';
+import 'package:phr/core/health_sync/health_sync_orchestrator.dart';
+import 'package:phr/core/health_sync/health_sync_preferences.dart';
+import 'package:phr/core/health_sync/health_sync_state_store.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/health_sync/data/health_connect_adapter.dart';
+import 'package:phr/features/health_sync/data/health_kit_adapter.dart';
+import 'package:phr/features/health_sync/data/unsupported_health_platform_adapter.dart';
+import 'package:phr/features/health_sync/domain/health_sync_service.dart';
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
@@ -181,7 +182,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_adapters_');
+    tempDir = await Directory.systemTemp.createTemp('phr_adapters_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'adapters.db')),
@@ -200,7 +201,7 @@ void main() {
         displayName: 'Test Patient',
         provenance: SourceProvenance(
           sourceType: RecordSourceType.manual,
-          sourceName: 'VitArca',
+          sourceName: Brand.name,
         ),
       ),
     );
@@ -231,7 +232,7 @@ void main() {
 
       setUp(() {
         channel = MethodChannel(
-          'tech.softwareologists.vitarca/${platform.wireValue}_test',
+          'tech.softwareologists.phr/${platform.wireValue}_test',
         );
         host = _MockPlatformBridgeHost();
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -860,7 +861,7 @@ void main() {
         );
 
         final missingChannel = MethodChannel(
-          'tech.softwareologists.vitarca/${platform.wireValue}_missing',
+          'tech.softwareologists.phr/${platform.wireValue}_missing',
         );
         final missingAdapter = switch (platform) {
           HealthPlatform.healthConnect => HealthConnectAdapter(

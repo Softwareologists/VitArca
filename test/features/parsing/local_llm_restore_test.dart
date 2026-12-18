@@ -3,15 +3,15 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/parsing/data/parsing_providers.dart';
-import 'package:vitarca/features/parsing/domain/device_capability.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
-import 'package:vitarca/features/parsing/domain/parsing_pipeline.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/parsing/data/parsing_providers.dart';
+import 'package:phr/features/parsing/domain/device_capability.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/features/parsing/domain/parsing_pipeline.dart';
 
-const _channelName = 'tech.softwareologists.vitarca/local_llm';
+const _channelName = 'tech.softwareologists.phr/local_llm';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

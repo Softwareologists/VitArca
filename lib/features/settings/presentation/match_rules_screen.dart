@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/route_wrappers.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/normalization/match_rule_providers.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/app/route_wrappers.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/normalization/match_rule_providers.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/utils/result.dart';
 
 /// Lists the test name matches the user saved during import and lets them
 /// remove each one.

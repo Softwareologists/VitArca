@@ -1,5 +1,5 @@
 // Loads a real GGUF and checks that schema-constrained generation closes valid JSON.
-#include "vitarca_llm.h"
+#include "phr_llm.h"
 
 #include <chrono>
 #include <cstdio>

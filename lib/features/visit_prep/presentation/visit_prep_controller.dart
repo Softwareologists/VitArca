@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/explanations/domain/question_templates.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_share_port.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_service.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/explanations/domain/question_templates.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
+import 'package:phr/features/pdf_report/domain/pdf_share_port.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_service.dart';
 
 /// The app overrides these ports in app_dependencies.dart.
 final visitPrepRepositoryPortProvider = Provider<VisitPrepRepository>(

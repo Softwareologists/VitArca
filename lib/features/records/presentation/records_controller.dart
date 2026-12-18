@@ -1,13 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/fhir/fhir_port_providers.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_providers.dart';
-import 'package:vitarca/core/normalization/loinc_providers.dart';
-import 'package:vitarca/core/storage/attachment_store.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
-import 'package:vitarca/features/records/domain/records_models.dart';
-import 'package:vitarca/features/records/domain/report_deletion_service.dart';
-import 'package:vitarca/features/records/domain/records_service.dart';
+import 'package:phr/core/fhir/fhir_port_providers.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_providers.dart';
+import 'package:phr/core/normalization/loinc_providers.dart';
+import 'package:phr/core/storage/attachment_store.dart';
+import 'package:phr/features/ingestion/domain/pdf_engine.dart';
+import 'package:phr/features/records/domain/records_models.dart';
+import 'package:phr/features/records/domain/report_deletion_service.dart';
+import 'package:phr/features/records/domain/records_service.dart';
 
 final attachmentStorePortProvider = Provider<AttachmentStore?>((ref) => null);
 

@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/widgets/brand_graphics.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/presentation/profile_form.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/widgets/brand_graphics.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/presentation/profile_form.dart';
+import 'package:phr/features/profiles/presentation/profiles_controller.dart';
 
 class OnboardingProfileScreen extends ConsumerStatefulWidget {
   const OnboardingProfileScreen({super.key});
@@ -60,15 +61,15 @@ class _OnboardingProfileScreenState
                 children: [
                   const SizedBox(height: 8),
                   const Center(
-                    child: VitArcaIllustration(
-                      kind: VitArcaIllustrationKind.onboardingVault,
+                    child: PhrIllustration(
+                      kind: PhrIllustrationKind.onboardingVault,
                       height: 132,
-                      semanticsLabel: 'VitArca private health vault',
+                      semanticsLabel: '${Brand.name} private health vault',
                     ),
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'WELCOME TO VITARCA',
+                    'WELCOME TO PHR',
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: theme.colorScheme.primary,
                       letterSpacing: 0.8,

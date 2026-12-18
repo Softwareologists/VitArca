@@ -3,7 +3,7 @@ import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
+import 'package:phr/core/normalization/loinc_knowledge_base.dart';
 
 const loincNoticeAssetPath = 'assets/loinc/NOTICE.txt';
 

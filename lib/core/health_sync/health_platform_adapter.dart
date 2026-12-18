@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_record.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_record.dart';
+import 'package:phr/core/utils/result.dart';
 
 enum HealthPlatformAvailability {
   available,
@@ -54,6 +54,6 @@ abstract class HealthPlatformAdapter {
 
   Future<Result<HealthWriteResult>> write(HealthWriteRequest request);
 
-  /// Deletes records VitArca wrote earlier, matched by client record id.
+  /// Deletes records the app wrote earlier, matched by client record id.
   Future<Result<HealthDeleteResult>> delete(HealthDeleteRequest request);
 }

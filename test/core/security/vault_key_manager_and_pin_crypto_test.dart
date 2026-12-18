@@ -3,13 +3,13 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/security/biometric_auth_client.dart';
-import 'package:vitarca/core/security/method_channel_biometric_auth_client.dart';
-import 'package:vitarca/core/security/pin_crypto.dart';
-import 'package:vitarca/core/security/secure_key_store.dart';
-import 'package:vitarca/core/security/vault_key_manager.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/security/biometric_auth_client.dart';
+import 'package:phr/core/security/method_channel_biometric_auth_client.dart';
+import 'package:phr/core/security/pin_crypto.dart';
+import 'package:phr/core/security/secure_key_store.dart';
+import 'package:phr/core/security/vault_key_manager.dart';
+import 'package:phr/core/utils/result.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -19,7 +19,7 @@ void main() {
     late Directory tempDir;
 
     setUp(() async {
-      tempDir = await Directory.systemTemp.createTemp('vitarca_vkm_');
+      tempDir = await Directory.systemTemp.createTemp('phr_vkm_');
     });
 
     tearDown(() async {
@@ -140,7 +140,7 @@ void main() {
 
   group('MethodChannelBiometricAuthClient', () {
     const channel = MethodChannel(
-      'tech.softwareologists.vitarca/biometric_auth_test',
+      'tech.softwareologists.phr/biometric_auth_test',
     );
     late MethodChannelBiometricAuthClient client;
 
@@ -185,7 +185,7 @@ void main() {
       'maps MissingPluginException and PlatformException to PlatformFailure',
       () async {
         const missingChannel = MethodChannel(
-          'tech.softwareologists.vitarca/biometric_auth_missing',
+          'tech.softwareologists.phr/biometric_auth_missing',
         );
         final missingClient = MethodChannelBiometricAuthClient(
           channel: missingChannel,

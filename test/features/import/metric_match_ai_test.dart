@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/normalization/metric_resolver.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/import/domain/metric_match_ai.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/normalization/metric_resolver.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/import/domain/metric_match_ai.dart';
 
 MetricMatchAiAdvisor _replying(String reply) => MetricMatchAiAdvisor(
   generator: () async =>

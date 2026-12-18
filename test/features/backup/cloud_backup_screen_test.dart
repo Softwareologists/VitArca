@@ -4,12 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
-import 'package:vitarca/features/backup/presentation/cloud_backup_screen.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/auto_backup_files.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/presentation/auto_backup_controller.dart';
+import 'package:phr/features/backup/presentation/cloud_backup_screen.dart';
 
 import '../../support/fake_auto_backup_service.dart';
 
@@ -25,7 +26,7 @@ const _summary = BackupRestoreSummary(
 );
 
 final _earlier = AutoBackupEntry(
-  path: '/b/vitarca-earlier-1.vabackup',
+  path: '/b/${Brand.fileSlug}-earlier-1.phrbackup',
   createdAt: DateTime(2026, 12, 18, 12),
   sizeBytes: 100,
 );
@@ -93,7 +94,7 @@ void main() {
     final service = FakeAutoBackupService(
       passphraseSet: true,
       current: const AutoBackupEntry(
-        path: '/b/vitarca.vabackup',
+        path: '/b/${Brand.fileSlug}.phrbackup',
         createdAt: null,
         sizeBytes: 10,
       ),

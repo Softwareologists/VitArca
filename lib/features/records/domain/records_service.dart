@@ -1,17 +1,17 @@
 import 'dart:typed_data';
 
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
-import 'package:vitarca/core/normalization/clinical_panel_order.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/storage/attachment_store.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
-import 'package:vitarca/features/records/domain/records_models.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/loinc_knowledge_base.dart';
+import 'package:phr/core/normalization/clinical_panel_order.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/storage/attachment_store.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/ingestion/domain/pdf_engine.dart';
+import 'package:phr/features/records/domain/records_models.dart';
 
 class RecordsService {
   RecordsService({

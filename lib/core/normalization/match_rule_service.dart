@@ -1,11 +1,11 @@
 import 'dart:math';
 
-import 'package:vitarca/core/normalization/match_rule_repository.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/metric_resolver.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/normalization/match_rule_repository.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/metric_resolver.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/utils/result.dart';
 
 typedef LabelReindexer = Future<Result<int>> Function({
   String? normalizedLabel,

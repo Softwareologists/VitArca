@@ -4,7 +4,7 @@ import 'dart:async';
 /// finds the token through the zone, so the extraction code in between
 /// needs no extra parameter.
 class LlmCancelToken {
-  static const Symbol _zoneKey = #vitarcaLlmCancelToken;
+  static const Symbol _zoneKey = #phrLlmCancelToken;
 
   final List<void Function()> _listeners = [];
   bool _cancelled = false;

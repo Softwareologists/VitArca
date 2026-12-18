@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/features/parsing/domain/ai_model_prompt_policy.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
-import 'package:vitarca/features/parsing/presentation/model_download_choice_sheet.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/features/parsing/domain/ai_model_prompt_policy.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/presentation/ai_model_prompt_controller.dart';
+import 'package:phr/features/parsing/presentation/model_download_choice_sheet.dart';
 
 class AiModelPromptScreen extends ConsumerStatefulWidget {
   const AiModelPromptScreen({super.key});
@@ -57,7 +58,7 @@ class _AiModelPromptScreenState extends ConsumerState<AiModelPromptScreen> {
                         ),
                         const SizedBox(height: 12),
                         const Text(
-                          'VitArca can download an AI model that reads lab '
+                          '${Brand.name} can download an AI model that reads lab '
                           'reports without sending them anywhere. Recommended '
                           'for this phone:',
                         ),

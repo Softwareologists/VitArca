@@ -1,15 +1,15 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/explanations/domain/lab_test_knowledge.dart';
-import 'package:vitarca/features/insights/domain/cycle_sensitive_tests.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
-import 'package:vitarca/features/insights/domain/health_insights_service.dart';
-import 'package:vitarca/features/insights/domain/home_readings.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/explanations/domain/lab_test_knowledge.dart';
+import 'package:phr/features/insights/domain/cycle_sensitive_tests.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
+import 'package:phr/features/insights/domain/health_insights_service.dart';
+import 'package:phr/features/insights/domain/home_readings.dart';
 
 const List<String> _monthNames = [
   'Jan',

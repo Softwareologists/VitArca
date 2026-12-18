@@ -1,14 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
-import 'package:vitarca/core/health_sync/health_sync_models.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/core/widgets/section_header.dart';
-import 'package:vitarca/features/health_sync/domain/health_sync_service.dart';
-import 'package:vitarca/features/health_sync/presentation/health_sync_controller.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/health_sync/health_sync_models.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/core/widgets/section_header.dart';
+import 'package:phr/features/health_sync/domain/health_sync_service.dart';
+import 'package:phr/features/health_sync/presentation/health_sync_controller.dart';
 
 class HealthSyncScreen extends ConsumerStatefulWidget {
   const HealthSyncScreen({
@@ -499,7 +500,7 @@ class _DegradedGuidanceCard extends StatelessWidget {
         '${platform.displayName} is not installed on this device. Install '
             '${platform.displayName} from the app store to sync vitals and activity.',
       HealthPlatformAvailability.updateRequired =>
-        '${platform.displayName} needs an update before VitArca can sync '
+        '${platform.displayName} needs an update before ${Brand.name} can sync '
             'health metrics.',
       HealthPlatformAvailability.unsupported =>
         '${platform.displayName} is unavailable on this device.',
@@ -613,7 +614,7 @@ class _MetricSyncTile extends StatelessWidget {
               child: Text(
                 'No new data from Apple Health. If you expected some, check '
                 'that reading is allowed in Settings > Health > Data Access & '
-                'Devices > VitArca.',
+                'Devices > ${Brand.name}.',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: clinical.reviewFg,
                 ),

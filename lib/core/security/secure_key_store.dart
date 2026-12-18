@@ -1,4 +1,4 @@
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/utils/result.dart';
 
 abstract class SecureKeyStore {
   Future<Result<String?>> read(String key);

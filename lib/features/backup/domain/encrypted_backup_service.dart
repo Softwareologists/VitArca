@@ -3,19 +3,20 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/normalization/match_rule_service.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/security/aes_256_gcm.dart';
-import 'package:vitarca/core/security/pbkdf2.dart';
-import 'package:vitarca/core/storage/attachment_store.dart';
-import 'package:vitarca/core/storage/compression_codec.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/normalization/match_rule_service.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/security/aes_256_gcm.dart';
+import 'package:phr/core/security/pbkdf2.dart';
+import 'package:phr/core/storage/attachment_store.dart';
+import 'package:phr/core/storage/compression_codec.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/domain/fhir_bundle_service.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_models.dart';
 
 class EncryptedBackupService {
   EncryptedBackupService({
@@ -92,7 +93,9 @@ class EncryptedBackupService {
     for (var i = 0; i < _magicBytes.length; i++) {
       if (archiveBytes[i] != _magicBytes[i]) {
         return const Failure(
-          ValidationFailure('Selected file is not a valid VitArca backup.'),
+          ValidationFailure(
+            'Selected file is not a valid ${Brand.name} backup.',
+          ),
         );
       }
     }
@@ -244,8 +247,7 @@ class EncryptedBackupService {
       'bundle': bundle.toJson(),
       'attachments': attachments.map((a) => a.toJson()).toList(),
       if (rules.isNotEmpty) 'matchRules': matchRulesToConceptMap(rules),
-      if (visits.isNotEmpty)
-        'vitarcaVisits': [for (final v in visits) v.toJson()],
+      if (visits.isNotEmpty) 'phrVisits': [for (final v in visits) v.toJson()],
     };
     final payloadBytes = await _encodeInBackground(payloadMap);
 
@@ -472,7 +474,7 @@ class EncryptedBackupService {
       }
 
       final restoredVisits = await _restoreVisits(
-        payload['vitarcaVisits'],
+        payload['phrVisits'],
         bundle: bundle,
         mode: mode,
       );

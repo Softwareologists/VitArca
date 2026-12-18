@@ -1,0 +1,7 @@
+VitArca is now WellStrand, with a new name and icon.
+
+WellStrand installs as a new app and starts with an empty vault. It cannot restore VitArca backups, so import your lab reports again.
+
+• Import lab report PDFs and check every result before it is saved. An optional on-device AI model helps read reports.
+• Follow each test over time and prepare for doctor visits.
+• See lab results next to Health Connect data.

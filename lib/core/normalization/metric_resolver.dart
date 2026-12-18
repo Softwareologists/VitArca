@@ -1,10 +1,10 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/metric_catalog.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/normalization/loinc_knowledge_base.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/metric_catalog.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/utils/result.dart';
 
 /// The matching step that produced a match or a suggestion.
 enum MatchTier { rule, overlay, loinc, fuzzy, ai }

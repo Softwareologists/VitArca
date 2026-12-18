@@ -1,10 +1,10 @@
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
-import 'package:vitarca/features/insights/domain/home_readings.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
+import 'package:phr/features/insights/domain/home_readings.dart';
 
 enum _DayRule { mean, sum, latest, sessions }
 

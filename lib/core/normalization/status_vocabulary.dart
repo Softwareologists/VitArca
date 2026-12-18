@@ -1,5 +1,5 @@
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen.dart';
 
 /// A family of printed result words that share an order, such as dipstick
 /// grades. [reactivity] and [descriptive] terms have no order.

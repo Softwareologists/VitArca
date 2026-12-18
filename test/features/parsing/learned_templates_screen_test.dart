@@ -3,15 +3,15 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
-import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
-import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
-import 'package:vitarca/features/parsing/presentation/learned_templates_screen.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:phr/features/parsing/domain/layout_template_models.dart';
+import 'package:phr/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:phr/features/parsing/presentation/learned_templates_screen.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -25,7 +25,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_tpl_ui_');
+    tempDir = await Directory.systemTemp.createTemp('phr_tpl_ui_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'templates_ui.db')),
@@ -47,7 +47,7 @@ void main() {
   });
 
   Widget buildTestApp() {
-    return VitArcaProviderScope(
+    return PhrProviderScope(
       overrides: [
         layoutTemplateRepositoryPortProvider.overrideWithValue(repository),
       ],

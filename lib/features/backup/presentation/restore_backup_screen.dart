@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/presentation/auto_backup_controller.dart';
 
 /// First-launch prompt that offers to restore the auto-backup found on a new
 /// phone. [onRestored] runs after a successful restore, before the prompt is

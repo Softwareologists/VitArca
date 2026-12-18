@@ -2,22 +2,22 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/health_sync/health_data_type.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
-import 'package:vitarca/core/health_sync/health_record.dart';
-import 'package:vitarca/core/health_sync/health_record_deduplicator.dart';
-import 'package:vitarca/core/health_sync/health_record_mapper.dart';
-import 'package:vitarca/core/health_sync/health_sync_models.dart';
-import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
-import 'package:vitarca/core/health_sync/health_sync_state_store.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/health_sync/health_data_type.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/health_sync/health_record.dart';
+import 'package:phr/core/health_sync/health_record_deduplicator.dart';
+import 'package:phr/core/health_sync/health_record_mapper.dart';
+import 'package:phr/core/health_sync/health_sync_models.dart';
+import 'package:phr/core/health_sync/health_sync_preferences.dart';
+import 'package:phr/core/health_sync/health_sync_state_store.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/utils/result.dart';
 
 class HealthSyncOrchestrator {
   HealthSyncOrchestrator({
@@ -550,7 +550,7 @@ class HealthSyncOrchestrator {
     );
   }
 
-  /// Counts how many of [observationIds] VitArca has written to [platform]
+  /// Counts how many of [observationIds] the app has written to [platform]
   /// for [profileId].
   Future<Result<int>> exportedCopyCount({
     required HealthPlatform platform,
@@ -569,7 +569,7 @@ class HealthSyncOrchestrator {
     return Success(count);
   }
 
-  /// Deletes the platform copies VitArca wrote for [observations], which the
+  /// Deletes the platform copies the app wrote for [observations], which the
   /// caller has already removed locally. Copies the platform does not confirm
   /// as deleted go to the key's pending list, which [sync] retries before it
   /// imports.

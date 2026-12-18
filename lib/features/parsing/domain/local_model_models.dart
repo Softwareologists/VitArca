@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/utils/result.dart';
 
 enum ModelRamTier { ultraLight, lightweight, balanced, highCapacity, flagship }
 

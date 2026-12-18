@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/normalization/status_vocabulary.dart';
+import 'package:phr/core/normalization/status_vocabulary.dart';
 
 void main() {
   test('parses printed statuses onto their scales', () {

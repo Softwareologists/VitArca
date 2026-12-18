@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/compression_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/compression_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
 
 final compressionCodecProvider = Provider<CompressionCodec>(
   (ref) => ZstdCompressionCodec(),

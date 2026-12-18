@@ -6,53 +6,54 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/insight_slots.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/features/insights/domain/health_insights_service.dart';
-import 'package:vitarca/features/insights/presentation/insights_controller.dart';
-import 'package:vitarca/features/records/domain/records_models.dart';
+import 'package:phr/app/insight_slots.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/features/insights/domain/health_insights_service.dart';
+import 'package:phr/features/insights/presentation/insights_controller.dart';
+import 'package:phr/features/records/domain/records_models.dart';
 
 import '../../support/explanation_overrides.dart';
 
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
-import 'package:vitarca/core/normalization/match_rule_providers.dart';
-import 'package:vitarca/core/normalization/match_rule_repository.dart';
-import 'package:vitarca/core/normalization/match_rule_service.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/metric_resolver.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/import/domain/import_review_models.dart';
-import 'package:vitarca/features/import/domain/metric_match_ai.dart';
-import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
-import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
-import 'package:vitarca/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_file_picker.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_ingestion_service.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
-import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
-import 'package:vitarca/features/parsing/domain/draft_to_fhir_mapper.dart';
-import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
-import 'package:vitarca/features/parsing/domain/heuristic_report_extractor.dart';
-import 'package:vitarca/features/parsing/domain/layout_fingerprinter.dart';
-import 'package:vitarca/features/parsing/domain/layout_template_learner.dart';
-import 'package:vitarca/features/parsing/domain/learned_template_extractor.dart';
-import 'package:vitarca/features/parsing/domain/llm_page_extraction_runner.dart';
-import 'package:vitarca/features/parsing/domain/ocr_engine.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
-import 'package:vitarca/features/parsing/domain/parsing_pipeline.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/loinc_knowledge_base.dart';
+import 'package:phr/core/normalization/match_rule_providers.dart';
+import 'package:phr/core/normalization/match_rule_repository.dart';
+import 'package:phr/core/normalization/match_rule_service.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/metric_resolver.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/import/domain/import_review_models.dart';
+import 'package:phr/features/import/domain/metric_match_ai.dart';
+import 'package:phr/features/import/domain/report_import_workflow_service.dart';
+import 'package:phr/features/import/presentation/pdf_import_controller.dart';
+import 'package:phr/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/ingestion/domain/pdf_file_picker.dart';
+import 'package:phr/features/ingestion/domain/pdf_ingestion_service.dart';
+import 'package:phr/features/ingestion/domain/pdf_retention_policy.dart';
+import 'package:phr/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:phr/features/parsing/domain/draft_to_fhir_mapper.dart';
+import 'package:phr/features/parsing/domain/layout_template_models.dart';
+import 'package:phr/features/parsing/domain/heuristic_report_extractor.dart';
+import 'package:phr/features/parsing/domain/layout_fingerprinter.dart';
+import 'package:phr/features/parsing/domain/layout_template_learner.dart';
+import 'package:phr/features/parsing/domain/learned_template_extractor.dart';
+import 'package:phr/features/parsing/domain/llm_page_extraction_runner.dart';
+import 'package:phr/features/parsing/domain/ocr_engine.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/features/parsing/domain/parsing_pipeline.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdf/pdf.dart' as pw_pdf;
 import 'package:pdf/widgets.dart' as pw;
@@ -84,7 +85,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_import_wf_');
+    tempDir = await Directory.systemTemp.createTemp('phr_import_wf_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'import_wf.db')),
@@ -150,7 +151,7 @@ void main() {
         displayName: 'Priya Sharma',
         provenance: SourceProvenance(
           sourceType: RecordSourceType.manual,
-          sourceName: 'VitArca',
+          sourceName: Brand.name,
         ),
       ),
     );

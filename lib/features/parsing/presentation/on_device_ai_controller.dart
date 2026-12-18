@@ -1,14 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
-import 'package:vitarca/features/parsing/domain/model_download.dart';
-import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
-import 'package:vitarca/features/parsing/presentation/model_download_choice_sheet.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/local_llm_extractor.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/model_compatibility_evaluator.dart';
+import 'package:phr/features/parsing/domain/model_download.dart';
+import 'package:phr/features/parsing/presentation/ai_model_prompt_controller.dart';
+import 'package:phr/features/parsing/presentation/model_download_choice_sheet.dart';
 
 /// Loads the device recommendation fresh, so installs and deletes show up.
 final onDeviceAiRecommendationPortProvider =

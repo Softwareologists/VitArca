@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/features/backup/data/method_channel_backup_scope_port.dart';
+import 'package:phr/features/backup/data/method_channel_backup_scope_port.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const channel = MethodChannel('tech.softwareologists.vitarca/backup_scope');
+  const channel = MethodChannel('tech.softwareologists.phr/backup_scope');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 

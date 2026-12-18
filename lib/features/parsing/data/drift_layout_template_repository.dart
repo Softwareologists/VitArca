@@ -1,10 +1,10 @@
 import 'package:drift/drift.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/layout_fingerprinter.dart';
-import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/layout_fingerprinter.dart';
+import 'package:phr/features/parsing/domain/layout_template_models.dart';
 
 class DriftLayoutTemplateRepository implements LayoutTemplateRepository {
   const DriftLayoutTemplateRepository({

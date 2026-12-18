@@ -1,14 +1,14 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/metric_catalog.dart';
-import 'package:vitarca/core/normalization/section_classifier.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/normalization/status_interpretation.dart';
-import 'package:vitarca/core/normalization/ucum_converter.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/metric_catalog.dart';
+import 'package:phr/core/normalization/section_classifier.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/status_interpretation.dart';
+import 'package:phr/core/normalization/ucum_converter.dart';
+import 'package:phr/core/utils/result.dart';
 
 enum ValueNormalizationStatus {
   normalized('normalized'),
@@ -179,7 +179,7 @@ class MetricNormalizer {
   static const String loincSystem = 'http://loinc.org';
 
   /// Code system for catalog metrics that have no published LOINC code.
-  static const String localMetricSystem = 'urn:vitarca:metric';
+  static const String localMetricSystem = 'urn:phr:metric';
 
   /// The user's test name match rules; they win over every built-in match.
   final MatchRuleBook matchRules;

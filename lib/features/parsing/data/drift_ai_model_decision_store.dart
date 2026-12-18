@@ -1,7 +1,7 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/ai_model_prompt_policy.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/ai_model_prompt_policy.dart';
 
 class DriftAiModelDecisionStore implements AiModelDecisionStore {
   const DriftAiModelDecisionStore(this._db);

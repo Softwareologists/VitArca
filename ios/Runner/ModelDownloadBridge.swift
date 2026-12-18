@@ -7,13 +7,13 @@ import os
 /// hashes or activates the file; Dart does that. Logs carry the model id and byte counts, never
 /// the URL.
 final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownloadDelegate {
-  static let sessionIdentifier = "tech.softwareologists.vitarca.model-download"
-  private static let defaultsPrefix = "tech.softwareologists.vitarca.model_download."
-  private static let resumePolicyPrefix = "tech.softwareologists.vitarca.model_download.resumePolicy."
-  private static let activePolicyPrefix = "tech.softwareologists.vitarca.model_download.activePolicy."
-  private static let resumePrefix = "tech.softwareologists.vitarca.model_download.resume."
+  static let sessionIdentifier = "tech.softwareologists.phr.model-download"
+  private static let defaultsPrefix = "tech.softwareologists.phr.model_download."
+  private static let resumePolicyPrefix = "tech.softwareologists.phr.model_download.resumePolicy."
+  private static let activePolicyPrefix = "tech.softwareologists.phr.model_download.activePolicy."
+  private static let resumePrefix = "tech.softwareologists.phr.model_download.resume."
 
-  private let logger = Logger(subsystem: "tech.softwareologists.vitarca", category: "VitArcaLlm")
+  private let logger = Logger(subsystem: "tech.softwareologists.phr", category: "PhrLlm")
   private let defaults = UserDefaults.standard
   private var eventSink: FlutterEventSink?
   private var backgroundCompletionHandler: (() -> Void)?

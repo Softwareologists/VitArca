@@ -1,4 +1,4 @@
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
 
 enum HealthPlatform {
   healthConnect(

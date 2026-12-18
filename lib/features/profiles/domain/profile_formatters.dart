@@ -1,4 +1,4 @@
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
 
 String formatProfileMetaLine(ProfileSummary profile, {DateTime? now}) {
   final parts = <String>[];

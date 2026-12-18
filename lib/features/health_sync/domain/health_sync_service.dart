@@ -1,11 +1,11 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
-import 'package:vitarca/core/health_sync/health_sync_models.dart';
-import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
-import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/health_sync/health_sync_models.dart';
+import 'package:phr/core/health_sync/health_sync_orchestrator.dart';
+import 'package:phr/core/health_sync/health_sync_preferences.dart';
+import 'package:phr/core/utils/result.dart';
 
 class HealthSyncTypeStatus extends Equatable {
   const HealthSyncTypeStatus({

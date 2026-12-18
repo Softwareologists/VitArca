@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord

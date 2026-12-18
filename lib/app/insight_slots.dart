@@ -1,15 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/features/explanations/presentation/report_explanation_section.dart';
-import 'package:vitarca/features/insights/domain/cycle_sensitive_tests.dart';
-import 'package:vitarca/features/insights/presentation/around_this_test_card.dart';
-import 'package:vitarca/features/insights/presentation/compare_with_chips.dart';
-import 'package:vitarca/features/insights/presentation/hba1c_comparison_card.dart';
-import 'package:vitarca/features/insights/presentation/insights_controller.dart';
-import 'package:vitarca/features/insights/presentation/lab_change_context_section.dart';
-import 'package:vitarca/features/records/domain/records_models.dart';
-import 'package:vitarca/features/trends/presentation/metric_trend_detail_screen.dart';
-import 'package:vitarca/features/trends/presentation/trend_line_chart.dart';
+import 'package:phr/features/explanations/presentation/report_explanation_section.dart';
+import 'package:phr/features/insights/domain/cycle_sensitive_tests.dart';
+import 'package:phr/features/insights/presentation/around_this_test_card.dart';
+import 'package:phr/features/insights/presentation/compare_with_chips.dart';
+import 'package:phr/features/insights/presentation/hba1c_comparison_card.dart';
+import 'package:phr/features/insights/presentation/insights_controller.dart';
+import 'package:phr/features/insights/presentation/lab_change_context_section.dart';
+import 'package:phr/features/records/domain/records_models.dart';
+import 'package:phr/features/trends/presentation/metric_trend_detail_screen.dart';
+import 'package:phr/features/trends/presentation/trend_line_chart.dart';
 
 /// Wires the insights and explanations widgets into the records and trends
 /// screens, which may not import another feature's presentation files.

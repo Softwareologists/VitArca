@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/widgets/brand_graphics.dart';
-import 'package:vitarca/core/widgets/clinical_status_badge.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/records/domain/records_models.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/widgets/brand_graphics.dart';
+import 'package:phr/core/widgets/clinical_status_badge.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/records/domain/records_models.dart';
 
 class RecordsScreen extends StatefulWidget {
   const RecordsScreen({
@@ -344,8 +344,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const VitArcaIllustration(
-                            kind: VitArcaIllustrationKind.emptyReports,
+                          const PhrIllustration(
+                            kind: PhrIllustrationKind.emptyReports,
                             height: 132,
                             semanticsLabel: 'No medical records yet',
                           ),

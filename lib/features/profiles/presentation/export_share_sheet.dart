@@ -3,16 +3,15 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/utils/formatters.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/backup_file_port.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/utils/formatters.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/backup_file_port.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
 
-export 'package:vitarca/features/backup/domain/backup_models.dart'
-    show ExportScope;
+export 'package:phr/features/backup/domain/backup_models.dart' show ExportScope;
 
 Future<void> showExportShareSheet(
   BuildContext context, {

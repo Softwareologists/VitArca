@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/features/insights/presentation/insights_controller.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/features/insights/presentation/insights_controller.dart';
 
 final HealthDataTypeRegistry _registry = HealthDataTypeRegistry.standard();
 

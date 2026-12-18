@@ -5,48 +5,49 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/app_version.dart';
-import 'package:vitarca/app/insight_slots.dart';
-import 'package:vitarca/core/licenses/third_party_licenses.dart';
-import 'package:vitarca/core/normalization/loinc_providers.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/core/widgets/brand_graphics.dart';
-import 'package:vitarca/features/backup/data/backup_providers.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_prompt_store.dart';
-import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
-import 'package:vitarca/features/backup/presentation/backup_controller.dart';
-import 'package:vitarca/features/backup/presentation/backup_restore_screen.dart';
-import 'package:vitarca/features/backup/presentation/cloud_backup_screen.dart';
-import 'package:vitarca/features/backup/presentation/restore_backup_screen.dart';
-import 'package:vitarca/features/health_sync/presentation/health_sync_screen.dart';
-import 'package:vitarca/features/import/domain/import_review_models.dart';
-import 'package:vitarca/features/import/presentation/pdf_import_review_screen.dart';
-import 'package:vitarca/features/parsing/data/ocr_engine_factory.dart';
-import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
-import 'package:vitarca/features/pdf_report/presentation/pdf_report_screen.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/presentation/export_share_sheet.dart';
-import 'package:vitarca/features/explanations/presentation/result_explanation_sheet.dart';
-import 'package:vitarca/features/insights/presentation/insights_controller.dart';
-import 'package:vitarca/features/visit_prep/presentation/visit_prep_card.dart';
-import 'package:vitarca/features/visit_prep/presentation/visit_prep_screen.dart';
-import 'package:vitarca/features/profiles/presentation/profile_switcher_sheet.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
-import 'package:vitarca/features/qr_transfer/presentation/qr_receive_screen.dart';
-import 'package:vitarca/features/qr_transfer/presentation/qr_send_screen.dart';
-import 'package:vitarca/features/records/domain/records_models.dart';
-import 'package:vitarca/features/records/presentation/overview_screen.dart';
-import 'package:vitarca/features/records/presentation/records_controller.dart';
-import 'package:vitarca/features/records/presentation/records_screen.dart';
-import 'package:vitarca/features/records/presentation/report_detail_screen.dart';
-import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
-import 'package:vitarca/features/settings/presentation/settings_screen.dart';
-import 'package:vitarca/features/trends/domain/trend_models.dart';
-import 'package:vitarca/features/trends/presentation/metric_trend_detail_screen.dart';
-import 'package:vitarca/features/trends/presentation/trends_controller.dart';
-import 'package:vitarca/features/trends/presentation/trends_screen.dart';
+import 'package:phr/app/app_version.dart';
+import 'package:phr/app/insight_slots.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/licenses/third_party_licenses.dart';
+import 'package:phr/core/normalization/loinc_providers.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/core/widgets/brand_graphics.dart';
+import 'package:phr/features/backup/data/backup_providers.dart';
+import 'package:phr/features/backup/domain/auto_backup_prompt_store.dart';
+import 'package:phr/features/backup/presentation/auto_backup_controller.dart';
+import 'package:phr/features/backup/presentation/backup_controller.dart';
+import 'package:phr/features/backup/presentation/backup_restore_screen.dart';
+import 'package:phr/features/backup/presentation/cloud_backup_screen.dart';
+import 'package:phr/features/backup/presentation/restore_backup_screen.dart';
+import 'package:phr/features/health_sync/presentation/health_sync_screen.dart';
+import 'package:phr/features/import/domain/import_review_models.dart';
+import 'package:phr/features/import/presentation/pdf_import_review_screen.dart';
+import 'package:phr/features/parsing/data/ocr_engine_factory.dart';
+import 'package:phr/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:phr/features/pdf_report/presentation/pdf_report_screen.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/presentation/export_share_sheet.dart';
+import 'package:phr/features/explanations/presentation/result_explanation_sheet.dart';
+import 'package:phr/features/insights/presentation/insights_controller.dart';
+import 'package:phr/features/visit_prep/presentation/visit_prep_card.dart';
+import 'package:phr/features/visit_prep/presentation/visit_prep_screen.dart';
+import 'package:phr/features/profiles/presentation/profile_switcher_sheet.dart';
+import 'package:phr/features/profiles/presentation/profiles_controller.dart';
+import 'package:phr/features/qr_transfer/presentation/qr_receive_screen.dart';
+import 'package:phr/features/qr_transfer/presentation/qr_send_screen.dart';
+import 'package:phr/features/records/domain/records_models.dart';
+import 'package:phr/features/records/presentation/overview_screen.dart';
+import 'package:phr/features/records/presentation/records_controller.dart';
+import 'package:phr/features/records/presentation/records_screen.dart';
+import 'package:phr/features/records/presentation/report_detail_screen.dart';
+import 'package:phr/features/security/presentation/app_lock_controller.dart';
+import 'package:phr/features/settings/presentation/settings_screen.dart';
+import 'package:phr/features/trends/domain/trend_models.dart';
+import 'package:phr/features/trends/presentation/metric_trend_detail_screen.dart';
+import 'package:phr/features/trends/presentation/trends_controller.dart';
+import 'package:phr/features/trends/presentation/trends_screen.dart';
 
 Future<void> refreshAfterHealthDataImport(WidgetRef ref) async {
   await ref.read(profilesControllerProvider.notifier).refresh();
@@ -526,11 +527,11 @@ class SettingsTab extends ConsumerWidget {
         ensureThirdPartyLicensesRegistered(buildLicenses: ocrEngineLicenses);
         showLicensePage(
           context: context,
-          applicationName: 'VitArca',
+          applicationName: Brand.name,
           applicationVersion: appVersion,
           applicationIcon: const Padding(
             padding: EdgeInsets.all(8),
-            child: VitArcaMark(size: 48),
+            child: PhrMark(size: 48),
           ),
         );
       },

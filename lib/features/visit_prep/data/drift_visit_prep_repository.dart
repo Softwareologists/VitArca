@@ -1,10 +1,10 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_models.dart';
 
 class DriftVisitPrepRepository implements VisitPrepRepository {
   DriftVisitPrepRepository(this._db, {DateTime Function()? now})

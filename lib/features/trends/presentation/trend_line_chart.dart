@@ -3,9 +3,9 @@ import 'dart:ui' as ui;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/features/trends/domain/trend_models.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/features/trends/domain/trend_models.dart';
 
 class TrendSparkline extends StatelessWidget {
   const TrendSparkline({super.key, required this.points, this.stepped = false});

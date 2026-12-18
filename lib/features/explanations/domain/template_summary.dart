@@ -1,4 +1,5 @@
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
 
 String _list(List<String> items) {
   if (items.length < 2) return items.join();
@@ -34,5 +35,5 @@ String templateReportSummary(ReportFacts facts) {
 }
 
 const String explanationDisclaimer =
-    'VitArca explains your results in plain words. It doesn\'t give medical '
+    '${Brand.name} explains your results in plain words. It doesn\'t give medical '
     'advice. Talk to your doctor about what your results mean for you.';

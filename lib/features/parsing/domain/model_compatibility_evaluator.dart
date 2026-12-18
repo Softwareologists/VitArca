@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/feature_flags.dart';
-import 'package:vitarca/features/parsing/domain/device_capability.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:phr/core/feature_flags.dart';
+import 'package:phr/features/parsing/domain/device_capability.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
 
 enum ModelCompatibilityStatus { recommended, supported, unsupported }
 

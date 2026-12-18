@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -36,23 +36,23 @@ import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
-        private const val DEVICE_CAPABILITY_CHANNEL = "tech.softwareologists.vitarca/device_capability"
-        private const val PDF_PICKER_CHANNEL = "tech.softwareologists.vitarca/pdf_picker"
-        private const val BACKUP_FILES_CHANNEL = "tech.softwareologists.vitarca/backup_files"
-        private const val BACKUP_SCOPE_CHANNEL = "tech.softwareologists.vitarca/backup_scope"
-        private const val SHARE_CHANNEL = "tech.softwareologists.vitarca/share"
-        private const val SECURE_STORAGE_CHANNEL = "tech.softwareologists.vitarca/secure_storage"
-        private const val BIOMETRIC_AUTH_CHANNEL = "tech.softwareologists.vitarca/biometric_auth"
-        private const val HEALTH_CONNECT_CHANNEL = "tech.softwareologists.vitarca/health_connect"
-        private const val LOCAL_LLM_CHANNEL = "tech.softwareologists.vitarca/local_llm"
-        private const val MODEL_DOWNLOAD_CHANNEL = "tech.softwareologists.vitarca/model_download"
+        private const val DEVICE_CAPABILITY_CHANNEL = "tech.softwareologists.phr/device_capability"
+        private const val PDF_PICKER_CHANNEL = "tech.softwareologists.phr/pdf_picker"
+        private const val BACKUP_FILES_CHANNEL = "tech.softwareologists.phr/backup_files"
+        private const val BACKUP_SCOPE_CHANNEL = "tech.softwareologists.phr/backup_scope"
+        private const val SHARE_CHANNEL = "tech.softwareologists.phr/share"
+        private const val SECURE_STORAGE_CHANNEL = "tech.softwareologists.phr/secure_storage"
+        private const val BIOMETRIC_AUTH_CHANNEL = "tech.softwareologists.phr/biometric_auth"
+        private const val HEALTH_CONNECT_CHANNEL = "tech.softwareologists.phr/health_connect"
+        private const val LOCAL_LLM_CHANNEL = "tech.softwareologists.phr/local_llm"
+        private const val MODEL_DOWNLOAD_CHANNEL = "tech.softwareologists.phr/model_download"
         private const val PICK_PDF_REQUEST_CODE = 10410
         private const val PICK_BACKUP_FILE_REQUEST_CODE = 10411
         private const val SAVE_BACKUP_FILE_REQUEST_CODE = 10412
         private const val BYTES_PER_MIB = 1024L * 1024L
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val MASTER_KEY_ALIAS = "tech.softwareologists.vitarca.secure_storage.master_key"
-        private const val SECURE_PREFS_NAME = "vitarca_secure_prefs"
+        private const val MASTER_KEY_ALIAS = "tech.softwareologists.phr.secure_storage.master_key"
+        private const val SECURE_PREFS_NAME = "phr_secure_prefs"
         private const val GCM_IV_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
     }
@@ -111,7 +111,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "isAvailable" -> result.success(isBiometricAvailable())
                 "authenticate" -> {
                     val args = call.arguments as? Map<*, *>
-                    val reason = (args?.get("reason") as? String) ?: "Unlock VitArca"
+                    val reason = (args?.get("reason") as? String) ?: "Unlock WellStrand"
                     authenticateWithBiometrics(reason, result)
                 }
                 else -> result.notImplemented()
@@ -320,7 +320,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         val cancellationSignal = CancellationSignal()
         val prompt = BiometricPrompt.Builder(this)
-            .setTitle("Unlock VitArca")
+            .setTitle("Unlock WellStrand")
             .setSubtitle(reason)
             .setNegativeButton(
                 "Use PIN",
@@ -385,7 +385,7 @@ class MainActivity : FlutterFragmentActivity() {
                     return
                 }
                 val suggestedName = call.argument<String>("suggestedFileName")
-                    ?.takeIf { it.isNotBlank() } ?: "vitarca-export"
+                    ?.takeIf { it.isNotBlank() } ?: "phr-export"
                 val mimeType = call.argument<String>("mimeType")
                     ?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
                 pendingFileSaveResult = result

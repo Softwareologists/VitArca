@@ -1,4 +1,4 @@
-import 'package:vitarca/core/normalization/metric_catalog.dart';
+import 'package:phr/core/normalization/metric_catalog.dart';
 
 const List<String> kClinicalPanelOrder = <String>[
   'Blood Sugar & Metabolic',

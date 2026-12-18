@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/utils/result.dart';
 
 class PickedBackupFile extends Equatable {
   const PickedBackupFile({required this.fileName, required this.bytes});

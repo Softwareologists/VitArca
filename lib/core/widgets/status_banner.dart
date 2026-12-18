@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:phr/core/theme/design_tokens.dart';
 
 class StatusBanner extends StatelessWidget {
   const StatusBanner({super.key, required this.message, this.isError = false});

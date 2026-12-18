@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/core/widgets/pdf_page_preview.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/records/domain/records_models.dart';
-import 'package:vitarca/features/records/domain/records_service.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/core/widgets/pdf_page_preview.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/records/domain/records_models.dart';
+import 'package:phr/features/records/domain/records_service.dart';
 
 Future<void> showRetainedPdfViewerSheet(
   BuildContext context, {

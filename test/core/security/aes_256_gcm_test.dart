@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/security/aes_256_gcm.dart';
-import 'package:vitarca/core/security/pbkdf2.dart';
+import 'package:phr/core/security/aes_256_gcm.dart';
+import 'package:phr/core/security/pbkdf2.dart';
 
 Uint8List _hex(String input) {
   final clean = input.replaceAll(RegExp(r'\s+'), '');

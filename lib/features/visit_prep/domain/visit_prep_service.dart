@@ -1,11 +1,12 @@
 import 'dart:math';
 
-import 'package:vitarca/core/utils/formatters.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/explanations/domain/question_templates.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/utils/formatters.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/explanations/domain/question_templates.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_models.dart';
 
 /// What a new visit starts from: the period and the saved visits.
 class VisitPrepStart {
@@ -129,7 +130,7 @@ String visitPdfFileName(String profileName, DateTime visitDate) {
     fallback: 'profile',
     separator: '-',
   );
-  return 'vitarca-visit-$slug-${visitDate.year}-'
+  return '${Brand.fileSlug}-visit-$slug-${visitDate.year}-'
       '${visitDate.month.toString().padLeft(2, '0')}-'
       '${visitDate.day.toString().padLeft(2, '0')}.pdf';
 }

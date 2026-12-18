@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal object LlmNative {
     private val loaded: Boolean = try {
-        System.loadLibrary("vitarca_llm_jni")
+        System.loadLibrary("phr_llm_jni")
         true
     } catch (error: UnsatisfiedLinkError) {
         false
@@ -218,6 +218,6 @@ internal class LocalLlmBridge(@Suppress("unused") private val context: Context) 
     }
 
     private companion object {
-        const val TAG = "VitArcaLlm"
+        const val TAG = "PhrLlm"
     }
 }

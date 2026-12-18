@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/normalization/metric_resolver.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/metric_resolver.dart';
+import 'package:phr/core/normalization/specimen.dart';
 
 enum ExtractionStrategy {
   learnedTemplate('learned_template'),

@@ -2,12 +2,13 @@ import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/pdf/pdf_styles.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_service.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/pdf/pdf_styles.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_service.dart';
 
 /// Renders the visit preparation with the styles of the health summary PDF.
 /// Sections without content are left out.
@@ -18,8 +19,10 @@ class PwVisitPdfRenderer implements VisitPdfRenderer {
   Future<Result<GeneratedVisitPdf>> render(VisitPdfData data) async {
     try {
       final doc = pw.Document(
-        title: PdfStyle.safe('VitArca visit preparation - ${data.profileName}'),
-        author: 'VitArca',
+        title: PdfStyle.safe(
+          '${Brand.name} visit preparation - ${data.profileName}',
+        ),
+        author: Brand.name,
       );
       doc.addPage(
         pw.MultiPage(
@@ -82,7 +85,7 @@ class PwVisitPdfRenderer implements VisitPdfRenderer {
       pw.Container(height: 3, color: PdfStyle.primary),
       pw.SizedBox(height: 8),
       pw.Text(
-        'VITARCA VISIT PREPARATION',
+        'PHR VISIT PREPARATION',
         style: const pw.TextStyle(
           fontSize: 7.8,
           fontWeight: pw.FontWeight.bold,

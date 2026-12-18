@@ -1,5 +1,5 @@
 // Stub for ABIs where llama.cpp is not built; reports no support instead of failing to link.
-#include "vitarca_llm.h"
+#include "phr_llm.h"
 
 #include <cstdio>
 #include <cstring>

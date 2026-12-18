@@ -15,7 +15,7 @@ extension _PwPdfReportSections on PwPdfReportRenderer {
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Text(
-            _safe('VITARCA | ${data.mode.label.toUpperCase()}'),
+            _safe('PHR | ${data.mode.label.toUpperCase()}'),
             style: const pw.TextStyle(
               fontSize: 8.5,
               fontWeight: pw.FontWeight.bold,
@@ -58,7 +58,7 @@ extension _PwPdfReportSections on PwPdfReportRenderer {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      'VITARCA HEALTH SUMMARY',
+                      'PHR HEALTH SUMMARY',
                       style: const pw.TextStyle(
                         fontSize: 7.8,
                         fontWeight: pw.FontWeight.bold,

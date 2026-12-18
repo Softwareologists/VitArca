@@ -1,8 +1,8 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/health_sync/health_data_type.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/health_sync/health_data_type.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/utils/result.dart';
 
 const String menstrualPeriodLoincCode = '8665-2';
 

@@ -1,15 +1,15 @@
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/unit_display.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/widgets/clinical_status_badge.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/explanations/domain/question_templates.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
-import 'package:vitarca/features/visit_prep/presentation/visit_prep_controller.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/unit_display.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/widgets/clinical_status_badge.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/explanations/domain/question_templates.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:phr/features/visit_prep/presentation/visit_prep_controller.dart';
 
 /// The visit preparation: a period, what changed, between-visit
 /// stats, questions for the doctor and private notes.

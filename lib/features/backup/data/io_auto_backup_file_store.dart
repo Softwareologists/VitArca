@@ -2,13 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/features/backup/domain/auto_backup_files.dart';
 
 /// [AutoBackupFileStore] backed by a folder on disk.
 ///
-/// The current backup is `vitarca.vabackup` with the date sidecar
-/// `vitarca.vabackup.json`. Earlier backups are
-/// `vitarca-earlier-<yyyyMMddTHHmmssZ>.vabackup`, with `-2`, `-3` and so on
+/// The current backup is `<Brand.fileSlug>.phrbackup` with the date sidecar
+/// `<Brand.fileSlug>.phrbackup.json`. Earlier backups are
+/// `<Brand.fileSlug>-earlier-<yyyyMMddTHHmmssZ>.phrbackup`, with `-2`, `-3` and so on
 /// added when a name is taken.
 class IoAutoBackupFileStore implements AutoBackupFileStore {
   IoAutoBackupFileStore({required this.root, required this.staging});
@@ -16,10 +17,10 @@ class IoAutoBackupFileStore implements AutoBackupFileStore {
   final Directory root;
   final Directory staging;
 
-  static const _currentName = 'vitarca.vabackup';
+  static const _currentName = '${Brand.fileSlug}.phrbackup';
   static const _sidecarSuffix = '.json';
   static final _earlierName = RegExp(
-    r'^vitarca-earlier-\d{8}T\d{6}Z(-\d+)?\.vabackup$',
+    '^${Brand.fileSlug}-earlier-\\d{8}T\\d{6}Z(-\\d+)?\\.phrbackup\$',
   );
 
   String _path(String name) => '${root.path}/$name';
@@ -78,9 +79,9 @@ class IoAutoBackupFileStore implements AutoBackupFileStore {
     if (!await backup.exists()) return;
     final entry = await _entry(backup);
     final stamp = _stamp(entry.createdAt ?? await backup.lastModified());
-    var name = 'vitarca-earlier-$stamp.vabackup';
+    var name = '${Brand.fileSlug}-earlier-$stamp.phrbackup';
     for (var n = 2; await File(_path(name)).exists(); n++) {
-      name = 'vitarca-earlier-$stamp-$n.vabackup';
+      name = '${Brand.fileSlug}-earlier-$stamp-$n.phrbackup';
     }
     final sidecar = File(_sidecarPath(backup.path));
     final hasSidecar = await sidecar.exists();
@@ -133,7 +134,7 @@ class IoAutoBackupFileStore implements AutoBackupFileStore {
   }
 
   int _suffix(String path) {
-    final match = RegExp(r'-(\d+)\.vabackup$').firstMatch(path);
+    final match = RegExp(r'-(\d+)\.phrbackup$').firstMatch(path);
     return match == null ? 1 : int.parse(match.group(1)!);
   }
 

@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/llm_cancel_token.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/llm_cancel_token.dart';
+import 'package:phr/features/parsing/domain/local_llm_extractor.dart';
+import 'package:phr/features/parsing/domain/local_llm_log.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
 
 /// Drives the native llama.cpp runtime. Loads the active model lazily, runs
 /// one native call at a time, and unloads after an idle timeout or when asked.
@@ -21,7 +21,7 @@ class MethodChannelLocalLlmRuntime
     this.threads = 4,
   }) : _channel =
            channel ??
-           const MethodChannel('tech.softwareologists.vitarca/local_llm');
+           const MethodChannel('tech.softwareologists.phr/local_llm');
 
   static const _contextTokens = 4096;
   static const _jsonMaxTokens = 2048;

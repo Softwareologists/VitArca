@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/widgets/brand_graphics.dart';
-import 'package:vitarca/core/widgets/section_header.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/widgets/brand_graphics.dart';
+import 'package:phr/core/widgets/section_header.dart';
+import 'package:phr/features/ingestion/domain/pdf_retention_policy.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
@@ -338,7 +339,7 @@ class SettingsScreen extends StatelessWidget {
               key: const ValueKey('settings_licenses_row'),
               icon: Icons.article_outlined,
               title: 'Open source licences',
-              subtitle: 'Software VitArca is built with',
+              subtitle: 'Software ${Brand.name} is built with',
               onTap: onOpenLicenses ?? () {},
             ),
           ),
@@ -346,7 +347,7 @@ class SettingsScreen extends StatelessWidget {
           Center(
             child: Column(
               children: [
-                const VitArcaWordmark(markSize: 24, fontSize: 16),
+                const PhrWordmark(markSize: 24, fontSize: 16),
                 const SizedBox(height: 4),
                 Text(
                   'Private, local-first health vault',

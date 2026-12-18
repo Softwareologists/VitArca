@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.*
@@ -90,7 +90,7 @@ internal object HealthRecordCodec {
     data class WriteBatch(val records: List<Record>, val clientIds: List<String>)
 
     /** The single Health Connect client id of a systolic/diastolic pair written as one record. */
-    private fun bloodPressureClientId(ids: List<String>): String = "vitarca-bp:" + ids.joinToString(":") {
+    private fun bloodPressureClientId(ids: List<String>): String = "phr-bp:" + ids.joinToString(":") {
         Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray(Charsets.UTF_8))
     }
 
@@ -179,9 +179,9 @@ internal object HealthRecordCodec {
     }
 
     private fun bloodPressureClientIds(id: String?): List<String>? {
-        if (id?.startsWith("vitarca-bp:") != true) return null
+        if (id?.startsWith("phr-bp:") != true) return null
         return try {
-            id.removePrefix("vitarca-bp:").split(":").takeIf { it.size == 2 }?.map {
+            id.removePrefix("phr-bp:").split(":").takeIf { it.size == 2 }?.map {
                 String(Base64.getUrlDecoder().decode(it), Charsets.UTF_8)
             }
         } catch (_: IllegalArgumentException) { null }

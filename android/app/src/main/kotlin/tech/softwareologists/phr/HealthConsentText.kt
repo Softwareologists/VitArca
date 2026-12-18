@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 /** Builds the "Allow health sync?" dialog text from platform keys, using the names the Health sync screen shows. */
 internal object HealthConsentText {
@@ -24,7 +24,7 @@ internal object HealthConsentText {
             read.takeIf { it.isNotEmpty() }?.let { "read ${list(it)} into the selected profile" },
             write.takeIf { it.isNotEmpty() }?.let { "write ${list(it)} to Health Connect" },
         )
-        return "VitArca will ${clauses.joinToString(" and ")}. " +
+        return "WellStrand will ${clauses.joinToString(" and ")}. " +
             "Health Connect holds the phone owner's data, so pick that owner's " +
             "profile before syncing. You choose the permissions on the next " +
             "screen and can revoke them in Health Connect at any time."

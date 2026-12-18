@@ -1,13 +1,13 @@
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/security/secure_key_store.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/security/secure_key_store.dart';
+import 'package:phr/core/utils/result.dart';
 
 class MethodChannelSecureKeyStore implements SecureKeyStore {
   MethodChannelSecureKeyStore({MethodChannel? channel})
     : _channel =
           channel ??
-          const MethodChannel('tech.softwareologists.vitarca/secure_storage');
+          const MethodChannel('tech.softwareologists.phr/secure_storage');
 
   final MethodChannel _channel;
 

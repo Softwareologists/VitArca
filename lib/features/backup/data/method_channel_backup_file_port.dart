@@ -1,13 +1,13 @@
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/backup_file_port.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/backup_file_port.dart';
 
 class MethodChannelBackupFilePort implements BackupFilePort {
   MethodChannelBackupFilePort({MethodChannel? channel})
     : _channel =
           channel ??
-          const MethodChannel('tech.softwareologists.vitarca/backup_files');
+          const MethodChannel('tech.softwareologists.phr/backup_files');
 
   final MethodChannel _channel;
 
@@ -59,7 +59,7 @@ class MethodChannelBackupFilePort implements BackupFilePort {
       final rawName = raw['fileName'];
       final fileName = rawName is String && rawName.trim().isNotEmpty
           ? rawName.trim()
-          : 'backup.vabackup';
+          : 'backup.phrbackup';
       return Success(PickedBackupFile(fileName: fileName, bytes: rawBytes));
     } on MissingPluginException catch (error) {
       return Failure(

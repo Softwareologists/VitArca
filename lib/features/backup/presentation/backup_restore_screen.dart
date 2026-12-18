@@ -3,19 +3,20 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/utils/formatters.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/core/widgets/brand_graphics.dart';
-import 'package:vitarca/core/widgets/status_banner.dart';
-import 'package:vitarca/core/widgets/text_input_dialog.dart';
-import 'package:vitarca/features/backup/domain/backup_file_port.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
-import 'package:vitarca/features/backup/presentation/backup_controller.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/utils/formatters.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/core/widgets/brand_graphics.dart';
+import 'package:phr/core/widgets/status_banner.dart';
+import 'package:phr/core/widgets/text_input_dialog.dart';
+import 'package:phr/features/backup/domain/backup_file_port.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/presentation/auto_backup_controller.dart';
+import 'package:phr/features/backup/presentation/backup_controller.dart';
 
 class BackupRestoreScreen extends ConsumerStatefulWidget {
   const BackupRestoreScreen({
@@ -94,7 +95,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
       success: (created) async {
         final filePort = ref.read(backupFilePortProvider);
         final timestamp = formatIsoDate(DateTime.now());
-        final suggestedName = 'vitarca-backup-$timestamp.vabackup';
+        final suggestedName = '${Brand.fileSlug}-backup-$timestamp.phrbackup';
 
         if (filePort != null) {
           final saveResult = await filePort.saveFile(
@@ -158,7 +159,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     });
 
     final pickedResult = await filePort.pickFile(
-      allowedExtensions: const ['vabackup'],
+      allowedExtensions: const ['phrbackup'],
     );
     if (!mounted) return;
 
@@ -236,7 +237,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         if (filePort != null) {
           final bytes = Uint8List.fromList(utf8.encode(jsonText));
           final saveResult = await filePort.saveFile(
-            suggestedFileName: 'vitarca-fhir-bundle.json',
+            suggestedFileName: '${Brand.fileSlug}-fhir-bundle.json',
             mimeType: 'application/json',
             bytes: bytes,
           );
@@ -372,8 +373,8 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         ),
         children: [
           const Center(
-            child: VitArcaIllustration(
-              kind: VitArcaIllustrationKind.offlineQrBackup,
+            child: PhrIllustration(
+              kind: PhrIllustrationKind.offlineQrBackup,
               height: 112,
               semanticsLabel: 'Encrypted backup and offline transfer',
             ),

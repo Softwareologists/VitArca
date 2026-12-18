@@ -1,18 +1,18 @@
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/fhir/fhir_providers.dart';
-import 'package:vitarca/core/health_sync/drift_health_sync_state_store.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
-import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
-import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
-import 'package:vitarca/core/health_sync/health_sync_state_store.dart';
-import 'package:vitarca/core/storage/storage_providers.dart';
-import 'package:vitarca/features/health_sync/data/health_connect_adapter.dart';
-import 'package:vitarca/features/health_sync/data/health_kit_adapter.dart';
-import 'package:vitarca/features/health_sync/data/unsupported_health_platform_adapter.dart';
-import 'package:vitarca/features/health_sync/domain/health_sync_service.dart';
+import 'package:phr/core/fhir/fhir_providers.dart';
+import 'package:phr/core/health_sync/drift_health_sync_state_store.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/health_sync/health_sync_orchestrator.dart';
+import 'package:phr/core/health_sync/health_sync_preferences.dart';
+import 'package:phr/core/health_sync/health_sync_state_store.dart';
+import 'package:phr/core/storage/storage_providers.dart';
+import 'package:phr/features/health_sync/data/health_connect_adapter.dart';
+import 'package:phr/features/health_sync/data/health_kit_adapter.dart';
+import 'package:phr/features/health_sync/data/unsupported_health_platform_adapter.dart';
+import 'package:phr/features/health_sync/domain/health_sync_service.dart';
 
 final healthDataTypeRegistryProvider = Provider<HealthDataTypeRegistry>(
   (ref) => HealthDataTypeRegistry.standard(),

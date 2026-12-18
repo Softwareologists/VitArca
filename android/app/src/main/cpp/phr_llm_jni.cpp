@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "vitarca_llm.h"
+#include "phr_llm.h"
 
 namespace {
 
@@ -35,12 +35,12 @@ void throw_illegal_state(JNIEnv *env, const char *message) {
 extern "C" {
 
 JNIEXPORT jboolean JNICALL
-Java_tech_softwareologists_vitarca_LlmNative_isSupported(JNIEnv *, jclass) {
+Java_tech_softwareologists_phr_LlmNative_isSupported(JNIEnv *, jclass) {
     return vl_is_supported() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jlong JNICALL
-Java_tech_softwareologists_vitarca_LlmNative_load(JNIEnv *env, jclass, jbyteArray path, jint nCtx, jint threads) {
+Java_tech_softwareologists_phr_LlmNative_load(JNIEnv *env, jclass, jbyteArray path, jint nCtx, jint threads) {
     const CString p(env, path);
     char err[kErrLen] = {0};
     vl_model *model = vl_load(p.get(), nCtx, threads, err, sizeof err);
@@ -52,7 +52,7 @@ Java_tech_softwareologists_vitarca_LlmNative_load(JNIEnv *env, jclass, jbyteArra
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_tech_softwareologists_vitarca_LlmNative_generate(JNIEnv *env, jclass, jlong handle, jbyteArray system,
+Java_tech_softwareologists_phr_LlmNative_generate(JNIEnv *env, jclass, jlong handle, jbyteArray system,
                                                        jbyteArray user, jbyteArray schema, jint maxTokens,
                                                        jfloat temperature, jlongArray stats) {
     const CString sys(env, system);
@@ -78,17 +78,17 @@ Java_tech_softwareologists_vitarca_LlmNative_generate(JNIEnv *env, jclass, jlong
 }
 
 JNIEXPORT void JNICALL
-Java_tech_softwareologists_vitarca_LlmNative_cancel(JNIEnv *, jclass, jlong handle) {
+Java_tech_softwareologists_phr_LlmNative_cancel(JNIEnv *, jclass, jlong handle) {
     vl_cancel(reinterpret_cast<vl_model *>(handle));
 }
 
 JNIEXPORT void JNICALL
-Java_tech_softwareologists_vitarca_LlmNative_resetCancel(JNIEnv *, jclass, jlong handle) {
+Java_tech_softwareologists_phr_LlmNative_resetCancel(JNIEnv *, jclass, jlong handle) {
     vl_reset_cancel(reinterpret_cast<vl_model *>(handle));
 }
 
 JNIEXPORT void JNICALL
-Java_tech_softwareologists_vitarca_LlmNative_unload(JNIEnv *, jclass, jlong handle) {
+Java_tech_softwareologists_phr_LlmNative_unload(JNIEnv *, jclass, jlong handle) {
     vl_unload(reinterpret_cast<vl_model *>(handle));
 }
 

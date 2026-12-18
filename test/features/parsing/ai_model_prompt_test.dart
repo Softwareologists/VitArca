@@ -6,30 +6,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
-import 'package:vitarca/app/app.dart';
-import 'package:vitarca/app/route_wrappers.dart';
-import 'package:vitarca/app/router.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/data/drift_ai_model_decision_store.dart';
-import 'package:vitarca/features/parsing/domain/ai_model_prompt_policy.dart';
-import 'package:vitarca/features/parsing/domain/device_capability.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
-import 'package:vitarca/features/parsing/domain/model_download.dart';
-import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
-import 'package:vitarca/features/parsing/presentation/on_device_ai_controller.dart';
-import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/domain/profile_service.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
+import 'package:phr/app/app.dart';
+import 'package:phr/app/route_wrappers.dart';
+import 'package:phr/app/router.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/data/drift_ai_model_decision_store.dart';
+import 'package:phr/features/parsing/domain/ai_model_prompt_policy.dart';
+import 'package:phr/features/parsing/domain/device_capability.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/model_compatibility_evaluator.dart';
+import 'package:phr/features/parsing/domain/model_download.dart';
+import 'package:phr/features/parsing/presentation/ai_model_prompt_controller.dart';
+import 'package:phr/features/parsing/presentation/on_device_ai_controller.dart';
+import 'package:phr/features/profiles/data/drift_profile_repository.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/domain/profile_service.dart';
+import 'package:phr/features/profiles/presentation/profiles_controller.dart';
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
@@ -154,7 +154,7 @@ void main() {
     manager = _FakeManager();
 
     scheduler = _FakeScheduler();
-    tempDir = await Directory.systemTemp.createTemp('vitarca_ai_prompt_');
+    tempDir = await Directory.systemTemp.createTemp('phr_ai_prompt_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'prompt.db')),
@@ -182,7 +182,7 @@ void main() {
     if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
-  Widget buildApp() => VitArcaProviderScope(
+  Widget buildApp() => PhrProviderScope(
     overrides: [
       profileRepositoryPortProvider.overrideWithValue(
         profilesOverride ?? profileRepo,
@@ -209,7 +209,7 @@ void main() {
       onDeviceAiModelManagerPortProvider.overrideWith((ref) async => manager),
       onDeviceAiSchedulerPortProvider.overrideWithValue(scheduler),
     ],
-    child: const VitArcaApp(),
+    child: const PhrApp(),
   );
 
   Future<void> launch(WidgetTester tester) async {

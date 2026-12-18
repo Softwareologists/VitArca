@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/normalization/status_interpretation.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/status_interpretation.dart';
 
 void main() {
   test('flags a status from each source in order', () {

@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/security/secure_key_store.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/security/secure_key_store.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/auto_backup_files.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/domain/encrypted_backup_service.dart';
+import 'package:phr/features/parsing/domain/local_llm_log.dart';
 
 /// What the Cloud Backup screen needs to know about the backup folder.
 /// [overAndroidLimit] is true when Android enforces its upload limit and the
@@ -41,7 +41,7 @@ class AutoBackupService {
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
-  static const passphraseKey = 'vitarca_cloud_backup_passphrase';
+  static const passphraseKey = 'phr_cloud_backup_passphrase';
   static const int minPassphraseLength = 8;
   static const int _pruneThresholdBytes = 24 * 1024 * 1024;
   static const int _androidLimitBytes = 25 * 1024 * 1024;
@@ -173,7 +173,7 @@ class AutoBackupService {
   }
 
   Failure<void> _failWrite(AppFailure error) {
-    writeVitarcaLog('vitarca.auto_backup', 'write_failed', {
+    writePhrLog('phr.auto_backup', 'write_failed', {
       'type': error.runtimeType,
       'message': error.message,
       if (error.cause != null) 'cause': error.cause.runtimeType,

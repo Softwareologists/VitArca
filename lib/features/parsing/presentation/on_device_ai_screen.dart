@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
-import 'package:vitarca/features/parsing/domain/model_download.dart';
-import 'package:vitarca/features/parsing/presentation/model_download_choice_sheet.dart';
-import 'package:vitarca/features/parsing/presentation/on_device_ai_controller.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/model_compatibility_evaluator.dart';
+import 'package:phr/features/parsing/domain/model_download.dart';
+import 'package:phr/features/parsing/presentation/model_download_choice_sheet.dart';
+import 'package:phr/features/parsing/presentation/on_device_ai_controller.dart';
 
 class OnDeviceAiScreen extends ConsumerWidget {
   const OnDeviceAiScreen({super.key});

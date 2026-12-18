@@ -6,22 +6,22 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/data/file_local_model_manager.dart';
-import 'package:vitarca/features/parsing/data/method_channel_local_llm_runtime.dart';
-import 'package:vitarca/features/parsing/data/method_channel_model_download_scheduler.dart';
-import 'package:vitarca/features/parsing/data/model_download_reconcile.dart';
-import 'package:vitarca/features/parsing/domain/device_capability.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/domain/model_download.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/data/file_local_model_manager.dart';
+import 'package:phr/features/parsing/data/method_channel_local_llm_runtime.dart';
+import 'package:phr/features/parsing/data/method_channel_model_download_scheduler.dart';
+import 'package:phr/features/parsing/data/model_download_reconcile.dart';
+import 'package:phr/features/parsing/domain/device_capability.dart';
+import 'package:phr/features/parsing/domain/local_llm_log.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/model_download.dart';
 
 import '../../support/host_sqlcipher.dart';
 
-const _downloadChannel = 'tech.softwareologists.vitarca/model_download';
+const _downloadChannel = 'tech.softwareologists.phr/model_download';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -37,7 +37,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_reconcile_');
+    tempDir = await Directory.systemTemp.createTemp('phr_reconcile_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'r.db')),

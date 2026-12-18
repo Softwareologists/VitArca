@@ -1,19 +1,20 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/health_sync/health_data_type.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_record.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/health_sync/health_data_type.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_record.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
 
 class HealthRecordMapper {
   const HealthRecordMapper();
 
-  static const String exportSourceApp = 'VitArca';
+  static const String exportSourceApp = Brand.name;
 
   /// Deterministic so that re-reading a platform record upserts instead of
   /// inserting a second observation.

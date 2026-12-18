@@ -12,7 +12,7 @@ The script reads the LOINC codes from `lib/core/normalization/metric_catalog.dar
 
 Raw responses are cached in `.dart_tool/medlineplus_cache/`, so a rerun fetches nothing. Delete that folder to refetch. Pass `--cache <dir>` or `--out <file>` to change the locations.
 
-MedlinePlus blocks a client for five minutes above 100 requests per minute. The script sends at most 80 per minute, retries errors with a delay and identifies itself as `VitArca-build-script`. A full fetch takes about 15 minutes.
+MedlinePlus blocks a client for five minutes above 100 requests per minute. The script sends at most 80 per minute, retries errors with a delay and identifies itself as `WellStrand-build-script`. A full fetch takes about 15 minutes.
 
 Section headings vary by page ("What are platelet tests?", "What are they used for?"), so the script matches them by pattern. A page whose section it cannot find leaves that section out, and a page with no section at all is dropped.
 

@@ -1,13 +1,1 @@
-<svg width="240" height="150" viewBox="0 0 240 150" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect x="38" y="26" width="164" height="98" rx="16" fill="#FFFFFF" stroke="#D3DCE8" stroke-width="1.5"/>
-  <line x1="54" y1="50" x2="186" y2="50" stroke="#D3DCE8" stroke-width="1"/>
-  <line x1="54" y1="98" x2="186" y2="98" stroke="#D3DCE8" stroke-width="1"/>
-  <rect x="54" y="60" width="132" height="28" rx="6" fill="#E3F4EC"/>
-  <path d="M58 92C74 92 80 76 96 76C112 76 120 68 136 72C152 76 162 66 180 65" stroke="#1B4D89" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="58" cy="92" r="4" fill="#8A4F00" stroke="#FFFFFF" stroke-width="2"/>
-  <circle cx="96" cy="76" r="4" fill="#1B4D89" stroke="#FFFFFF" stroke-width="2"/>
-  <circle cx="136" cy="72" r="4" fill="#1B4D89" stroke="#FFFFFF" stroke-width="2"/>
-  <circle cx="180" cy="65" r="5" fill="#145A38" stroke="#FFFFFF" stroke-width="2"/>
-  <rect x="54" y="34" width="46" height="8" rx="4" fill="#D8E7FA"/>
-  <rect x="148" y="34" width="38" height="8" rx="4" fill="#E3F4EC"/>
-</svg>
+<svg width="240" height="150" viewBox="0 0 240 150" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="38" y="26" width="164" height="98" rx="16" fill="#FFFFFF" stroke="#D3DCE8" stroke-width="1.5"></rect><line x1="54" y1="50" x2="186" y2="50" stroke="#D3DCE8" stroke-width="1"></line><line x1="54" y1="112" x2="186" y2="112" stroke="#D3DCE8" stroke-width="1"></line><rect x="54" y="56" width="132" height="52" rx="6" fill="#E3F4EC"></rect><path d="M62.0 68.9L91.0 100.0L120.0 77.5L149.0 100.0L178.0 62.0" stroke="#1B4D89" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="62.0" cy="68.9" r="4" fill="#FFFFFF" stroke="#1B4D89" stroke-width="2.4"></circle><circle cx="91.0" cy="100.0" r="4" fill="#FFFFFF" stroke="#1B4D89" stroke-width="2.4"></circle><circle cx="120.0" cy="77.5" r="4" fill="#FFFFFF" stroke="#1B4D89" stroke-width="2.4"></circle><circle cx="149.0" cy="100.0" r="4" fill="#FFFFFF" stroke="#1B4D89" stroke-width="2.4"></circle><circle cx="178.0" cy="62.0" r="5.5" fill="#145A38" stroke="#FFFFFF" stroke-width="2"></circle><rect x="54" y="34" width="46" height="8" rx="4" fill="#D8E7FA"></rect><rect x="148" y="34" width="38" height="8" rx="4" fill="#E3F4EC"></rect></svg>

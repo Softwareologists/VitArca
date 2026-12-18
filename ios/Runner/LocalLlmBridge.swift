@@ -1,6 +1,6 @@
 import Flutter
 import Foundation
-import VitArcaLlm
+import PhrLlm
 import os
 
 /// Serves the local_llm channel. All native work runs on one serial queue, so calls are
@@ -13,9 +13,9 @@ final class LocalLlmBridge {
   }
 
   private static let errorBufferSize = 512
-  private static let logger = Logger(subsystem: "tech.softwareologists.vitarca", category: "VitArcaLlm")
+  private static let logger = Logger(subsystem: "tech.softwareologists.phr", category: "PhrLlm")
 
-  private let queue = DispatchQueue(label: "tech.softwareologists.vitarca.local_llm")
+  private let queue = DispatchQueue(label: "tech.softwareologists.phr.local_llm")
 
   // Touched only on `queue`.
   private var model: OpaquePointer?

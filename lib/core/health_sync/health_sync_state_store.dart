@@ -1,5 +1,5 @@
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/utils/result.dart';
 
 abstract class HealthSyncStateStore {
   Future<Result<String?>> read(String key);

@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/features/explanations/data/asset_lab_test_knowledge_repository.dart';
+import 'package:phr/features/explanations/data/asset_lab_test_knowledge_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/security/pbkdf2.dart';
+import 'package:phr/core/security/pbkdf2.dart';
 
 class PinEnvelope extends Equatable {
   const PinEnvelope({

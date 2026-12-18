@@ -3,19 +3,19 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/device_capability.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
-import 'package:vitarca/features/parsing/domain/model_download.dart';
-import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
-import 'package:vitarca/features/parsing/presentation/on_device_ai_controller.dart';
-import 'package:vitarca/features/parsing/presentation/on_device_ai_screen.dart';
-import 'package:vitarca/features/settings/presentation/settings_screen.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/device_capability.dart';
+import 'package:phr/features/parsing/domain/local_llm_extractor.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/model_compatibility_evaluator.dart';
+import 'package:phr/features/parsing/domain/model_download.dart';
+import 'package:phr/features/parsing/presentation/ai_model_prompt_controller.dart';
+import 'package:phr/features/parsing/presentation/on_device_ai_controller.dart';
+import 'package:phr/features/parsing/presentation/on_device_ai_screen.dart';
+import 'package:phr/features/settings/presentation/settings_screen.dart';
 
 const _small = 'qwen2_5_1_5b_q4';
 const _medium = 'qwen2_5_3b_q4';
@@ -154,7 +154,7 @@ void main() {
       cpuCores: 8,
     );
     await tester.pumpWidget(
-      VitArcaProviderScope(
+      PhrProviderScope(
         overrides: [
           onDeviceAiModelManagerPortProvider.overrideWith(
             (ref) async => manager,

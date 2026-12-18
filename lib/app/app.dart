@@ -2,23 +2,23 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/router.dart';
-import 'package:vitarca/app/theme.dart';
-import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
-import 'package:vitarca/features/parsing/data/parsing_providers.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
-import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
-import 'package:vitarca/features/security/presentation/app_lock_screen.dart';
+import 'package:phr/app/router.dart';
+import 'package:phr/app/theme.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/features/backup/presentation/auto_backup_controller.dart';
+import 'package:phr/features/parsing/data/parsing_providers.dart';
+import 'package:phr/features/parsing/domain/local_llm_extractor.dart';
+import 'package:phr/features/security/presentation/app_lock_controller.dart';
+import 'package:phr/features/security/presentation/app_lock_screen.dart';
 
-class VitArcaApp extends ConsumerStatefulWidget {
-  const VitArcaApp({super.key});
+class PhrApp extends ConsumerStatefulWidget {
+  const PhrApp({super.key});
 
   @override
-  ConsumerState<VitArcaApp> createState() => _VitArcaAppState();
+  ConsumerState<PhrApp> createState() => _PhrAppState();
 }
 
-class _VitArcaAppState extends ConsumerState<VitArcaApp>
-    with WidgetsBindingObserver {
+class _PhrAppState extends ConsumerState<PhrApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -59,10 +59,10 @@ class _VitArcaAppState extends ConsumerState<VitArcaApp>
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
-      title: 'VitArca',
+      title: Brand.name,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      scrollBehavior: const _VitArcaScrollBehavior(),
+      scrollBehavior: const _PhrScrollBehavior(),
       routerConfig: router,
       builder: (context, child) {
         final lockService = ref.watch(appLockServicePortProvider);
@@ -94,8 +94,8 @@ class _VitArcaAppState extends ConsumerState<VitArcaApp>
   }
 }
 
-class _VitArcaScrollBehavior extends MaterialScrollBehavior {
-  const _VitArcaScrollBehavior();
+class _PhrScrollBehavior extends MaterialScrollBehavior {
+  const _PhrScrollBehavior();
 
   @override
   Widget buildOverscrollIndicator(

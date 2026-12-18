@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/features/import/domain/import_review_models.dart';
-import 'package:vitarca/features/import/presentation/observation_edit_form.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/features/import/domain/import_review_models.dart';
+import 'package:phr/features/import/presentation/observation_edit_form.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
 
 Future<ObservationEditInput?> showObservationEditorSheet(
   BuildContext context, {

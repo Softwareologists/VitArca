@@ -1,19 +1,19 @@
 import 'dart:math' as math;
 
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/normalization/clinical_panel_order.dart';
-import 'package:vitarca/core/normalization/custom_unit_alignment.dart';
-import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen_tag_policy.dart';
-import 'package:vitarca/core/normalization/status_vocabulary.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/trends/domain/trend_models.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/normalization/clinical_panel_order.dart';
+import 'package:phr/core/normalization/custom_unit_alignment.dart';
+import 'package:phr/core/normalization/loinc_knowledge_base.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen_tag_policy.dart';
+import 'package:phr/core/normalization/status_vocabulary.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/trends/domain/trend_models.dart';
 
 class TrendsService {
   TrendsService({

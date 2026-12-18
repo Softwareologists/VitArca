@@ -5,19 +5,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
-import 'package:vitarca/app/app_dependencies.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/core/security/secure_key_store.dart';
-import 'package:vitarca/core/security/security_providers.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/storage/storage_providers.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/parsing/data/http_byok_llm_client.dart';
-import 'package:vitarca/features/parsing/data/parsing_providers.dart';
-import 'package:vitarca/features/parsing/domain/byok_models.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/app/app_dependencies.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/core/security/secure_key_store.dart';
+import 'package:phr/core/security/security_providers.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/storage/storage_providers.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/parsing/data/http_byok_llm_client.dart';
+import 'package:phr/features/parsing/data/parsing_providers.dart';
+import 'package:phr/features/parsing/domain/byok_models.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
@@ -57,7 +57,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_cloud_off_');
+    tempDir = await Directory.systemTemp.createTemp('phr_cloud_off_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'cloud_off.db')),
@@ -78,7 +78,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      VitArcaProviderScope(
+      PhrProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
           secureKeyStoreProvider.overrideWithValue(keyStore),

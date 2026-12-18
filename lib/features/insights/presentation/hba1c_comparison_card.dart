@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
-import 'package:vitarca/features/insights/presentation/insights_controller.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
+import 'package:phr/features/insights/presentation/insights_controller.dart';
 
 const String _glucoseCode = '2345-7';
 const String _hba1cCode = '4548-4';

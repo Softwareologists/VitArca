@@ -1,12 +1,12 @@
-# VitArca
+# WellStrand
 
 Local-first encrypted personal health records with lab report import, HL7 FHIR R4 interoperability, and health trends.
 
-VitArca is a Flutter app for Android and iOS. It keeps health records in an encrypted local vault and supports multiple profiles, reviewed lab report extraction, normalized lab trends, PDF summaries, FHIR import/export, encrypted backups, and offline QR transfer. Optional cloud backup and user-configured AI extraction are opt-in.
+WellStrand is a Flutter app for Android and iOS. It keeps health records in an encrypted local vault and supports multiple profiles, reviewed lab report extraction, normalized lab trends, PDF summaries, FHIR import/export, encrypted backups, and offline QR transfer. Optional cloud backup and user-configured AI extraction are opt-in.
 
 ## Development
 
-Use Flutter **3.50.3** (Dart **3.14.3**), JDK **17**, and the Android SDK. SQLite 3 build hooks bundle SQLCipher for the app and tests through `hooks.user_defines.sqlite3.source: sqlcipher` in `pubspec.yaml`; no host SQLCipher installation or legacy Flutter SQLCipher plugin is needed. The first test or build downloads a version-matched, SHA-256-verified native binary from the SQLite package's GitHub releases. Linux tests still require the Zstd shared library (`libzstd1` on Ubuntu), which CI installs when missing. iOS builds require macOS, Xcode, and CocoaPods; the minimum supported iOS version is **15.5** for ML Kit OCR. Android is the directly tested platform. Tag releases build Android on Linux and unsigned iOS device apps on macOS.
+Use Flutter **3.50.3** (Dart **3.14.3**), JDK **17**, and the Android SDK. SQLite 3 build hooks bundle SQLCipher for the app and tests through `hooks.user_defines.sqlite3.source: sqlcipher` in `pubspec.yaml`; no host SQLCipher installation or legacy Flutter SQLCipher plugin is needed. The first test or build downloads a version-matched, SHA-256-verified native binary from the SQLite package's GitHub releases. Linux tests still require the Zstd shared library (`libzstd1` on Ubuntu), which CI installs when missing. iOS builds require macOS, Xcode, and CocoaPods; the minimum supported iOS version is **15.5** for ML Kit OCR. Android is the directly tested platform. Tag releases build Android on Linux. The macOS job that builds unsigned iOS device apps is switched off for now.
 
 ```bash
 flutter pub get --enforce-lockfile
@@ -30,7 +30,7 @@ For iPhone deployment, use a signing/provisioning profile with **HealthKit** ena
 
 ## Mobile releases
 
-The [Release Please workflow](.github/workflows/release-please.yml) parses Conventional Commits on `main` and maintains a release PR with grouped release notes, a root `CHANGELOG.md`, and an updated `pubspec.yaml` version. Merging that PR creates a version tag and a draft GitHub release, then directly calls the [mobile release workflow](.github/workflows/release.yml). It validates the tag against `pubspec.yaml`, checks formatting, analyzes and tests the app, and builds a signed universal APK and AAB plus an unsigned iOS device app ZIP. Assets and SHA-256 checksums are attached only after both platform builds succeed, and the release is published only after its assets are attached, because the repository uses immutable releases. A failed build leaves the release as a draft, which can be retried through manual dispatch. Workflow artifacts are retained for 14 days.
+The [Release Please workflow](.github/workflows/release-please.yml) parses Conventional Commits on `main` and maintains a release PR with grouped release notes, a root `CHANGELOG.md`, and an updated `pubspec.yaml` version. Merging that PR creates a version tag and a draft GitHub release, then directly calls the [mobile release workflow](.github/workflows/release.yml). It validates the tag against `pubspec.yaml`, checks formatting, analyzes and tests the app, and builds a signed universal APK and AAB. The iOS build and the Google Play upload are switched off until the WellStrand Play listing exists. Assets and SHA-256 checksums are attached only after the Android build succeeds, and the release is published only after its assets are attached, because the repository uses immutable releases. A failed build leaves the release as a draft, which can be retried through manual dispatch. Workflow artifacts are retained for 14 days.
 
 Manual `v*` tag pushes remain supported. They create a release after both builds succeed and the F-Droid job finishes, if one does not already exist. Prerelease tags such as `v1.1.0-rc.1` are marked as prereleases.
 
@@ -39,9 +39,9 @@ Manual `v*` tag pushes remain supported. They create a release after both builds
 Generate a release key locally. The command prompts for passwords; do not put passwords in shell commands or commit the key.
 
 ```bash
-keytool -genkeypair -v -keystore "$HOME/vitarca-release.jks" \
-  -alias vitarca -keyalg RSA -keysize 4096 -validity 10000
-base64 -w 0 "$HOME/vitarca-release.jks"
+keytool -genkeypair -v -keystore "$HOME/phr-release.jks" \
+  -alias phr -keyalg RSA -keysize 4096 -validity 10000
+base64 -w 0 "$HOME/phr-release.jks"
 ```
 
 Add these repository Actions secrets under **Settings → Secrets and variables → Actions**:
@@ -50,10 +50,10 @@ Add these repository Actions secrets under **Settings → Secrets and variables 
 | --- | --- |
 | `ANDROID_KEYSTORE_BASE64` | Base64-encoded contents of the keystore |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
-| `ANDROID_KEY_ALIAS` | Key alias (`vitarca` in the example) |
+| `ANDROID_KEY_ALIAS` | Key alias (`phr` in the example) |
 | `ANDROID_KEY_PASSWORD` | Key password |
 
-Treat the base64 output as a secret. Keep a secure, encrypted off-device backup of the keystore and both passwords: future APK updates must use the same signing key. GitHub cannot return secret values after they are saved. If signing material is generated under `$HOME/.local/share/vitarca/signing`, back up both `vitarca-release.jks` and `recovery.json`; the recovery JSON contains plaintext passwords and must remain private. Signing secrets are required; CI never falls back to a debug key. Local release builds without signing environment variables produce unsigned artifacts; normal debug runs are unchanged. The same four signing values can be supplied locally using `ANDROID_KEYSTORE_PATH` instead of `ANDROID_KEYSTORE_BASE64`.
+Treat the base64 output as a secret. Keep a secure, encrypted off-device backup of the keystore and both passwords: future APK updates must use the same signing key. GitHub cannot return secret values after they are saved. If signing material is generated under `$HOME/.local/share/phr/signing`, back up both `phr-release.jks` and `recovery.json`; the recovery JSON contains plaintext passwords and must remain private. Signing secrets are required; CI never falls back to a debug key. Local release builds without signing environment variables produce unsigned artifacts; normal debug runs are unchanged. The same four signing values can be supplied locally using `ANDROID_KEYSTORE_PATH` instead of `ANDROID_KEYSTORE_BASE64`.
 
 ### Release Please setup
 
@@ -77,7 +77,7 @@ If a workflow-only fix is needed while a tag's release is still a draft or missi
 
 ### Install on a phone
 
-Download `VitArca-v1.0.0.apk` from the repository's **Releases** page, allow APK installation from that browser/file manager in Android settings, and open the APK. The universal APK includes supported Android ABIs. The `.aab` is intended for store distribution and cannot be installed directly. Optionally verify downloaded files against `SHA256SUMS.txt`:
+Download `WellStrand-v1.0.0.apk` from the repository's **Releases** page, allow APK installation from that browser/file manager in Android settings, and open the APK. The universal APK includes supported Android ABIs. The `.aab` is intended for store distribution and cannot be installed directly. Optionally verify downloaded files against `SHA256SUMS.txt`:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
@@ -85,13 +85,13 @@ sha256sum -c SHA256SUMS.txt
 
 ### iOS artifact
 
-`VitArca-v1.0.0-ios-unsigned.zip` contains an unsigned device `Runner.app`, not an installable IPA or simulator build. It requires no Apple signing secrets. It cannot be installed directly on an iPhone or uploaded to App Store Connect; use a Mac with Xcode and appropriate Apple signing/provisioning for device deployment. iOS compilation is verified by the macOS CI job, not by local Linux tests.
+`WellStrand-v1.0.0-ios-unsigned.zip` contains an unsigned device `Runner.app`, not an installable IPA or simulator build. It requires no Apple signing secrets. It cannot be installed directly on an iPhone or uploaded to App Store Connect; use a Mac with Xcode and appropriate Apple signing/provisioning for device deployment. iOS compilation is verified by the macOS CI job, not by local Linux tests.
 
 Releases remain private while the repository is private; testers need repository access. No tag or release is created automatically by local setup.
 
 ### F-Droid build
 
-A separate job builds `VitArca-vX.Y.Z-fdroid.apk` and its `.sha256` file, signed with the release key, and the release is published after it finishes. If that job fails, the release is published without the F-Droid APK. That build has no ML Kit, so it cannot read scanned PDF pages; it compiles PDFium, SQLCipher and OpenSSL from source with `tool/fdroid/build.sh` inside F-Droid's buildserver image. F-Droid rebuilds it from the same script, and publishes it with the release signature when its build matches byte for byte. `tool/fdroid/tech.softwareologists.vitarca.yml` is the draft recipe for fdroiddata.
+A separate job builds `WellStrand-vX.Y.Z-fdroid.apk` and its `.sha256` file, signed with the release key, and the release is published after it finishes. If that job fails, the release is published without the F-Droid APK. That build has no ML Kit, so it cannot read scanned PDF pages; it compiles PDFium, SQLCipher and OpenSSL from source with `tool/fdroid/build.sh` inside F-Droid's buildserver image. F-Droid rebuilds it from the same script, and publishes it with the release signature when its build matches byte for byte. `tool/fdroid/tech.softwareologists.phr.yml` is the draft recipe for fdroiddata.
 
 When `pubspec.lock` changes, run `tool/fdroid/update-lock.sh` to regenerate `tool/fdroid/pubspec.lock`; pull request verification fails until it matches.
 

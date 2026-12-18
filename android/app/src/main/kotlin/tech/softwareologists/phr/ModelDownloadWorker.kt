@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -35,7 +35,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
         const val KEY_RECEIVED = "received"
         const val KEY_TOTAL = "total"
         const val TAG = "model-download"
-        private const val LOG_TAG = "VitArcaLlm"
+        private const val LOG_TAG = "PhrLlm"
         private const val CHANNEL_ID = "model_download"
         private const val MAX_ATTEMPTS = 5
         private const val PROGRESS_INTERVAL_MS = 500L

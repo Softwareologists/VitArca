@@ -2,16 +2,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/app/theme.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/widgets/brand_graphics.dart';
-import 'package:vitarca/features/profiles/presentation/onboarding_profile_screen.dart';
-import 'package:vitarca/features/settings/presentation/settings_screen.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/app/theme.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/widgets/brand_graphics.dart';
+import 'package:phr/features/profiles/presentation/onboarding_profile_screen.dart';
+import 'package:phr/features/settings/presentation/settings_screen.dart';
 
 void main() {
   testWidgets(
-    'VitArca brand marks and all SVG illustrations render in light and dark themes',
+    '${Brand.name} brand marks and all SVG illustrations render in light and dark themes',
     (tester) async {
       for (final theme in [AppTheme.light(), AppTheme.dark()]) {
         await tester.pumpWidget(
@@ -21,11 +22,11 @@ void main() {
               body: SingleChildScrollView(
                 child: Column(
                   children: [
-                    const VitArcaLogo(size: 56),
-                    const VitArcaMark(size: 32),
-                    const VitArcaWordmark(),
-                    for (final kind in VitArcaIllustrationKind.values)
-                      VitArcaIllustration(
+                    const PhrLogo(size: 56),
+                    const PhrMark(size: 32),
+                    const PhrWordmark(),
+                    for (final kind in PhrIllustrationKind.values)
+                      PhrIllustration(
                         kind: kind,
                         height: 96,
                         semanticsLabel: kind.name,
@@ -41,48 +42,49 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(
           find.byType(SvgPicture),
-          findsNWidgets(3 + VitArcaIllustrationKind.values.length),
+          findsNWidgets(3 + PhrIllustrationKind.values.length),
         );
-        expect(find.text('VitArca', findRichText: true), findsOneWidget);
+        expect(find.text(Brand.name, findRichText: true), findsOneWidget);
       }
     },
   );
 
-  testWidgets('VitArca ColorMapper adapts SVG colors between light and dark', (
-    tester,
-  ) async {
-    Future<Color> resolveMappedStroke(ThemeData theme) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          home: const Scaffold(body: VitArcaMark(size: 32)),
-        ),
-      );
-      await tester.pumpAndSettle();
+  testWidgets(
+    '${Brand.name} ColorMapper adapts SVG colors between light and dark',
+    (tester) async {
+      Future<Color> resolveMappedStroke(ThemeData theme) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: const Scaffold(body: PhrMark(size: 32)),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      final svgPicture = tester.widget<SvgPicture>(find.byType(SvgPicture));
-      final loader = svgPicture.bytesLoader as SvgAssetLoader;
-      return loader.colorMapper!.substitute(
-        null,
-        'path',
-        'stroke',
-        const Color(0xFF1B4D89),
-      );
-    }
+        final svgPicture = tester.widget<SvgPicture>(find.byType(SvgPicture));
+        final loader = svgPicture.bytesLoader as SvgAssetLoader;
+        return loader.colorMapper!.substitute(
+          null,
+          'path',
+          'stroke',
+          const Color(0xFF1B4D89),
+        );
+      }
 
-    final lightStroke = await resolveMappedStroke(AppTheme.light());
-    final darkStroke = await resolveMappedStroke(AppTheme.dark());
+      final lightStroke = await resolveMappedStroke(AppTheme.light());
+      final darkStroke = await resolveMappedStroke(AppTheme.dark());
 
-    expect(lightStroke, const Color(0xFF1B4D89));
-    expect(darkStroke, const Color(0xFF8EAED6));
-    expect(darkStroke, isNot(lightStroke));
-  });
+      expect(lightStroke, const Color(0xFF1B4D89));
+      expect(darkStroke, const Color(0xFF8EAED6));
+      expect(darkStroke, isNot(lightStroke));
+    },
+  );
 
   testWidgets(
-    'OnboardingProfileScreen renders VitArca hero SVG and welcome copy',
+    'OnboardingProfileScreen renders ${Brand.name} hero SVG and welcome copy',
     (tester) async {
       await tester.pumpWidget(
-        VitArcaProviderScope(
+        PhrProviderScope(
           child: MaterialApp(
             theme: AppTheme.light(),
             home: const OnboardingProfileScreen(),
@@ -91,17 +93,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('WELCOME TO VITARCA'), findsOneWidget);
-      expect(find.byType(VitArcaIllustration), findsOneWidget);
+      expect(find.text('WELCOME TO PHR'), findsOneWidget);
+      expect(find.byType(PhrIllustration), findsOneWidget);
       expect(
-        find.bySemanticsLabel('VitArca private health vault'),
+        find.bySemanticsLabel('${Brand.name} private health vault'),
         findsOneWidget,
       );
       expect(find.textContaining('Priya'), findsNothing);
     },
   );
 
-  testWidgets('SettingsScreen renders VitArca wordmark footer', (tester) async {
+  testWidgets('SettingsScreen renders ${Brand.name} wordmark footer', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
@@ -128,7 +132,7 @@ void main() {
       200,
     );
 
-    expect(find.byType(VitArcaWordmark), findsOneWidget);
+    expect(find.byType(PhrWordmark), findsOneWidget);
     expect(find.text('Private, local-first health vault'), findsOneWidget);
   });
 }

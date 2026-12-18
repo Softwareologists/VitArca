@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
 
 enum HealthAggregation { none, dailySum, dailyAverage }
 

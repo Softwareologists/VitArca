@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -6,14 +6,14 @@ import org.junit.Test
 class HealthConsentTextTest {
     @Test fun readOnlyRequestNamesTheTypeAndOmitsTheWriteClause() {
         val message = HealthConsentText.message(setOf("HeartRate"), emptySet())
-        assertTrue(message, message.startsWith("VitArca will read heart rate into the selected profile. "))
+        assertTrue(message, message.startsWith("WellStrand will read heart rate into the selected profile. "))
         assertFalse(message, message.contains("write"))
     }
 
     @Test fun mixedRequestListsUserFacingNamesForBothDirections() {
         val message = HealthConsentText.message(listOf("Weight", "Steps", "Sleep"), listOf("BloodPressure"))
         assertTrue(message, message.startsWith(
-            "VitArca will read body weight, steps and sleep duration into the selected profile " +
+            "WellStrand will read body weight, steps and sleep duration into the selected profile " +
                 "and write blood pressure to Health Connect. "))
     }
 

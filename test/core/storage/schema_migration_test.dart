@@ -2,20 +2,21 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/match_rule_repository.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/visit_prep/data/drift_visit_prep_repository.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/match_rule_repository.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/visit_prep/data/drift_visit_prep_repository.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_models.dart';
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
@@ -24,7 +25,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   test('migrates a version 2 database without changing stored codes', () async {
-    final tempDir = await Directory.systemTemp.createTemp('vitarca_v3_mig_');
+    final tempDir = await Directory.systemTemp.createTemp('phr_v3_mig_');
     addTearDown(() => tempDir.delete(recursive: true));
     final file = File(p.join(tempDir.path, 'mig.db'));
     const passphrase = 'v3-migration-key';
@@ -97,7 +98,7 @@ void main() {
   test(
     'keeps saved test name matches when a version 4 database upgrades',
     () async {
-      final tempDir = await Directory.systemTemp.createTemp('vitarca_v5_mig_');
+      final tempDir = await Directory.systemTemp.createTemp('phr_v5_mig_');
       addTearDown(() => tempDir.delete(recursive: true));
       final file = File(p.join(tempDir.path, 'mig.db'));
       const passphrase = 'v5-migration-key';
@@ -156,7 +157,7 @@ void main() {
   );
 
   test('stores visits after a version 5 database upgrades and deletes them with the profile', () async {
-    final tempDir = await Directory.systemTemp.createTemp('vitarca_v6_mig_');
+    final tempDir = await Directory.systemTemp.createTemp('phr_v6_mig_');
     addTearDown(() => tempDir.delete(recursive: true));
     final file = File(p.join(tempDir.path, 'mig.db'));
     const passphrase = 'v6-migration-key';
@@ -191,7 +192,7 @@ void main() {
         displayName: 'Aarav',
         provenance: SourceProvenance(
           sourceType: RecordSourceType.manual,
-          sourceName: 'VitArca',
+          sourceName: Brand.name,
         ),
       ),
     );

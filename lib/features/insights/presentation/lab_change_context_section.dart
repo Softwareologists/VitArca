@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
-import 'package:vitarca/features/insights/domain/home_readings.dart';
-import 'package:vitarca/features/insights/presentation/insights_controller.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
+import 'package:phr/features/insights/domain/home_readings.dart';
+import 'package:phr/features/insights/presentation/insights_controller.dart';
 
 /// Weight and steps at the last two draws of a test. Hidden unless the test
 /// has two numeric results and both draws have a value to show.

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/normalization/section_classifier.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/section_classifier.dart';
+import 'package:phr/core/normalization/specimen.dart';
 
 void main() {
   const classifier = SectionClassifier();
