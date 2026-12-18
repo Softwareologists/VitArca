@@ -617,7 +617,7 @@ class MetricCatalog {
       specimen: null,
     ),
     const MetricDefinition(
-      loincCode: '80404-7',
+      loincCode: '112429-6',
       possibleCanonicalMin: 0,
       possibleCanonicalMax: 500,
       canonicalName: 'Heart Rate Variability (SDNN)',

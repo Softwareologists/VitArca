@@ -130,7 +130,7 @@ class HealthDataTypeRegistry {
       displayName: 'Heart rate variability (SDNN)',
       groupLabel: 'Heart rate variability',
       platformKey: 'HeartRateVariability',
-      loincCode: '80404-7',
+      loincCode: '112429-6',
       metricName: 'Heart Rate Variability (SDNN)',
       unit: 'ms',
       platforms: {HealthPlatform.healthKit},

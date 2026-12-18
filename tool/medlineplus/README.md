@@ -1,6 +1,6 @@
 # MedlinePlus lab test knowledge
 
-`build_lab_tests.dart` writes `assets/medlineplus/lab_tests.json.gz`, the MedlinePlus medical test explanations the app shows and partly feeds to the on-device model.
+`build_lab_tests.dart` writes `assets/medlineplus/lab_tests.json.gz`, the MedlinePlus medical test explanations the app shows.
 
 ## Rerun
 
@@ -21,3 +21,5 @@ Section headings vary by page ("What are platelet tests?", "What are they used f
 On 2026-12-17 the 20 entries below were fetched again from the live pages. Rerunning the script's extraction on them reproduced the bundled entries, but that compares the script with itself. The independent check is the live-page comparison: the opening text of each bundled entry was found in the text of the live page, and all 20 matched.
 
 2345-7, 80404-7, 742-7, 2514-8, 33037-3, 3040-3, 890-4, 664-3, 882-1, 2021-4, 20565-8, 5643-2, 12180-6, 43820-0, 3034-6, 45066-8, 18481-2, 610-6, 3393-6, 546-2
+
+On 2026-12-18 heart rate variability moved from 80404-7 to 112429-6, which MedlinePlus Connect maps only to the Vital Signs health topic. The asset therefore no longer has the 80404-7 electrocardiogram entry, and the other 19 checked entries are unchanged.
