@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +22,9 @@ import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/backup/data/backup_providers.dart';
+import 'package:vitarca/features/backup/data/drift_auto_backup_prompt_store.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
 import 'package:vitarca/features/import/presentation/observation_review_card.dart';
@@ -48,6 +52,7 @@ import 'package:path/path.dart' as p;
 import 'package:pdf/pdf.dart' as pw_pdf;
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../support/fake_auto_backup_service.dart';
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
 import '../../support/test_pdf_engine.dart';
@@ -154,7 +159,7 @@ void main() {
     }
   });
 
-  Widget buildApp(PdfFilePicker picker) {
+  Widget buildApp(PdfFilePicker picker, {List<Override> extra = const []}) {
     return VitArcaProviderScope(
       overrides: [
         profileRepositoryPortProvider.overrideWithValue(profileRepo),
@@ -163,6 +168,7 @@ void main() {
         pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
         pdfFilePickerPortProvider.overrideWithValue(picker),
         reportImportWorkflowServicePortProvider.overrideWithValue(workflow),
+        ...extra,
       ],
       child: const VitArcaApp(),
     );
@@ -1099,6 +1105,66 @@ void main() {
       expect(find.text('93 mg/dL'), findsOneWidget);
     },
   );
+
+  testWidgets('backup prompt shows once after the first import', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final pdfs = [
+      for (final date in ['2026-08-15', '2026-09-18'])
+        await _buildPipeLabPdf(
+          vendorHeader: 'Metro Diagnostics Lab',
+          dateLine: 'Date: $date',
+          rows: const [
+            'Test | Result | Unit | Reference Range',
+            'Fasting Glucose | 94 | mg/dL | 70 - 99',
+          ],
+        ),
+    ];
+    final picker = _QueuedPdfFilePicker([
+      Success(PickedPdfFile(fileName: 'first.pdf', bytes: pdfs[0])),
+      Success(PickedPdfFile(fileName: 'second.pdf', bytes: pdfs[1])),
+    ]);
+    await tester.pumpWidget(
+      buildApp(
+        picker,
+        extra: [
+          autoBackupServiceProvider.overrideWithValue(FakeAutoBackupService()),
+          autoBackupPromptStoreProvider.overrideWithValue(
+            DriftAutoBackupPromptStore(db),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> importReport() async {
+      await tester.tap(find.text('Import PDF'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm & Save'));
+      await tester.pumpAndSettle();
+    }
+
+    await importReport();
+    expect(
+      find.text('Back up your records to your Google account?'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Not now'));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await importReport();
+    expect(find.textContaining('Back up your records to'), findsNothing);
+
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Not set up'), findsOneWidget);
+  });
 }
 
 class _StubSuggestionExtractor implements ReportExtractor {

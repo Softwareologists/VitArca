@@ -14,6 +14,7 @@ import 'package:vitarca/core/widgets/status_banner.dart';
 import 'package:vitarca/core/widgets/text_input_dialog.dart';
 import 'package:vitarca/features/backup/domain/backup_file_port.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 
 class BackupRestoreScreen extends ConsumerStatefulWidget {
@@ -175,11 +176,16 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     }
 
     final backupService = ref.read(encryptedBackupServicePortProvider);
-    final restoreResult = await backupService.restoreEncryptedBackup(
-      archiveBytes: pickedFile.bytes,
-      passphrase: passphrase,
-      mode: _restoreMode,
-    );
+    Future<Result<BackupRestoreSummary>> restore() =>
+        backupService.restoreEncryptedBackup(
+          archiveBytes: pickedFile.bytes,
+          passphrase: passphrase,
+          mode: _restoreMode,
+        );
+    final autoBackup = ref.read(autoBackupServiceProvider);
+    final restoreResult = autoBackup == null
+        ? await restore()
+        : await autoBackup.guardRestore(restore);
     if (!mounted) return;
 
     await restoreResult.when(

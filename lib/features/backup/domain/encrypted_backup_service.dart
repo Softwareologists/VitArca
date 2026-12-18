@@ -25,12 +25,11 @@ class EncryptedBackupService {
     required this._compressionCodec,
     this._matchRules,
     this._visits,
-    Aes256Gcm? cipher,
     this.pbkdf2Iterations = defaultPbkdf2Iterations,
     Random? random,
     DateTime Function()? nowProvider,
-  }) : _cipher = cipher ?? const Aes256Gcm(),
-       _random = random ?? Random.secure(),
+    this._runHeavy,
+  }) : _random = random ?? Random.secure(),
        _nowProvider = nowProvider ?? DateTime.now;
 
   static const int defaultPbkdf2Iterations = 100000;
@@ -51,10 +50,36 @@ class EncryptedBackupService {
   final CompressionCodec _compressionCodec;
   final MatchRuleService? _matchRules;
   final VisitPrepRepository? _visits;
-  final Aes256Gcm _cipher;
   final int pbkdf2Iterations;
   final Random _random;
   final DateTime Function() _nowProvider;
+  final Future<R> Function<R>(R Function() work)? _runHeavy;
+
+  Future<R> _heavy<R>(R Function() work) =>
+      _runHeavy == null ? Future<R>.sync(work) : _runHeavy<R>(work);
+
+  Future<Uint8List> _encodeInBackground(Map<String, Object?> payloadMap) =>
+      _heavy(() => _encodePayload(payloadMap));
+
+  Future<Uint8List> _encryptInBackground({
+    required String passphrase,
+    required Uint8List salt,
+    required Uint8List nonce,
+    required Uint8List headerBytes,
+    required Uint8List compressedPayload,
+  }) {
+    final iterations = pbkdf2Iterations;
+    return _heavy(
+      () => _encryptArchive(
+        passphrase: passphrase,
+        salt: salt,
+        nonce: nonce,
+        iterations: iterations,
+        headerBytes: headerBytes,
+        compressedPayload: compressedPayload,
+      ),
+    );
+  }
 
   Result<BackupArchiveHeader> inspectHeader(Uint8List archiveBytes) {
     if (archiveBytes.length < _headerLength + _tagLength) {
@@ -220,9 +245,7 @@ class EncryptedBackupService {
       if (visits.isNotEmpty)
         'vitarcaVisits': [for (final v in visits) v.toJson()],
     };
-    final payloadBytes = Uint8List.fromList(
-      utf8.encode(jsonEncode(payloadMap)),
-    );
+    final payloadBytes = await _encodeInBackground(payloadMap);
 
     final compressedResult = await _compressionCodec.compress(payloadBytes);
     if (compressedResult is Failure<Uint8List>) {
@@ -239,32 +262,12 @@ class EncryptedBackupService {
       nonce: nonce,
     );
 
-    final key = pbkdf2HmacSha256(
-      password: utf8.encode(passphrase),
+    final archive = await _encryptInBackground(
+      passphrase: passphrase,
       salt: salt,
-      iterations: pbkdf2Iterations,
-      derivedKeyLength: Aes256Gcm.keyLengthBytes,
-    );
-    final encrypted = _cipher.encrypt(
-      key: key,
       nonce: nonce,
-      plaintext: compressedPayload,
-      aad: headerBytes,
-    );
-
-    final archive = Uint8List(
-      headerBytes.length + encrypted.ciphertext.length + encrypted.tag.length,
-    );
-    archive.setRange(0, headerBytes.length, headerBytes);
-    archive.setRange(
-      headerBytes.length,
-      headerBytes.length + encrypted.ciphertext.length,
-      encrypted.ciphertext,
-    );
-    archive.setRange(
-      headerBytes.length + encrypted.ciphertext.length,
-      archive.length,
-      encrypted.tag,
+      headerBytes: headerBytes,
+      compressedPayload: compressedPayload,
     );
 
     final profileCount = bundle.entries.whereType<FhirPatient>().length;
@@ -315,7 +318,7 @@ class EncryptedBackupService {
       derivedKeyLength: Aes256Gcm.keyLengthBytes,
     );
 
-    final compressedPayload = _cipher.decrypt(
+    final compressedPayload = const Aes256Gcm().decrypt(
       key: key,
       nonce: header.nonce,
       ciphertext: ciphertext,
@@ -561,4 +564,44 @@ class EncryptedBackupService {
     header[44] = _tagLength;
     return header;
   }
+}
+
+Uint8List _encodePayload(Map<String, Object?> payloadMap) =>
+    Uint8List.fromList(utf8.encode(jsonEncode(payloadMap)));
+
+Uint8List _encryptArchive({
+  required String passphrase,
+  required Uint8List salt,
+  required Uint8List nonce,
+  required int iterations,
+  required Uint8List headerBytes,
+  required Uint8List compressedPayload,
+}) {
+  final key = pbkdf2HmacSha256(
+    password: utf8.encode(passphrase),
+    salt: salt,
+    iterations: iterations,
+    derivedKeyLength: Aes256Gcm.keyLengthBytes,
+  );
+  final encrypted = const Aes256Gcm().encrypt(
+    key: key,
+    nonce: nonce,
+    plaintext: compressedPayload,
+    aad: headerBytes,
+  );
+  final archive = Uint8List(
+    headerBytes.length + encrypted.ciphertext.length + encrypted.tag.length,
+  );
+  archive.setRange(0, headerBytes.length, headerBytes);
+  archive.setRange(
+    headerBytes.length,
+    headerBytes.length + encrypted.ciphertext.length,
+    encrypted.ciphertext,
+  );
+  archive.setRange(
+    headerBytes.length + encrypted.ciphertext.length,
+    archive.length,
+    encrypted.tag,
+  );
+  return archive;
 }

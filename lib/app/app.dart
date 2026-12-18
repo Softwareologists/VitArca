@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/app/router.dart';
 import 'package:vitarca/app/theme.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
 import 'package:vitarca/features/parsing/data/parsing_providers.dart';
 import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
 import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
@@ -24,6 +25,7 @@ class _VitArcaAppState extends ConsumerState<VitArcaApp>
     WidgetsBinding.instance.addObserver(this);
     ref.read(localLlmRuntimeProvider);
     ref.read(modelDownloadReconcilerProvider);
+    ref.read(autoBackupServiceProvider)?.start();
   }
 
   @override

@@ -1,732 +1,372 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/utils/formatters.dart';
 import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/core/widgets/section_header.dart';
 import 'package:vitarca/core/widgets/status_banner.dart';
+import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
+import 'package:vitarca/features/backup/domain/auto_backup_service.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/domain/cloud_backup_models.dart';
-import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
+import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
 
+/// Title of an earlier backup row: "Backup from 18 Dec 2026", or
+/// "Earlier backup" when the backup has no date.
+String earlierBackupTitle(DateTime? createdAt) {
+  if (createdAt == null) return 'Earlier backup';
+  return 'Backup from ${formatShortDate(createdAt)}';
+}
+
+/// Lets the user set the backup passphrase, restore or delete earlier
+/// backups and delete the current backup.
 class CloudBackupScreen extends ConsumerStatefulWidget {
   const CloudBackupScreen({super.key, this.onDataImported});
 
-  final Future<void> Function()? onDataImported;
+  final VoidCallback? onDataImported;
 
   @override
   ConsumerState<CloudBackupScreen> createState() => _CloudBackupScreenState();
 }
 
 class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
-  final _passphraseController = TextEditingController();
-  final _confirmPassphraseController = TextEditingController();
-  bool _obscurePassphrase = true;
+  final _passphrase = TextEditingController();
+  final _confirm = TextEditingController();
+  String? _fieldError;
+  String? _message;
+  bool _messageIsError = false;
+  bool _busy = false;
 
   @override
   void dispose() {
-    _passphraseController.dispose();
-    _confirmPassphraseController.dispose();
+    _passphrase.dispose();
+    _confirm.dispose();
     super.dispose();
   }
 
-  Future<void> _savePassphrase(CloudBackupController controller) async {
-    final pass = _passphraseController.text;
-    final confirm = _confirmPassphraseController.text;
-    if (pass != confirm) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Backup passphrases do not match.')),
+  void _show(String message, {bool isError = false}) {
+    setState(() {
+      _message = message;
+      _messageIsError = isError;
+    });
+  }
+
+  Future<void> _save() async {
+    final passphrase = _passphrase.text;
+    if (passphrase.length < AutoBackupService.minPassphraseLength) {
+      setState(
+        () => _fieldError = 'The passphrase needs at least 8 characters.',
       );
       return;
     }
-    await controller.savePassphrase(pass);
+    if (passphrase != _confirm.text) {
+      setState(() => _fieldError = 'The passphrases do not match.');
+      return;
+    }
+    setState(() {
+      _fieldError = null;
+      _busy = true;
+    });
+    final Result<void> result;
+    try {
+      result = await ref
+          .read(autoBackupControllerProvider.notifier)
+          .setPassphrase(passphrase);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
     if (!mounted) return;
-    final current = ref.read(cloudBackupControllerProvider).value;
-    if (current != null && !current.statusIsError) {
-      _passphraseController.clear();
-      _confirmPassphraseController.clear();
+    switch (result) {
+      case Success():
+        _passphrase.clear();
+        _confirm.clear();
+        _show('Backup passphrase saved.');
+      case Failure(:final error):
+        _show(error.message, isError: true);
     }
   }
 
-  Future<void> _promptRestoreSnapshot(
-    CloudBackupSnapshot snapshot,
-    CloudBackupController controller,
-  ) async {
-    final choice =
-        await showDialog<({String passphrase, BackupRestoreMode mode})>(
-          context: context,
-          builder: (_) => _RestoreSnapshotDialog(snapshot: snapshot),
-        );
+  Future<void> _guarded(Future<void> Function() action) async {
+    setState(() => _busy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
+  Future<void> _delete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete backup?'),
+        content: const Text(
+          'This deletes the backup file on this phone. Your phone removes its '
+          'cloud copy at its next backup, and a new file appears at the next '
+          'change.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('auto_backup_delete_confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete backup'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _guarded(
+      () => ref.read(autoBackupControllerProvider.notifier).deleteCurrent(),
+    );
+  }
+
+  Future<void> _restoreEarlier(AutoBackupEntry entry) async {
+    final choice = await showDialog<_RestoreChoice>(
+      context: context,
+      builder: (context) => const _RestoreDialog(),
+    );
     if (choice == null || !mounted) return;
-    final result = await controller.restoreSnapshot(
-      snapshot: snapshot,
-      passphrase: choice.passphrase,
-      mode: choice.mode,
-    );
-    if (result is Success<BackupRestoreSummary> &&
-        widget.onDataImported != null) {
-      await widget.onDataImported!();
+    setState(() => _busy = true);
+    final Result<BackupRestoreSummary> result;
+    try {
+      result = await ref
+          .read(autoBackupControllerProvider.notifier)
+          .restoreEarlier(entry, choice.passphrase, choice.mode);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Widget _providerRow(
-    CloudBackupBackend backend,
-    CloudBackupUiState ui,
-    CloudBackupController controller,
-  ) {
-    final settings = ui.settings;
-    final connected = settings.backend == backend;
-    return _ProviderRow(
-      key: ValueKey('cloud_provider_${backend.wireValue}'),
-      icon: backend == CloudBackupBackend.icloudDrive
-          ? Icons.cloud_done_outlined
-          : Icons.add_to_drive_rounded,
-      title: backend.label,
-      subtitle: switch (backend) {
-        CloudBackupBackend.icloudDrive =>
-          connected
-              ? 'Connected (${settings.accountLabel ?? "iCloud"})'
-              : 'Private app container in your Apple iCloud Drive',
-        _ =>
-          connected
-              ? 'Connected as ${settings.accountLabel ?? "Google account"} (Private appDataFolder)'
-              : 'Private hidden app folder in your Google Drive',
-      },
-      connected: connected,
-      available: ui.availableBackends[backend] ?? false,
-      busy: ui.isBusy,
-      onConnect: () => controller.connectBackend(backend),
-      onDisconnect: controller.disconnectBackend,
-    );
+    if (!mounted) return;
+    switch (result) {
+      case Success():
+        widget.onDataImported?.call();
+        _show('Restored ${earlierBackupTitle(entry.createdAt)}.');
+      case Failure(:final error):
+        _show(
+          error is AuthFailure
+              ? "That passphrase doesn't open this backup"
+              : error.message,
+          isError: true,
+        );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final clinical = context.clinicalColors;
-    final layout = context.layoutTokens;
-
-    final stateAsync = ref.watch(cloudBackupControllerProvider);
-    final controller = ref.read(cloudBackupControllerProvider.notifier);
+    final status = ref.watch(autoBackupControllerProvider).value;
+    final passphraseSet = status?.passphraseSet ?? false;
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Cloud Auto-Backup'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: stateAsync.value?.isBusy == true
-                ? null
-                : controller.refresh,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: stateAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Failed to load cloud backup settings: $error'),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: controller.refresh,
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
-          ),
-        ),
-        data: (ui) {
-          final settings = ui.settings;
-          final busy = ui.isBusy;
-
-          return ListView(
-            padding: EdgeInsets.fromLTRB(
-              layout.pageHorizontalPadding,
-              12,
-              layout.pageHorizontalPadding,
-              32 + MediaQuery.paddingOf(context).bottom,
-            ),
-            children: [
-              Card(
-                color: clinical.tonalCard,
-                child: Padding(
-                  padding: EdgeInsets.all(layout.cardPadding),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.verified_user_outlined, color: colors.primary),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Zero-Knowledge Encryption',
-                              style: theme.textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Your records are compressed and encrypted on-device with AES-256-GCM before upload. ${cloudBackendNames(ui.availableBackends.keys, conjunction: 'and')} never ${ui.availableBackends.length > 1 ? 'see' : 'sees'} your passphrase or health data.',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (ui.statusMessage != null) ...[
-                const SizedBox(height: 12),
-                StatusBanner(
-                  key: const ValueKey('cloud_backup_status_banner'),
-                  message: ui.statusMessage!,
-                  isError: ui.statusIsError,
-                ),
-              ],
-              const SizedBox(height: 18),
-              const SectionHeader(
-                title: 'Cloud Storage Provider',
-                padding: EdgeInsets.only(left: 4, bottom: 8),
-              ),
-              Card(
-                child: Column(
-                  children: [
-                    for (final (index, backend)
-                        in ui.availableBackends.keys.indexed) ...[
-                      if (index > 0)
-                        Divider(height: 1, color: colors.outlineVariant),
-                      _providerRow(backend, ui, controller),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              const SectionHeader(
-                title: 'Encryption Passphrase',
-                padding: EdgeInsets.only(left: 4, bottom: 8),
-              ),
-              Card(
-                child: Padding(
-                  padding: EdgeInsets.all(layout.cardPadding),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              ui.hasPassphrase
-                                  ? 'Auto-backup passphrase configured'
-                                  : 'Set a passphrase for cloud backups',
-                              style: theme.textTheme.titleMedium,
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: ui.hasPassphrase
-                                  ? clinical.normalBg
-                                  : clinical.reviewBg,
-                              borderRadius: BorderRadius.circular(
-                                layout.chipRadius,
-                              ),
-                            ),
-                            child: Text(
-                              ui.hasPassphrase ? 'Ready' : 'Required',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: ui.hasPassphrase
-                                    ? clinical.normalFg
-                                    : clinical.reviewFg,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Stored only in your device keystore so background auto-backups can encrypt without prompting. You will need this passphrase to restore on a new phone.',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        key: const ValueKey('cloud_passphrase_field'),
-                        controller: _passphraseController,
-                        obscureText: _obscurePassphrase,
-                        decoration: InputDecoration(
-                          labelText: ui.hasPassphrase
-                              ? 'New passphrase (min 8 characters)'
-                              : 'Passphrase (min 8 characters)',
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePassphrase
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                            ),
-                            onPressed: () => setState(
-                              () => _obscurePassphrase = !_obscurePassphrase,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        key: const ValueKey('cloud_confirm_passphrase_field'),
-                        controller: _confirmPassphraseController,
-                        obscureText: _obscurePassphrase,
-                        decoration: const InputDecoration(
-                          labelText: 'Confirm passphrase',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton.tonal(
-                        key: const ValueKey('cloud_save_passphrase_button'),
-                        onPressed: busy
-                            ? null
-                            : () => _savePassphrase(controller),
-                        child: Text(
-                          ui.hasPassphrase
-                              ? 'Update Passphrase'
-                              : 'Save Passphrase',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              const SectionHeader(
-                title: 'Auto-Backup Schedule & Policy',
-                padding: EdgeInsets.only(left: 4, bottom: 8),
-              ),
-              Card(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SwitchListTile.adaptive(
-                      key: const ValueKey('cloud_auto_backup_switch'),
-                      title: const Text('Automatic Cloud Backup'),
-                      subtitle: const Text(
-                        'Periodically upload encrypted snapshots in the background',
-                      ),
-                      value: settings.autoBackupEnabled,
-                      onChanged: busy || !settings.isConnected
-                          ? null
-                          : (enabled) => controller.updateSettings(
-                              settings.copyWith(autoBackupEnabled: enabled),
-                            ),
-                    ),
-                    Divider(height: 1, color: colors.outlineVariant),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Frequency',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final schedule in CloudBackupSchedule.values)
-                                ChoiceChip(
-                                  label: Text(schedule.label),
-                                  selected: settings.schedule == schedule,
-                                  onSelected: busy
-                                      ? null
-                                      : (_) => controller.updateSettings(
-                                          settings.copyWith(schedule: schedule),
-                                        ),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Divider(height: 1, color: colors.outlineVariant),
-                    SwitchListTile.adaptive(
-                      key: const ValueKey('cloud_wifi_only_switch'),
-                      title: const Text('Wi-Fi Only'),
-                      subtitle: const Text(
-                        'Wait for Wi-Fi or Ethernet before auto-uploading',
-                      ),
-                      value: settings.wifiOnly,
-                      onChanged: busy
-                          ? null
-                          : (wifiOnly) => controller.updateSettings(
-                              settings.copyWith(wifiOnly: wifiOnly),
-                            ),
-                    ),
-                    Divider(height: 1, color: colors.outlineVariant),
-                    SwitchListTile.adaptive(
-                      key: const ValueKey('cloud_include_pdfs_switch'),
-                      title: const Text('Include Original PDFs'),
-                      subtitle: const Text(
-                        'Embed retained source PDFs inside encrypted cloud backups',
-                      ),
-                      value: settings.includeAttachments,
-                      onChanged: busy
-                          ? null
-                          : (include) => controller.updateSettings(
-                              settings.copyWith(includeAttachments: include),
-                            ),
-                    ),
-                    Divider(height: 1, color: colors.outlineVariant),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Rolling Retention',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  'Keep newest encrypted snapshots and prune older ones',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          DropdownButton<int>(
-                            key: const ValueKey('cloud_retention_dropdown'),
-                            value:
-                                [3, 5, 10, 15].contains(settings.retentionCount)
-                                ? settings.retentionCount
-                                : 5,
-                            items: const [
-                              DropdownMenuItem(value: 3, child: Text('Keep 3')),
-                              DropdownMenuItem(value: 5, child: Text('Keep 5')),
-                              DropdownMenuItem(
-                                value: 10,
-                                child: Text('Keep 10'),
-                              ),
-                              DropdownMenuItem(
-                                value: 15,
-                                child: Text('Keep 15'),
-                              ),
-                            ],
-                            onChanged: busy
-                                ? null
-                                : (count) {
-                                    if (count != null) {
-                                      controller.updateSettings(
-                                        settings.copyWith(
-                                          retentionCount: count,
-                                        ),
-                                      );
-                                    }
-                                  },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                key: const ValueKey('cloud_backup_now_button'),
-                onPressed: busy || !settings.isConnected || !ui.hasPassphrase
-                    ? null
-                    : controller.backupNow,
-                icon: busy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.cloud_upload_outlined),
-                label: Text(busy ? 'Working...' : 'Back Up Now'),
-              ),
-              if (settings.lastBackupAt != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Last cloud backup: ${formatTimestamp(settings.lastBackupAt!)}',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-              const SizedBox(height: 20),
-              SectionHeader(
-                title: 'Cloud Snapshots (${ui.snapshots.length})',
-                padding: const EdgeInsets.only(left: 4, bottom: 8),
-              ),
-              if (!settings.isConnected)
-                Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(layout.cardPadding),
-                    child: Text(
-                      'Connect a cloud provider above to view and restore encrypted snapshots.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                )
-              else if (ui.snapshots.isEmpty)
-                Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(layout.cardPadding),
-                    child: Text(
-                      'No encrypted snapshots found in ${settings.backend.label} yet.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                )
-              else
-                Card(
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < ui.snapshots.length; i++) ...[
-                        if (i > 0)
-                          Divider(height: 1, color: colors.outlineVariant),
-                        _SnapshotTile(
-                          snapshot: ui.snapshots[i],
-                          busy: busy,
-                          onRestore: () => _promptRestoreSnapshot(
-                            ui.snapshots[i],
-                            controller,
-                          ),
-                          onDelete: () =>
-                              controller.deleteSnapshot(ui.snapshots[i]),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _ProviderRow extends StatelessWidget {
-  const _ProviderRow({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.connected,
-    required this.available,
-    required this.busy,
-    required this.onConnect,
-    required this.onDisconnect,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool connected;
-  final bool available;
-  final bool busy;
-  final VoidCallback onConnect;
-  final VoidCallback onDisconnect;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final clinical = context.clinicalColors;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
+      appBar: AppBar(title: const Text('Cloud Backup')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: connected ? colors.primaryContainer : clinical.tonalCard,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              icon,
-              color: connected ? colors.onPrimaryContainer : colors.primary,
-              size: 20,
+          if (_busy) const LinearProgressIndicator(),
+          Text(
+            'Your records are backed up automatically in an encrypted file. '
+            'Only your backup passphrase opens it. The file leaves out '
+            'original PDFs and settings, and your phone uploads it with its '
+            'own backup.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            passphraseSet ? 'Change passphrase' : 'Set a backup passphrase',
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey('auto_backup_passphrase'),
+            controller: _passphrase,
+            obscureText: true,
+            onChanged: (_) => setState(() => _fieldError = null),
+            decoration: const InputDecoration(
+              labelText: 'Backup passphrase',
+              border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(subtitle, style: theme.textTheme.bodySmall),
-              ],
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey('auto_backup_confirm'),
+            controller: _confirm,
+            obscureText: true,
+            onChanged: (_) => setState(() => _fieldError = null),
+            decoration: InputDecoration(
+              labelText: 'Confirm passphrase',
+              errorText: _fieldError,
+              border: const OutlineInputBorder(),
             ),
           ),
-          const SizedBox(width: 8),
-          if (connected)
-            OutlinedButton(
-              onPressed: busy ? null : onDisconnect,
-              child: const Text('Disconnect'),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+              key: const ValueKey('auto_backup_save'),
+              onPressed: _busy ? null : _save,
+              child: Text(passphraseSet ? 'Update' : 'Save'),
+            ),
+          ),
+          if (_message != null) ...[
+            const SizedBox(height: 12),
+            StatusBanner(message: _message!, isError: _messageIsError),
+          ],
+          const SizedBox(height: 20),
+          Text(
+            'Your phone\'s own backup must be on for the file to reach the '
+            'cloud.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 8),
+          if (isAndroid)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                key: const ValueKey('auto_backup_open_settings'),
+                onPressed: () => ref
+                    .read(autoBackupControllerProvider.notifier)
+                    .openBackupSettings(),
+                child: const Text('Open backup settings'),
+              ),
             )
           else
-            FilledButton.tonal(
-              onPressed: busy || !available ? null : onConnect,
-              child: Text(available ? 'Connect' : 'Unavailable'),
+            Text(
+              'Settings › your name › iCloud › iCloud Backup',
+              style: theme.textTheme.bodyMedium,
             ),
+          if (status?.overAndroidLimit ?? false) ...[
+            const SizedBox(height: 16),
+            const StatusBanner(
+              key: ValueKey('auto_backup_size_warning'),
+              message:
+                  "Backup is larger than Android's 25 MB limit, so Android "
+                  "won't upload it.",
+              isError: true,
+            ),
+          ],
+          if (status != null && status.earlier.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            Text('Earlier backups', style: theme.textTheme.titleMedium),
+            for (var i = 0; i < status.earlier.length; i++)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(earlierBackupTitle(status.earlier[i].createdAt)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      key: ValueKey('auto_backup_earlier_${i}_restore'),
+                      onPressed: _busy
+                          ? null
+                          : () => _restoreEarlier(status.earlier[i]),
+                      child: const Text('Restore'),
+                    ),
+                    TextButton(
+                      key: ValueKey('auto_backup_earlier_${i}_delete'),
+                      onPressed: _busy
+                          ? null
+                          : () => _guarded(
+                              () => ref
+                                  .read(autoBackupControllerProvider.notifier)
+                                  .deleteEarlier(status.earlier[i]),
+                            ),
+                      child: const Text('Delete'),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          if (status?.current != null) ...[
+            const SizedBox(height: 24),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                key: const ValueKey('auto_backup_delete'),
+                onPressed: _busy ? null : _delete,
+                child: const Text('Delete backup'),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _SnapshotTile extends StatelessWidget {
-  const _SnapshotTile({
-    required this.snapshot,
-    required this.busy,
-    required this.onRestore,
-    required this.onDelete,
-  });
+class _RestoreChoice {
+  const _RestoreChoice(this.passphrase, this.mode);
 
-  final CloudBackupSnapshot snapshot;
-  final bool busy;
-  final VoidCallback onRestore;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final sizeLabel = formatByteSize(snapshot.sizeBytes);
-    final dateStr = formatTimestamp(snapshot.createdAt);
-
-    return ListTile(
-      leading: const Icon(Icons.lock_outline_rounded),
-      title: Text(
-        snapshot.fileName,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      subtitle: Text('$dateStr · $sizeLabel · ${snapshot.backend.label}'),
-      trailing: Wrap(
-        spacing: 4,
-        children: [
-          TextButton(
-            onPressed: busy ? null : onRestore,
-            child: const Text('Restore'),
-          ),
-          IconButton(
-            tooltip: 'Delete snapshot',
-            onPressed: busy ? null : onDelete,
-            icon: const Icon(Icons.delete_outline_rounded, size: 20),
-          ),
-        ],
-      ),
-    );
-  }
+  final String passphrase;
+  final BackupRestoreMode mode;
 }
 
-class _RestoreSnapshotDialog extends StatefulWidget {
-  const _RestoreSnapshotDialog({required this.snapshot});
-
-  final CloudBackupSnapshot snapshot;
+class _RestoreDialog extends StatefulWidget {
+  const _RestoreDialog();
 
   @override
-  State<_RestoreSnapshotDialog> createState() => _RestoreSnapshotDialogState();
+  State<_RestoreDialog> createState() => _RestoreDialogState();
 }
 
-class _RestoreSnapshotDialogState extends State<_RestoreSnapshotDialog> {
-  final _passController = TextEditingController();
-  BackupRestoreMode _mode = BackupRestoreMode.mergeOverwrite;
-  bool _obscure = true;
+class _RestoreDialogState extends State<_RestoreDialog> {
+  final _passphrase = TextEditingController();
+  BackupRestoreMode _mode = BackupRestoreMode.mergeKeepExisting;
 
   @override
   void dispose() {
-    _passController.dispose();
+    _passphrase.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Restore Cloud Backup'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Snapshot: ${widget.snapshot.fileName}',
-              style: Theme.of(context).textTheme.bodySmall,
+      title: const Text('Restore your records from an earlier backup?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('auto_backup_restore_passphrase'),
+            controller: _passphrase,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: "This backup's passphrase",
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('cloud_restore_passphrase_field'),
-              controller: _passController,
-              obscureText: _obscure,
-              decoration: InputDecoration(
-                labelText: 'Backup passphrase',
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscure
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                  ),
-                  onPressed: () => setState(() => _obscure = !_obscure),
-                ),
+          ),
+          const SizedBox(height: 12),
+          SegmentedButton<BackupRestoreMode>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(
+                value: BackupRestoreMode.mergeKeepExisting,
+                label: Text('Merge'),
               ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<BackupRestoreMode>(
-              initialValue: _mode,
-              decoration: const InputDecoration(labelText: 'Restore mode'),
-              items: [
-                for (final item in BackupRestoreMode.values)
-                  DropdownMenuItem(value: item, child: Text(item.label)),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => _mode = value);
-                }
-              },
-            ),
-          ],
-        ),
+              ButtonSegment(
+                value: BackupRestoreMode.mergeOverwrite,
+                label: Text('Overwrite'),
+              ),
+              ButtonSegment(
+                value: BackupRestoreMode.replaceAll,
+                label: Text('Replace All'),
+              ),
+            ],
+            selected: {_mode},
+            onSelectionChanged: (selection) =>
+                setState(() => _mode = selection.first),
+          ),
+        ],
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
         FilledButton(
-          key: const ValueKey('cloud_restore_confirm_button'),
+          key: const ValueKey('auto_backup_restore_confirm'),
           onPressed: () =>
-              Navigator.of(context)
-                  .pop((passphrase: _passController.text, mode: _mode)),
+              Navigator.pop(context, _RestoreChoice(_passphrase.text, _mode)),
           child: const Text('Restore'),
         ),
       ],
