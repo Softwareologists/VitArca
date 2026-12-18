@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.0.0](https://github.com/Softwareologists/WellStrand/compare/v1.5.0...v2.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* rename the app to WellStrand ([#42](https://github.com/Softwareologists/WellStrand/issues/42))
+
+### Features
+
+* rename the app to WellStrand ([#42](https://github.com/Softwareologists/WellStrand/issues/42)) ([95ff174](https://github.com/Softwareologists/WellStrand/commit/95ff17428844a38ec1c68e77fbc06f313f22f3fb))
+
+
+### Documentation
+
+* split the README, add a landing site and a privacy page ([#44](https://github.com/Softwareologists/WellStrand/issues/44)) ([1579dcb](https://github.com/Softwareologists/WellStrand/commit/1579dcb796ffba5798d810fb3e709331bfda4979))
+
 ## [1.5.0](https://github.com/Softwareologists/VitArca/compare/v1.4.1...v1.5.0) (2026-12-18)
 
 
