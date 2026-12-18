@@ -111,6 +111,36 @@ void main() {
     expect(find.byKey(const ValueKey('auto_backup_delete')), findsNothing);
   });
 
+  testWidgets('earlier backup Delete asks first and Cancel keeps the row', (
+    tester,
+  ) async {
+    final service = FakeAutoBackupService(
+      passphraseSet: true,
+      earlier: [_earlier],
+    );
+    await _pump(tester, service);
+
+    await tester.tap(
+      find.byKey(const ValueKey('auto_backup_earlier_0_delete')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this backup?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Backup from 18 Dec 2026'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('auto_backup_earlier_0_delete')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('auto_backup_earlier_delete_confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Backup from 18 Dec 2026'), findsNothing);
+  });
+
   testWidgets('earlier backup restores with Merge by default', (tester) async {
     var imported = 0;
     final service = FakeAutoBackupService(

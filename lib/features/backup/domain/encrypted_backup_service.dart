@@ -29,6 +29,7 @@ class EncryptedBackupService {
     Random? random,
     DateTime Function()? nowProvider,
     this._runHeavy,
+    this._runInTransaction,
   }) : _random = random ?? Random.secure(),
        _nowProvider = nowProvider ?? DateTime.now;
 
@@ -54,6 +55,7 @@ class EncryptedBackupService {
   final Random _random;
   final DateTime Function() _nowProvider;
   final Future<R> Function<R>(R Function() work)? _runHeavy;
+  final Future<T> Function<T>(Future<T> Function() action)? _runInTransaction;
 
   Future<R> _heavy<R>(R Function() work) =>
       _runHeavy == null ? Future<R>.sync(work) : _runHeavy<R>(work);
@@ -411,81 +413,105 @@ class EncryptedBackupService {
       decodedAttachments.add((meta: entry, bytes: bytes));
     }
 
-    if (mode == BackupRestoreMode.replaceAll) {
-      final existingProfilesResult = await _profileRepository.listProfiles();
-      if (existingProfilesResult is Failure<List<ProfileSummary>>) {
-        return Failure(existingProfilesResult.error);
-      }
-      final existingProfiles =
-          (existingProfilesResult as Success<List<ProfileSummary>>).value;
-      for (final profile in existingProfiles) {
-        final deleteResult = await _profileRepository.deleteProfile(profile.id);
-        if (deleteResult is Failure<void>) {
-          return Failure(deleteResult.error);
-        }
-      }
-    }
-
-    // Store attachments before reports so SQLite FK constraints on reports.attachment_sha256 hold.
+    final payload = decoded;
     var attachmentsRestored = 0;
     var attachmentsSkipped = 0;
-    for (final item in decodedAttachments) {
-      final putResult = await _attachmentStore.put(
-        bytes: item.bytes,
-        mimeType: item.meta.mimeType,
-      );
-      if (putResult is Failure<StoredAttachmentMeta>) {
-        return Failure(putResult.error);
-      }
-      final stored = (putResult as Success<StoredAttachmentMeta>).value;
-      if (stored.deduplicated) {
-        attachmentsSkipped += 1;
-      } else {
-        attachmentsRestored += 1;
-      }
-    }
-
-    final importResult = await _fhirBundleService.importBundle(
-      bundle,
-      mode: mode,
-    );
-    if (importResult is Failure<BackupRestoreSummary>) {
-      return Failure(importResult.error);
-    }
-    final summary = (importResult as Success<BackupRestoreSummary>).value;
-
-    final rawMatchRules = decoded['matchRules'];
-    if (_matchRules != null && rawMatchRules is Map<String, Object?>) {
-      final merged = await _matchRules.mergeRules(
-        matchRulesFromConceptMap(rawMatchRules),
-      );
-      if (merged is Failure<int>) {
-        return Failure(merged.error);
-      }
-    }
-
-    final restoredVisits = await _restoreVisits(
-      decoded['vitarcaVisits'],
-      bundle: bundle,
-      mode: mode,
-    );
-    if (restoredVisits is Failure<void>) {
-      return Failure(restoredVisits.error);
-    }
-
-    final restoredActiveId = decoded['activeProfileId'];
-    if (restoredActiveId is String && restoredActiveId.isNotEmpty) {
-      final patientIdsInBundle = {
-        for (final entry in bundle.entries.whereType<FhirPatient>()) entry.id,
-      };
-      if (patientIdsInBundle.contains(restoredActiveId)) {
-        final existingActive = await _profileRepository.getActiveProfileId();
-        if (mode == BackupRestoreMode.replaceAll ||
-            (existingActive is Success<String?> &&
-                existingActive.value == null)) {
-          await _profileRepository.setActiveProfileId(restoredActiveId);
+    late final BackupRestoreSummary summary;
+    Future<void> mutate() async {
+      if (mode == BackupRestoreMode.replaceAll) {
+        final existingProfilesResult = await _profileRepository.listProfiles();
+        if (existingProfilesResult is Failure<List<ProfileSummary>>) {
+          throw _RestoreAborted(existingProfilesResult.error);
+        }
+        final existingProfiles =
+            (existingProfilesResult as Success<List<ProfileSummary>>).value;
+        for (final profile in existingProfiles) {
+          final deleteResult = await _profileRepository.deleteProfile(
+            profile.id,
+          );
+          if (deleteResult is Failure<void>) {
+            throw _RestoreAborted(deleteResult.error);
+          }
         }
       }
+
+      // Store attachments before reports so SQLite FK constraints on reports.attachment_sha256 hold.
+      for (final item in decodedAttachments) {
+        final putResult = await _attachmentStore.put(
+          bytes: item.bytes,
+          mimeType: item.meta.mimeType,
+        );
+        if (putResult is Failure<StoredAttachmentMeta>) {
+          throw _RestoreAborted(putResult.error);
+        }
+        final stored = (putResult as Success<StoredAttachmentMeta>).value;
+        if (stored.deduplicated) {
+          attachmentsSkipped += 1;
+        } else {
+          attachmentsRestored += 1;
+        }
+      }
+
+      final importResult = await _fhirBundleService.importBundle(
+        bundle,
+        mode: mode,
+      );
+      if (importResult is Failure<BackupRestoreSummary>) {
+        throw _RestoreAborted(importResult.error);
+      }
+      summary = (importResult as Success<BackupRestoreSummary>).value;
+
+      final rawMatchRules = payload['matchRules'];
+      if (_matchRules != null && rawMatchRules is Map<String, Object?>) {
+        final merged = await _matchRules.mergeRules(
+          matchRulesFromConceptMap(rawMatchRules),
+        );
+        if (merged is Failure<int>) {
+          throw _RestoreAborted(merged.error);
+        }
+      }
+
+      final restoredVisits = await _restoreVisits(
+        payload['vitarcaVisits'],
+        bundle: bundle,
+        mode: mode,
+      );
+      if (restoredVisits is Failure<void>) {
+        throw _RestoreAborted(restoredVisits.error);
+      }
+
+      final restoredActiveId = payload['activeProfileId'];
+      if (restoredActiveId is String && restoredActiveId.isNotEmpty) {
+        final patientIdsInBundle = {
+          for (final entry in bundle.entries.whereType<FhirPatient>()) entry.id,
+        };
+        if (patientIdsInBundle.contains(restoredActiveId)) {
+          final existingActive = await _profileRepository.getActiveProfileId();
+          if (mode == BackupRestoreMode.replaceAll ||
+              (existingActive is Success<String?> &&
+                  existingActive.value == null)) {
+            final activeResult = await _profileRepository.setActiveProfileId(
+              restoredActiveId,
+            );
+            if (activeResult is Failure<void>) {
+              throw _RestoreAborted(activeResult.error);
+            }
+          }
+        }
+      }
+    }
+
+    try {
+      final runner = _runInTransaction;
+      await (runner == null ? mutate() : runner<void>(mutate));
+    } on _RestoreAborted catch (aborted) {
+      await _discardUnsavedRules(payload['matchRules']);
+      return Failure(aborted.error);
+    } on Object catch (error) {
+      await _discardUnsavedRules(payload['matchRules']);
+      return Failure(
+        StorageFailure('Restoring the backup failed: $error', cause: error),
+      );
     }
 
     return Success(
@@ -500,6 +526,17 @@ class EncryptedBackupService {
         attachmentsSkipped: attachmentsSkipped,
       ),
     );
+  }
+
+  /// Removes rules from a rolled-back restore out of the in-memory rule book.
+  Future<void> _discardUnsavedRules(Object? rawMatchRules) async {
+    final service = _matchRules;
+    if (service == null || rawMatchRules is! Map<String, Object?>) return;
+    try {
+      await service.discardUnsaved(matchRulesFromConceptMap(rawMatchRules));
+    } on Object {
+      return;
+    }
   }
 
   /// Backups from before visits existed have no section and restore none.
@@ -604,4 +641,11 @@ Uint8List _encryptArchive({
     encrypted.tag,
   );
   return archive;
+}
+
+/// Aborts the restore transaction so every write made so far rolls back.
+class _RestoreAborted implements Exception {
+  const _RestoreAborted(this.error);
+
+  final AppFailure error;
 }

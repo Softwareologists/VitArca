@@ -123,6 +123,32 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
     );
   }
 
+  Future<void> _deleteEarlier(AutoBackupEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this backup?'),
+        content: const Text("This can't be undone."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('auto_backup_earlier_delete_confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _guarded(
+      () =>
+          ref.read(autoBackupControllerProvider.notifier).deleteEarlier(entry),
+    );
+  }
+
   Future<void> _restoreEarlier(AutoBackupEntry entry) async {
     final choice = await showDialog<_RestoreChoice>(
       context: context,
@@ -268,11 +294,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
                       key: ValueKey('auto_backup_earlier_${i}_delete'),
                       onPressed: _busy
                           ? null
-                          : () => _guarded(
-                              () => ref
-                                  .read(autoBackupControllerProvider.notifier)
-                                  .deleteEarlier(status.earlier[i]),
-                            ),
+                          : () => _deleteEarlier(status.earlier[i]),
                       child: const Text('Delete'),
                     ),
                   ],

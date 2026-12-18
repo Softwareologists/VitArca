@@ -85,6 +85,17 @@ class MatchRuleService {
     return Success(added);
   }
 
+  /// Drops from the in-memory rule book the given rules that the database does
+  /// not hold, such as rules added by a restore that was rolled back.
+  Future<void> discardUnsaved(List<MatchRule> rules) async {
+    final stored = await repository.listRules();
+    if (stored is! Success<List<MatchRule>>) return;
+    final storedIds = {for (final rule in stored.value) rule.id};
+    for (final rule in rules) {
+      if (!storedIds.contains(rule.id)) normalizer.matchRules.remove(rule.id);
+    }
+  }
+
   Future<Result<MatchRule>> _save({
     required String label,
     required Specimen specimen,

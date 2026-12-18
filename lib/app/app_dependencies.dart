@@ -194,6 +194,7 @@ Future<List<Override>> createAppOverrides() async {
         matchRules: ref.watch(matchRuleServiceProvider),
         visits: ref.watch(visitPrepRepositoryProvider),
         runHeavy: Isolate.run,
+        runInTransaction: db.transaction,
       ),
     ),
     autoBackupFileStoreProvider.overrideWithValue(fileStore),

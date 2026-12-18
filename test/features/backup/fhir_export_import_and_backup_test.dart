@@ -34,6 +34,37 @@ import 'package:path/path.dart' as p;
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
 
+class _FailingImportBundleService extends FhirBundleService {
+  _FailingImportBundleService({
+    required super.fhirRepository,
+    required super.profileRepository,
+    required super.attachmentStore,
+  });
+
+  @override
+  Future<Result<BackupRestoreSummary>> importBundle(
+    FhirBundle bundle, {
+    BackupRestoreMode mode = BackupRestoreMode.mergeKeepExisting,
+    String? targetProfileId,
+  }) async => const Failure(StorageFailure('simulated import failure'));
+}
+
+class _FailingVisitRepository implements VisitPrepRepository {
+  @override
+  Future<Result<void>> save(VisitPrep visit) async =>
+      const Failure(StorageFailure('simulated visit failure'));
+
+  @override
+  Future<Result<List<VisitPrep>>> listForProfile(String profileId) async =>
+      const Success([]);
+
+  @override
+  Future<Result<VisitPrep?>> lastPrepared(
+    String profileId, {
+    required DateTime today,
+  }) async => const Success(null);
+}
+
 class _VaultHarness {
   _VaultHarness({
     required this.tempDir,
@@ -855,5 +886,106 @@ void main() {
         expect(profiles, hasLength(2));
       },
     );
+  });
+
+  test('a replaceAll restore that fails after deleting profiles leaves the vault unchanged', () async {
+    final vault = await _VaultHarness.open();
+    addTearDown(vault.dispose);
+    await _seedSampleVault(vault);
+    final created = (await vault.backupService.createEncryptedBackup(
+      passphrase: 'vault-pass',
+    ) as Success<BackupCreationResult>).value;
+
+    final failing = EncryptedBackupService(
+      fhirBundleService: _FailingImportBundleService(
+        fhirRepository: vault.fhirRepo,
+        profileRepository: vault.profileRepo,
+        attachmentStore: vault.attachmentStore,
+      ),
+      profileRepository: vault.profileRepo,
+      attachmentStore: vault.attachmentStore,
+      compressionCodec: vault.codec,
+      pbkdf2Iterations: 500,
+      runInTransaction: vault.db.transaction,
+    );
+    final restore = await failing.restoreEncryptedBackup(
+      archiveBytes: created.bytes,
+      passphrase: 'vault-pass',
+      mode: BackupRestoreMode.replaceAll,
+    );
+
+    expect(restore, isA<Failure<BackupRestoreSummary>>());
+    expect((restore as Failure).error, isA<StorageFailure>());
+    final profiles =
+        (await vault.profileRepo.listProfiles() as Success<List<dynamic>>)
+            .value;
+    expect(profiles, hasLength(2));
+    final exported = await vault.bundleService.exportProfileBundle(
+      profileId: 'patient-priya',
+      scope: ExportScope.allRecords,
+    );
+    expect(
+      (exported as Success<FhirBundle>).value.entries
+          .whereType<FhirObservation>(),
+      isNotEmpty,
+    );
+    expect(
+      (await vault.profileRepo.getActiveProfileId() as Success<String?>).value,
+      'patient-aarav',
+    );
+  });
+
+  test('a restore that fails after merging match rules leaves no rule in the rule book', () async {
+    final source = await _VaultHarness.open();
+    addTearDown(source.dispose);
+    await _seedSampleVault(source);
+    await source.visits.save(
+      VisitPrep(
+        id: 'visit-1',
+        profileId: 'patient-priya',
+        visitDate: DateTime(2026, 6, 14),
+        periodStart: DateTime(2025, 12, 14),
+        periodEnd: DateTime(2026, 6, 14),
+        questions: const [],
+        notes: '',
+      ),
+    );
+    await source.matchRules.mergeRules([
+      MatchRule(
+        id: 'rule-1',
+        normalizedLabel: 'creat enzymatic',
+        printedLabel: 'Creat Enzymatic',
+        specimen: Specimen.blood,
+        decision: MatchDecision.accept,
+        source: MatchSource.fuzzy,
+        createdAt: DateTime.utc(2026, 10, 1),
+        targetCode: '2160-0',
+        targetName: 'Creatinine',
+      ),
+    ]);
+    final created = (await source.backupService.createEncryptedBackup(
+      passphrase: 'vault-pass',
+    ) as Success<BackupCreationResult>).value;
+
+    final target = await _VaultHarness.open();
+    addTearDown(target.dispose);
+    final failing = EncryptedBackupService(
+      fhirBundleService: target.bundleService,
+      profileRepository: target.profileRepo,
+      attachmentStore: target.attachmentStore,
+      compressionCodec: target.codec,
+      matchRules: target.matchRules,
+      visits: _FailingVisitRepository(),
+      pbkdf2Iterations: 500,
+      runInTransaction: target.db.transaction,
+    );
+    final restore = await failing.restoreEncryptedBackup(
+      archiveBytes: created.bytes,
+      passphrase: 'vault-pass',
+      mode: BackupRestoreMode.replaceAll,
+    );
+
+    expect(restore, isA<Failure<BackupRestoreSummary>>());
+    expect(target.matchRules.normalizer.matchRules.rules, isEmpty);
   });
 }
