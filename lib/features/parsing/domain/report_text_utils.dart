@@ -5,15 +5,17 @@ class ReportTextUtils {
 
   static final RegExp separatorOnlyRegex = RegExp(r'^[\s\-_=*~.|]+$');
   static final RegExp pageFooterRegex = RegExp(
-    r'^page\s+\d+(\s+of\s+\d+)?$',
+    r'^page\s*:?\s*\d+(\s+of\s+\d+)?$',
     caseSensitive: false,
   );
+  static const String _metadataKeys =
+      r'patient(\s+name)?|name|dob|date\s+of\s+birth|age|sex|gender|mrn|'
+      r'order(\s+id)?|report(\s+id)?|accession|specimen|sample(\s+id)?|'
+      r'collected|collection\s+date|reported|report\s+date|date|doctor|'
+      r'physician|referred\s+by|clinic|hospital|address|phone|tel|fax|'
+      r'email|comment|comments|note|notes|interpretation|status|id|method';
   static final RegExp metadataKeyRegex = RegExp(
-    r'^(patient(\s+name)?|name|dob|date\s+of\s+birth|age|sex|gender|mrn|'
-    r'order(\s+id)?|report(\s+id)?|accession|specimen|sample(\s+id)?|'
-    r'collected|collection\s+date|reported|report\s+date|date|doctor|'
-    r'physician|referred\s+by|clinic|hospital|address|phone|tel|fax|'
-    r'email|comment|comments|note|notes|interpretation|status|id)\s*:',
+    '^($_metadataKeys)(\\s*/\\s*($_metadataKeys))*\\s*:',
     caseSensitive: false,
   );
   static const Set<String> headerTokens = {
@@ -106,6 +108,30 @@ class ReportTextUtils {
     r'^ref(?:erence)?(?:\s+range)?\s*:?\s*',
     caseSensitive: false,
   );
+  static final RegExp _referenceHeadingRegex = RegExp(
+    r'^(?:bio\.?\s*)?ref(?:erence|\.)?\s*(?:range|interval)?\.?\s*[:\-]*\s*$',
+    caseSensitive: false,
+  );
+  static final RegExp _rangeLineRegex = RegExp(
+    r'^(?:([A-Za-z][A-Za-z .]{0,24}?)\s*:\s*)?'
+    r'((?:<=|<|>=|>|≤|≥)\s*-?\d+(?:\.\d+)?|'
+    r'-?\d+(?:\.\d+)?\s*(?:-|–|—|\bto\b)\s*-?\d+(?:\.\d+)?)'
+    r'(?:\s+(\S.*))?$',
+    caseSensitive: false,
+  );
+  static final RegExp _bandWordsRegex = RegExp(
+    r'(?:^|\s)(?:\d+(?:\.\d+)?|to|or|and|above|below|higher|lower)(?:\s|$)',
+    caseSensitive: false,
+  );
+  static final RegExp _bandTailRegex = RegExp(
+    r'^(?:(?:to|or|and)\b|[-–—]\s*[<>≤≥]?\s*\d)',
+    caseSensitive: false,
+  );
+  static final RegExp _countUnitRegex = RegExp(r'/\s*[A-Za-z]');
+  static final RegExp _generalPopulationRegex = RegExp(
+    r'^(?:adults?|normal|reference(?:\s+range)?|ref(?:\.|erence)?\s*range|range)$',
+    caseSensitive: false,
+  );
   static final RegExp _panelTitleHintRegex = RegExp(
     r'\b(panel|profile|complete blood count|cbc|bmp|cmp|lipid|metabolic|'
     r'thyroid|liver function|kidney|renal|urinalysis|report)\b',
@@ -149,6 +175,7 @@ class ReportTextUtils {
 
   static bool looksLikeUnit(String text) {
     if (text.length > 20 || flagTokenRegex.hasMatch(text)) return false;
+    if (_bandWordsRegex.hasMatch(text)) return false;
     return _knownUnitRegex.hasMatch(text.replaceAll(' ', '')) ||
         text.contains('/') ||
         text == '%';
@@ -229,6 +256,70 @@ class ReportTextUtils {
       refLow: parsedRange.low,
       refHigh: parsedRange.high,
       rawReferenceText: inner,
+    );
+  }
+
+  /// Whether [value], with [unit], is a range printed without a count unit, as in
+  /// "Borderline high: 150 - 199": a band of an interpretation table, not a result.
+  /// A count result such as "2-4 /hpf" carries its unit.
+  static bool isUnitlessCountRange(String value, String? unit) =>
+      isCountRange(value) && !_countUnitRegex.hasMatch('$value ${unit ?? ''}');
+
+  /// Whether [tail], the text after a value and its unit, continues a band such as
+  /// "100 mg/dl to 125 mg/dl" or "126 mg/dl or higher".
+  static bool continuesBand(String tail) =>
+      _bandTailRegex.hasMatch(tail.trim());
+
+  /// Whether [label] names a patient or report detail, such as "Age/Gender", rather than a test.
+  static bool isMetadataLabel(String label) =>
+      metadataKeyRegex.hasMatch('${label.trim()}:');
+
+  /// The reference range printed on the lines under the result at [rowIndex], as in
+  /// "Bio. Ref. Interval. :" followed by "Adults: 136-145 mmol/l", or a bare "98 - 107".
+  /// [consumed] counts the lines that belong to the range, so they are not read as results.
+  /// Lines that print one range per group, such as "Male : 65 - 175" and "Female : 50 - 170",
+  /// or both on one line, are consumed after a heading but give no range, because the right one
+  /// depends on the patient.
+  static ({int consumed, double? low, double? high, String? text})?
+  rangeBelowRow(List<String> lines, int rowIndex) {
+    var next = rowIndex + 1;
+    final hasHeading =
+        next < lines.length &&
+        _referenceHeadingRegex.hasMatch(lines[next].trim());
+    if (hasHeading) next++;
+
+    bool isClean(RegExpMatch match) {
+      final unit = match.group(3);
+      return unit == null || looksLikeUnit(unit);
+    }
+
+    final rangeLines = <RegExpMatch>[];
+    for (var i = next; i < lines.length; i++) {
+      final match = _rangeLineRegex.firstMatch(lines[i].trim());
+      if (match == null) break;
+      if (!isClean(match) && !(hasHeading && match.group(1) != null)) break;
+      rangeLines.add(match);
+    }
+    if (rangeLines.isEmpty) return null;
+
+    final consumed = (hasHeading ? 1 : 0) + rangeLines.length;
+    final qualifier = rangeLines.first.group(1)?.trim();
+    final isSingleGeneralRange =
+        rangeLines.length == 1 &&
+        isClean(rangeLines.first) &&
+        (qualifier == null || _generalPopulationRegex.hasMatch(qualifier));
+    if (!isSingleGeneralRange) {
+      return hasHeading
+          ? (consumed: consumed, low: null, high: null, text: null)
+          : null;
+    }
+    final range = parseReferenceRange(rangeLines.first.group(2)!);
+    if (range == null) return null;
+    return (
+      consumed: consumed,
+      low: range.low,
+      high: range.high,
+      text: rangeLines.first.group(0)!.trim(),
     );
   }
 

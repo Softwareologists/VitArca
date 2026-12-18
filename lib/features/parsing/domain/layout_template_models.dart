@@ -115,18 +115,29 @@ class LearnedLabelRule extends Equatable {
     this.canonicalCode,
     this.canonicalName,
     this.defaultUnit,
+    this.refLow,
+    this.refHigh,
+    this.rawReferenceText,
   });
 
   final String normalizedRawLabel;
   final String? canonicalCode;
   final String? canonicalName;
   final String? defaultUnit;
+  final double? refLow;
+  final double? refHigh;
+  final String? rawReferenceText;
+
+  bool get hasRange => refLow != null || refHigh != null;
 
   Map<String, Object?> toJson() => {
     'normalizedRawLabel': normalizedRawLabel,
     'canonicalCode': canonicalCode,
     'canonicalName': canonicalName,
     'defaultUnit': defaultUnit,
+    'refLow': refLow,
+    'refHigh': refHigh,
+    'rawReferenceText': rawReferenceText,
   };
 
   factory LearnedLabelRule.fromJson(Map<String, Object?> json) {
@@ -135,8 +146,13 @@ class LearnedLabelRule extends Equatable {
       canonicalCode: _asString(json['canonicalCode']),
       canonicalName: _asString(json['canonicalName']),
       defaultUnit: _asString(json['defaultUnit']),
+      refLow: _asDouble(json['refLow']),
+      refHigh: _asDouble(json['refHigh']),
+      rawReferenceText: _asString(json['rawReferenceText']),
     );
   }
+
+  static double? _asDouble(Object? raw) => raw is num ? raw.toDouble() : null;
 
   static String? _asString(Object? raw) {
     if (raw is! String) return null;
@@ -150,6 +166,9 @@ class LearnedLabelRule extends Equatable {
     canonicalCode,
     canonicalName,
     defaultUnit,
+    refLow,
+    refHigh,
+    rawReferenceText,
   ];
 }
 

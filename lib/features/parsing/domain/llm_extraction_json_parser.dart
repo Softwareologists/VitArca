@@ -145,6 +145,8 @@ class LlmExtractionJsonParser {
         warnings.add('Skipped malformed observation entry at index $i.');
         continue;
       }
+      final label = _nonEmptyString(entry['label'] ?? entry['name']);
+      if (label != null && ReportTextUtils.isMetadataLabel(label)) continue;
 
       final parsed = _parseObservationRow(
         entry,
@@ -154,6 +156,13 @@ class LlmExtractionJsonParser {
       );
       if (parsed == null) {
         warnings.add('Skipped incomplete observation entry at index $i.');
+        continue;
+      }
+      if (parsed.numericValue == null &&
+          ReportTextUtils.isUnitlessCountRange(
+            parsed.textValue!,
+            parsed.unit,
+          )) {
         continue;
       }
       observations.add(parsed);

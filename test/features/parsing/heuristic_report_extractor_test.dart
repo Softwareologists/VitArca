@@ -441,6 +441,159 @@ HBsAg | Reactive | H | Non Reactive
     expect(hbsag.printedFlag, 'H');
     expect(hbsag.rawReferenceText, 'Non Reactive');
   });
+
+  test(
+    'skips the patient header and page number printed on every page',
+    () async {
+      final doc = _docFromText(
+        fileName: 'apollo.pdf',
+        text: '''
+Patient Name   : Mr.RAHUL SEN   Collected   : 20/Jan/2025 09:30AM
+Age/Gender   : 34 Y 0 M 0 D /M   Received   : 20/Jan/2025 01:34PM
+AGE/SEX   :36 Years   Male
+Test Name   Result   Unit   Bio. Ref. Interval   Method
+HAEMOGLOBIN   14   g/dL   13-17   Spectrophotometer
+Page : 1 of 14
+''',
+      );
+
+      final draft =
+          (await extractor.extract(doc) as Success<ParsedReportDraft>).value;
+
+      expect(draft.observations.map((o) => o.rawLabel), ['HAEMOGLOBIN']);
+    },
+  );
+
+  test(
+    'skips a status count line whose numbers are followed by words, not units',
+    () async {
+      final doc = _docFromText(
+        fileName: 'thyrocare.pdf',
+        text: '''
+13 Ready   0 Ready with Cancellation   0 Processing   0 Cancelled in Lab
+TEST NAME   VALUE   UNITS
+SODIUM   141.24   mmol/L
+''',
+      );
+
+      final draft =
+          (await extractor.extract(doc) as Success<ParsedReportDraft>).value;
+
+      expect(draft.observations.map((o) => o.rawLabel), ['SODIUM']);
+    },
+  );
+
+  test(
+    'skips interpretation bands and method notes printed under a result',
+    () async {
+      final doc = _docFromText(
+        fileName: 'bands.pdf',
+        text: '''
+TEST NAME   VALUE   UNITS   REFERENCE
+TRIGLYCERIDES   149   mg/dL   < 150
+Borderline high: 150 - 199
+BORDERLINE HIGH   200-239   HIGH   >60
+Insufficiency: 20.0 - < 30.0
+Prediabetes   100 mg/dl to 125 mg/dl
+Diabetes   126 mg/dl or higher
+Method:-   2021 CKD EPI Creatinine Equation
+PUS CELLS   1-2   /hpf   0-5
+''',
+      );
+
+      final draft =
+          (await extractor.extract(doc) as Success<ParsedReportDraft>).value;
+
+      expect(draft.observations.map((o) => o.rawLabel), [
+        'TRIGLYCERIDES',
+        'PUS CELLS',
+      ]);
+    },
+  );
+
+  test(
+    'reads a reference range printed on the lines under the result',
+    () async {
+      final doc = _docFromText(
+        fileName: 'thyrocare.pdf',
+        text: '''
+TEST NAME   VALUE   UNITS
+SODIUM   141.24   mmol/L
+Bio. Ref. Interval. :
+Adults: 136-145 mmol/l
+CHLORIDE   104.26   mmol/L
+98 - 107
+IRON   73   µg/dL
+Bio. Ref. Interval. :
+Male : 65 - 175
+Female : 50 - 170
+TIBC   323   µg/dL
+Bio. Ref. Interval. :
+Male: 225 - 535 µg/dl Female: 215 - 535 µg/dl
+HbA1c   5.5   %
+Bio. Ref. Interval. :
+As per ADA Guidelines   Guidance For Known Diabetics
+Below 5.7%   : Normal   Below 6.5% : Good Control
+''',
+      );
+
+      final draft =
+          (await extractor.extract(doc) as Success<ParsedReportDraft>).value;
+      final rows = {for (final o in draft.observations) o.rawLabel: o};
+
+      expect(rows.keys, ['SODIUM', 'CHLORIDE', 'IRON', 'TIBC', 'HbA1c']);
+      expect((rows['SODIUM']!.refLow, rows['SODIUM']!.refHigh), (136, 145));
+      expect(rows['SODIUM']!.rawReferenceText, 'Adults: 136-145 mmol/l');
+      expect((rows['CHLORIDE']!.refLow, rows['CHLORIDE']!.refHigh), (98, 107));
+      expect((rows['IRON']!.refLow, rows['IRON']!.refHigh), (null, null));
+      expect((rows['TIBC']!.refLow, rows['TIBC']!.refHigh), (null, null));
+      expect((rows['HbA1c']!.refLow, rows['HbA1c']!.refHigh), (null, null));
+    },
+  );
+
+  test(
+    'reads the test name alone when a method column comes before the value',
+    () async {
+      final doc = _docFromText(
+        fileName: 'thyrocare.pdf',
+        text: '''
+TEST NAME   TECHNOLOGY   VALUE   UNITS
+IRON   PHOTOMETRY   73   µg/dL
+Bio. Ref. Interval. :
+Male : 65 - 175
+Female : 50 - 170
+Method :   Ferrozine method without deproteinization
+TOTAL IRON BINDING CAPACITY (TIBC)   PHOTOMETRY   323   µg/dL
+% TRANSFERRIN SATURATION   CALCULATED   23   %
+Bio. Ref. Interval. :
+13 - 45
+HbA1c   H.P.L.C   5.5   %
+Bio. Ref. Interval. :
+As per ADA Guidelines   Guidance For Known Diabetics
+AVERAGE BLOOD GLUCOSE (ABG)   CALCULATED   111   mg/dL
+TEST NAME   TECHNOLOGY   VALUE   UNITS   Bio. Ref. Interval.
+UREA (CALCULATED)   CALCULATED   19.54   mg/dL   Adult : 17-43
+UREA / SR.CREATININE RATIO   CALCULATED   21.01   Ratio   < 52
+''',
+      );
+
+      final draft =
+          (await extractor.extract(doc) as Success<ParsedReportDraft>).value;
+
+      expect(
+        draft.observations.map((o) => (o.rawLabel, o.numericValue)).toList(),
+        [
+          ('IRON', 73),
+          ('TOTAL IRON BINDING CAPACITY (TIBC)', 323),
+          ('% TRANSFERRIN SATURATION', 23),
+          ('HbA1c', 5.5),
+          ('AVERAGE BLOOD GLUCOSE (ABG)', 111),
+          ('UREA (CALCULATED)', 19.54),
+          ('UREA / SR.CREATININE RATIO', 21.01),
+        ],
+      );
+    },
+  );
 }
 
 IngestedPdfDocument _docFromText({

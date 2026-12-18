@@ -59,6 +59,7 @@ class LayoutTemplateLearner {
     final now = DateTime.now().toUtc();
     final learnedPages = <LearnedPageTemplate>[];
     final labelRules = <String, LearnedLabelRule>{};
+    final templateLabels = <String, String>{};
     AppFailure? lastFailure;
 
     for (final entry in groupedPages.entries) {
@@ -83,16 +84,9 @@ class LayoutTemplateLearner {
       }
       final columnMapping =
           (mappingResult as Success<TemplateColumnMapping>).value;
-
       for (final obs in groupObservations) {
-        final norm = LayoutFingerprinter.normalizeLabel(obs.rawLabel);
-        if (norm.isEmpty) continue;
-        labelRules[norm] = LearnedLabelRule(
-          normalizedRawLabel: norm,
-          canonicalCode: obs.canonicalCode,
-          canonicalName: obs.canonicalName,
-          defaultUnit: obs.unit,
-        );
+        final label = _templateLabelOf(obs, groupFp.delimiter, columnMapping);
+        if (label != null) templateLabels[obs.id] = label;
       }
 
       learnedPages.add(
@@ -107,6 +101,30 @@ class LayoutTemplateLearner {
           updatedAt: now,
         ),
       );
+    }
+
+    LearnedLabelRule ruleFor(ExtractedObservationDraft obs, String key) =>
+        LearnedLabelRule(
+          normalizedRawLabel: key,
+          canonicalCode: obs.canonicalCode,
+          canonicalName: obs.canonicalName,
+          defaultUnit: obs.unit,
+          refLow: obs.refLow,
+          refHigh: obs.refHigh,
+          rawReferenceText: obs.refLow != null || obs.refHigh != null
+              ? obs.rawReferenceText
+              : null,
+        );
+    for (final obs in confirmedDraft.observations) {
+      final templateLabel = templateLabels[obs.id];
+      if (templateLabel != null) {
+        labelRules[templateLabel] = ruleFor(obs, templateLabel);
+      }
+    }
+    for (final obs in confirmedDraft.observations) {
+      final norm = LayoutFingerprinter.normalizeLabel(obs.rawLabel);
+      if (norm.isEmpty) continue;
+      labelRules[norm] = ruleFor(obs, norm);
     }
 
     if (learnedPages.isEmpty) {
@@ -129,6 +147,49 @@ class LayoutTemplateLearner {
       labelRules: labelRules,
       updatedAt: now,
     );
+  }
+
+  /// Fills each result that has no reference range with the range confirmed for
+  /// the same test name on an earlier report from the same lab, and marks it
+  /// for review with [reason].
+  Future<ParsedReportDraft> applyRememberedRanges({
+    required IngestedPdfDocument document,
+    required ParsedReportDraft draft,
+    required String reason,
+  }) async {
+    final fingerprint = fingerprinter.fingerprint(document);
+    if (fingerprint == null) return draft;
+    final found = await repository.findByVendorSignature(
+      fingerprint.vendorSignature,
+    );
+    if (found is! Success<VendorLayoutTemplates?>) return draft;
+    final rules = found.value?.labelRules;
+    if (rules == null || rules.isEmpty) return draft;
+
+    var changed = false;
+    final observations = <ExtractedObservationDraft>[];
+    for (final obs in draft.observations) {
+      final rule = rules[LayoutFingerprinter.normalizeLabel(obs.rawLabel)];
+      if (rule == null ||
+          !rule.hasRange ||
+          obs.refLow != null ||
+          obs.refHigh != null) {
+        observations.add(obs);
+        continue;
+      }
+      changed = true;
+      observations.add(
+        obs.copyWith(
+          refLow: rule.refLow,
+          refHigh: rule.refHigh,
+          rawReferenceText: rule.rawReferenceText,
+          clearRawReferenceText: rule.rawReferenceText == null,
+          needsReview: true,
+          reviewReasons: [...obs.reviewReasons, reason],
+        ),
+      );
+    }
+    return changed ? draft.copyWith(observations: observations) : draft;
   }
 
   Result<TemplateColumnMapping> _inferColumnMapping({
@@ -345,6 +406,24 @@ class LayoutTemplateLearner {
         isKeyValueFormat: false,
       ),
     );
+  }
+
+  /// The label the learned template reads from the row [obs] came from, which can
+  /// differ from the confirmed label when another extractor read the row,
+  /// as in "IRON   PHOTOMETRY" for a row whose label column holds "IRON".
+  static String? _templateLabelOf(
+    ExtractedObservationDraft obs,
+    TemplateDelimiter delimiter,
+    TemplateColumnMapping mapping,
+  ) {
+    final snippet = obs.sourceSnippet;
+    if (snippet == null || mapping.isKeyValueFormat) return null;
+    final cells = LayoutFingerprinter.splitRowCells(snippet, delimiter);
+    if (mapping.labelColumn >= cells.length) return null;
+    final label = LayoutFingerprinter.normalizeLabel(
+      cells[mapping.labelColumn],
+    );
+    return label.isEmpty ? null : label;
   }
 
   static int? _topVoted(Map<int, int> votes, {required Set<int> excluded}) {

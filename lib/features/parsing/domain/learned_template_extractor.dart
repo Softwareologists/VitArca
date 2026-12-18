@@ -190,7 +190,9 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
             labelRules: vendorTemplates.labelRules,
           );
           if (parsed != null) {
-            pageObservations.add(parsed);
+            final below = _rangeBelow(parsed, lines, i);
+            i += below.consumed;
+            pageObservations.add(below.observation);
           }
           continue;
         }
@@ -211,7 +213,9 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
           labelRules: vendorTemplates.labelRules,
         );
         if (parsed != null) {
-          pageObservations.add(parsed);
+          final below = _rangeBelow(parsed, lines, i);
+          i += below.consumed;
+          pageObservations.add(below.observation);
         }
       }
 
@@ -268,6 +272,32 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
         remainingPageNumbers: remainingPageNumbers,
         warnings: warnings,
       ),
+    );
+  }
+
+  /// Adds the range printed under the row at [rowIndex] when the row has none,
+  /// and counts the lines it takes so they are not read as rows.
+  static ({ExtractedObservationDraft observation, int consumed}) _rangeBelow(
+    ExtractedObservationDraft parsed,
+    List<String> lines,
+    int rowIndex,
+  ) {
+    if (parsed.refLow != null ||
+        parsed.refHigh != null ||
+        parsed.rawReferenceText != null) {
+      return (observation: parsed, consumed: 0);
+    }
+    final below = ReportTextUtils.rangeBelowRow(lines, rowIndex);
+    if (below == null) return (observation: parsed, consumed: 0);
+    return (
+      observation: below.text == null
+          ? parsed
+          : parsed.copyWith(
+              refLow: below.low,
+              refHigh: below.high,
+              rawReferenceText: below.text,
+            ),
+      consumed: below.consumed,
     );
   }
 
@@ -346,6 +376,11 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
         if (!_looksLikeUnit(candidateUnit)) return null;
         rawUnit = candidateUnit;
       }
+    }
+
+    if (isCountRange &&
+        ReportTextUtils.isUnitlessCountRange(rawValueCell, rawUnit)) {
+      return null;
     }
 
     double? refLow;
@@ -427,6 +462,7 @@ class LearnedTemplateExtractor implements PartialPageExtractor {
         rawUnit = trailing;
       }
     } else if (isCountRange) {
+      if (ReportTextUtils.isUnitlessCountRange(working, null)) return null;
       textValue = working;
     } else if (ReportTextUtils.isStatusText(working)) {
       textValue = _normalizeQualitative(working);

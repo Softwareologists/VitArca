@@ -93,15 +93,40 @@ class HeuristicReportExtractor implements ReportExtractor {
     int indexOffset = 0,
   }) {
     final observations = <ExtractedObservationDraft>[];
-    for (final line in _extractPageLines(page)) {
+    final lines = _extractPageLines(page);
+    var methodBeforeValue = false;
+    for (var i = 0; i < lines.length; i++) {
+      if (_isTableHeader(lines[i])) {
+        methodBeforeValue = _methodBeforeValueOf(lines[i]) ?? methodBeforeValue;
+      }
       final parsed = _parseLine(
-        line,
+        lines[i],
         pageNumber: page.pageNumber,
         index: indexOffset + observations.length + 1,
+        methodBeforeValue: methodBeforeValue,
       );
-      if (parsed != null) {
+      if (parsed == null) continue;
+      if (parsed.refLow != null ||
+          parsed.refHigh != null ||
+          parsed.rawReferenceText != null) {
         observations.add(parsed);
+        continue;
       }
+      final below = ReportTextUtils.rangeBelowRow(lines, i);
+      i += below?.consumed ?? 0;
+      observations.add(
+        below?.text == null
+            ? parsed
+            : parsed.copyWith(
+                refLow: below!.low,
+                refHigh: below.high,
+                rawReferenceText: below.text,
+                confidence: min(
+                  0.95,
+                  double.parse((parsed.confidence + 0.10).toStringAsFixed(2)),
+                ),
+              ),
+      );
     }
     return observations;
   }
@@ -109,10 +134,39 @@ class HeuristicReportExtractor implements ReportExtractor {
   List<String> _extractPageLines(IngestedPdfPage page) =>
       SpatialPageTextFormatter.formatPageLines(page);
 
+  /// Whether a table header such as "TEST NAME   TECHNOLOGY   VALUE   UNITS"
+  /// prints a method column between the test name and the value, or null for
+  /// a header line with no value column, such as "Bio. Ref. Interval. :".
+  bool? _methodBeforeValueOf(String header) {
+    final cells = header
+        .trim()
+        .split(RegExp(r'\s{2,}|\||\t'))
+        .map(
+          (c) => c
+              .toLowerCase()
+              .split(RegExp(r'[^a-z]+'))
+              .where((w) => w.isNotEmpty)
+              .toSet(),
+        )
+        .toList();
+    final methodColumn = cells.indexWhere(
+      (words) => words.intersection(_methodHeaderWords).isNotEmpty,
+    );
+    final valueColumn = cells.indexWhere(
+      (words) => words.intersection(_valueHeaderWords).isNotEmpty,
+    );
+    if (valueColumn < 0) return null;
+    return methodColumn > 0 && valueColumn > methodColumn;
+  }
+
+  static const _methodHeaderWords = {'method', 'methodology', 'technology'};
+  static const _valueHeaderWords = {'value', 'result', 'results', 'observed'};
+
   ExtractedObservationDraft? _parseLine(
     String rawLine, {
     required int pageNumber,
     required int index,
+    bool methodBeforeValue = false,
   }) {
     final line = rawLine.trim();
     if (ReportTextUtils.isIgnoredNonDataLine(line) ||
@@ -126,6 +180,7 @@ class HeuristicReportExtractor implements ReportExtractor {
         rawLine: line,
         pageNumber: pageNumber,
         index: index,
+        methodBeforeValue: methodBeforeValue,
       );
     }
 
@@ -135,6 +190,7 @@ class HeuristicReportExtractor implements ReportExtractor {
         rawLine: line,
         pageNumber: pageNumber,
         index: index,
+        methodBeforeValue: methodBeforeValue,
       );
     }
 
@@ -145,6 +201,7 @@ class HeuristicReportExtractor implements ReportExtractor {
         rawLine: line,
         pageNumber: pageNumber,
         index: index,
+        methodBeforeValue: methodBeforeValue,
       );
       if (parsed != null) return parsed;
     }
@@ -172,6 +229,7 @@ class HeuristicReportExtractor implements ReportExtractor {
     required String rawLine,
     required int pageNumber,
     required int index,
+    bool methodBeforeValue = false,
   }) {
     final cells = rawCells
         .map((c) => c.trim())
@@ -182,7 +240,10 @@ class HeuristicReportExtractor implements ReportExtractor {
     final label = cells.first;
     if (!_isValidLabel(label)) return null;
 
-    final rest = cells.sublist(1);
+    var rest = cells.sublist(1);
+    if (methodBeforeValue && rest.length >= 2 && !_isValueCell(rest.first)) {
+      rest = rest.sublist(1);
+    }
     String? printedFlag = ReportTextUtils.attachedFlagOf(rest.first);
     final valueToken = _stripAbnormalFlag(rest.first);
     if (valueToken.isEmpty) return null;
@@ -199,6 +260,7 @@ class HeuristicReportExtractor implements ReportExtractor {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = _stripAbnormalFlag((numMatch.group(2) ?? '').trim());
       if (trailing.isNotEmpty && !_looksLikeRange(trailing)) {
+        if (!_looksLikeUnit(trailing)) return null;
         inlineUnit = trailing;
       }
     } else if (isCountRange) {
@@ -240,6 +302,10 @@ class HeuristicReportExtractor implements ReportExtractor {
     if (isCountRange && unit != null) {
       textValue = '$textValue $unit';
       unit = null;
+    }
+    if (isCountRange &&
+        ReportTextUtils.isUnitlessCountRange(textValue!, null)) {
+      return null;
     }
 
     if (unit == null &&
@@ -299,10 +365,12 @@ class HeuristicReportExtractor implements ReportExtractor {
     if (numMatch != null) {
       numericValue = double.tryParse(numMatch.group(1)!);
       final trailing = _stripAbnormalFlag((numMatch.group(2) ?? '').trim());
-      if (trailing.isNotEmpty && _looksLikeUnit(trailing)) {
+      if (trailing.isNotEmpty) {
+        if (!_looksLikeUnit(trailing)) return null;
         unit = trailing;
       }
     } else if (isCountRange) {
+      if (ReportTextUtils.isUnitlessCountRange(working, null)) return null;
       textValue = working;
     } else if (ReportTextUtils.isStatusText(working)) {
       textValue = _normalizeQualitative(working);
@@ -343,6 +411,7 @@ class HeuristicReportExtractor implements ReportExtractor {
     if (value == null || !_looksLikeUnit(rawUnit)) return null;
 
     final tail = (match.group(4) ?? '').trim();
+    if (ReportTextUtils.continuesBand(tail)) return null;
     final parsedRange = tail.isNotEmpty ? _parseReferenceRange(tail) : null;
 
     return _buildObservation(
@@ -404,6 +473,13 @@ class HeuristicReportExtractor implements ReportExtractor {
       ReportTextUtils.parseReferenceRange(raw);
 
   bool _looksLikeRange(String text) => _parseReferenceRange(text) != null;
+
+  bool _isValueCell(String cell) {
+    final value = _stripAbnormalFlag(cell);
+    return ReportTextUtils.numberPrefixRegex.hasMatch(value) ||
+        ReportTextUtils.isCountRange(value) ||
+        ReportTextUtils.isStatusText(value);
+  }
 
   bool _looksLikeUnit(String text) => ReportTextUtils.looksLikeUnit(text);
 
