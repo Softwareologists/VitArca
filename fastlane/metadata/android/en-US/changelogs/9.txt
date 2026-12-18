@@ -1,0 +1,1 @@
+VitArca no longer asks for permission to write heart rate or steps to Health Connect. It still reads them.
