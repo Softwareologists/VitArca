@@ -20,6 +20,7 @@ class ReportDetailPanelCard extends StatelessWidget {
     required this.formatter,
     required this.onTogglePanel,
     required this.onToggleObservation,
+    required this.onOpenResult,
   });
 
   final ReportObservationPanel panel;
@@ -31,6 +32,7 @@ class ReportDetailPanelCard extends StatelessWidget {
   final MetricDisplayFormatter formatter;
   final VoidCallback onTogglePanel;
   final ValueChanged<String> onToggleObservation;
+  final ValueChanged<IndexedObservation> onOpenResult;
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +112,8 @@ class ReportDetailPanelCard extends StatelessWidget {
                 clinical: clinical,
                 unitPreferences: unitPreferences,
                 formatter: formatter,
-                onTap: () =>
+                onTap: () => onOpenResult(panel.observations[i]),
+                onToggleDetails: () =>
                     onToggleObservation(panel.observations[i].observation.id),
               ),
             ],
@@ -129,8 +132,10 @@ class _ObservationRow extends StatelessWidget {
     required this.unitPreferences,
     required this.formatter,
     required this.onTap,
+    required this.onToggleDetails,
   });
 
+  final VoidCallback onToggleDetails;
   final IndexedObservation item;
   final ReportDetailData detail;
   final bool expanded;
@@ -200,6 +205,18 @@ class _ObservationRow extends StatelessWidget {
                     colors: clinical,
                     interpretation: item.interpretation,
                   ),
+                IconButton(
+                  key: ValueKey('observation_details_${obs.id}'),
+                  tooltip: expanded ? 'Hide details' : 'Show details',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onToggleDetails,
+                  icon: Icon(
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),

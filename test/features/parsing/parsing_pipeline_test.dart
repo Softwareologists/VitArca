@@ -71,6 +71,33 @@ void main() {
     expect(fallback.callCount, equals(0));
   });
 
+  test(
+    'a cancelled extractor stops the pipeline before the next one runs',
+    () async {
+      final cancelled = _FakeExtractor(
+        id: 'local_llm',
+        strategy: ExtractionStrategy.localLlm,
+        isAvailable: true,
+        outcome: const Failure(CancelledFailure('cancelled')),
+      );
+      final next = _FakeExtractor(
+        id: 'byok',
+        strategy: ExtractionStrategy.byokLlm,
+        isAvailable: true,
+        outcome: const Failure(ParsingFailure('must not run')),
+      );
+
+      final result = await ParsingPipeline(extractors: [cancelled, next])
+          .extract(sampleDoc);
+
+      expect(
+        (result as Failure<ParsedReportDraft>).error,
+        isA<CancelledFailure>(),
+      );
+      expect(next.callCount, 0);
+    },
+  );
+
   test('falls back through unavailable, failing, and low-confidence extractors to baseline heuristic', () async {
     final unavailable = _FakeExtractor(
       id: 'byok',
@@ -294,13 +321,6 @@ class _JsonRuntime implements LocalLlmRuntime {
     required String systemPrompt,
     required String userPrompt,
     required String jsonSchema,
-  }) async => Success(json);
-
-  @override
-  Future<Result<String>> generateText({
-    required String systemPrompt,
-    required String userPrompt,
-    int maxTokens = 512,
   }) async => Success(json);
 
   @override

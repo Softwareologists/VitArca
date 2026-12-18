@@ -54,6 +54,9 @@ class ParsingPipeline {
         }
 
         if (partialResult is Failure<PartialExtractionResult>) {
+          if (partialResult.error is CancelledFailure) {
+            return Failure(partialResult.error);
+          }
           warnings.add(
             '${extractor.extractorId} failed: ${partialResult.error.message}',
           );
@@ -107,6 +110,10 @@ class ParsingPipeline {
           minConfidenceThreshold: minConfidenceThreshold,
         );
         final fallbackResult = await subPipeline.extract(remainingDoc);
+        if (fallbackResult is Failure<ParsedReportDraft> &&
+            fallbackResult.error is CancelledFailure) {
+          return fallbackResult;
+        }
 
         if (fallbackResult is Success<ParsedReportDraft>) {
           final fallbackDraft = fallbackResult.value;
@@ -159,6 +166,7 @@ class ParsingPipeline {
       }
 
       if (outcome is Failure<ParsedReportDraft>) {
+        if (outcome.error is CancelledFailure) return Failure(outcome.error);
         warnings.add(
           '${extractor.extractorId} failed: ${outcome.error.message}',
         );

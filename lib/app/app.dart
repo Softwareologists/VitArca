@@ -44,6 +44,7 @@ class _VitArcaAppState extends ConsumerState<VitArcaApp>
         );
       case AppLifecycleState.resumed:
         notifier.onAppResumed();
+        ref.read(localLlmRuntimeProvider).enterForeground();
       case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
         // Ignore inactive so OS biometric prompts do not trigger background locking.

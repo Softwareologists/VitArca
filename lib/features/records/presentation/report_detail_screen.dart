@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/widgets/clinical_status_badge.dart';
@@ -16,11 +17,18 @@ class ReportDetailScreen extends ConsumerStatefulWidget {
     required this.profileId,
     required this.reportId,
     this.profileDisplayName,
+    this.explanationSection,
+    this.contextCards,
+    this.onOpenResult,
   });
 
   final String profileId;
   final String reportId;
   final String? profileDisplayName;
+  final Widget? explanationSection;
+  final Widget Function(ReportDetailData detail)? contextCards;
+  final void Function(BuildContext context, IndexedObservation item)?
+  onOpenResult;
 
   @override
   ConsumerState<ReportDetailScreen> createState() => _ReportDetailScreenState();
@@ -137,6 +145,8 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
             ),
             children: [
               _ReportSummaryHeaderCard(detail: detail),
+              SizedBox(height: layout.sectionSpacing),
+              ?widget.explanationSection,
               if (detail.hasRetainedPdf || detail.isDiscardedLabPdf) ...[
                 SizedBox(height: layout.sectionSpacing),
                 _AttachmentBanner(
@@ -148,6 +158,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                   ),
                 ),
               ],
+              ?widget.contextCards?.call(detail),
               SizedBox(height: layout.sectionSpacing),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -207,6 +218,8 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                     onTogglePanel: () =>
                         _togglePanel(filteredPanels[i].panelName),
                     onToggleObservation: _toggleObservation,
+                    onOpenResult: (item) =>
+                        widget.onOpenResult?.call(context, item),
                   ),
                 ],
             ],

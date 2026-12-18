@@ -1,6 +1,7 @@
 package tech.softwareologists.vitarca
 
 import android.content.Context
+import androidx.core.content.ContextCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -110,7 +111,7 @@ internal class ModelDownloadBridge(private val context: Context) : EventChannel.
                             info?.progress?.getLong(ModelDownloadWorker.KEY_TOTAL, 0L) ?: 0L,
                         ),
                     )
-                }, context.mainExecutor)
+                }, ContextCompat.getMainExecutor(context))
             }
             else -> result.notImplemented()
         }

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/pdf/pdf_styles.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
 import 'package:vitarca/core/utils/date_formatters.dart';
 import 'package:vitarca/core/utils/formatters.dart';

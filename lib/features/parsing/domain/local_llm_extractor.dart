@@ -1,3 +1,4 @@
+import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/domain/extraction_hybrid_auditor.dart';
@@ -15,12 +16,6 @@ abstract class LocalLlmRuntime {
     required String systemPrompt,
     required String userPrompt,
     required String jsonSchema,
-  });
-
-  Future<Result<String>> generateText({
-    required String systemPrompt,
-    required String userPrompt,
-    int maxTokens = 512,
   });
 
   Future<void> unload(LlmUnloadReason reason);
@@ -72,6 +67,7 @@ class LocalLlmExtractor implements ReportExtractor {
               ),
       zeroObservationsMessage:
           'Local LLM extracted zero valid observations across all pages.',
+      isFatalFailure: (failure) => failure is CancelledFailure,
     );
   }
 }

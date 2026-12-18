@@ -348,6 +348,8 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(loincRow);
+    await tester.pumpAndSettle();
     await tester.tap(loincRow);
     await tester.pumpAndSettle();
 

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/parsing/domain/llm_cancel_token.dart';
 import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
 import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
 import 'package:vitarca/features/parsing/domain/local_model_models.dart';
@@ -35,6 +36,8 @@ class MethodChannelLocalLlmRuntime
   bool? _supported;
   Timer? _idleTimer;
   bool _disposed = false;
+  bool _inBackground = false;
+  int _pendingGenerations = 0;
   Future<void> _queue = Future<void>.value();
 
   /// Completes when the startup restore of the active model has finished.
@@ -84,24 +87,16 @@ class MethodChannelLocalLlmRuntime
       'userPrompt': userPrompt,
       'jsonSchema': jsonSchema,
       'maxTokens': _jsonMaxTokens,
-    }, grammar: true);
+    });
   }
 
-  @override
-  Future<Result<String>> generateText({
-    required String systemPrompt,
-    required String userPrompt,
-    int maxTokens = 512,
-  }) {
-    return _generate('generateText', {
-      'systemPrompt': systemPrompt,
-      'userPrompt': userPrompt,
-      'maxTokens': maxTokens,
-    }, grammar: false);
-  }
+  /// Tells the runtime the app is visible again, so generations go back to the
+  /// idle timeout instead of unloading as soon as the queue drains.
+  void enterForeground() => _inBackground = false;
 
   @override
   Future<void> unload(LlmUnloadReason reason) {
+    if (reason == LlmUnloadReason.background) _inBackground = true;
     _idleTimer?.cancel();
     return _enqueue(() => _unloadNow(reason));
   }
@@ -130,23 +125,26 @@ class MethodChannelLocalLlmRuntime
     return result;
   }
 
-  Future<Result<String>> _generate(
-    String method,
-    Map<String, Object?> args, {
-    required bool grammar,
-  }) {
+  Future<Result<String>> _generate(String method, Map<String, Object?> args) {
     _idleTimer?.cancel();
+    _pendingGenerations++;
+    final token = LlmCancelToken.current;
     return _enqueue(() async {
       final spec = _spec;
       if (!isAvailable || spec == null) {
+        _pendingGenerations--;
         return const Failure(
           PlatformFailure('No local LLM model is currently active.'),
         );
       }
       final stopwatch = Stopwatch()..start();
+      void Function()? stopListening;
       try {
+        if (token?.isCancelled ?? false) return _cancelled;
         final loadFailure = await _ensureLoaded(spec);
         if (loadFailure != null) return Failure(loadFailure);
+        if (token?.isCancelled ?? false) return _cancelled;
+        stopListening = token?.addListener(_cancelNative);
         final callArgs = {...args, 'temperature': spec.recommendedTemperature};
         String? response;
         try {
@@ -156,6 +154,7 @@ class MethodChannelLocalLlmRuntime
           _loaded = false;
           final reloadFailure = await _ensureLoaded(spec);
           if (reloadFailure != null) return Failure(reloadFailure);
+          if (token?.isCancelled ?? false) return _cancelled;
           response = await _channel.invokeMethod<String>(method, callArgs);
         }
         if (response == null || response.trim().isEmpty) {
@@ -168,7 +167,7 @@ class MethodChannelLocalLlmRuntime
           'method': method,
           'outputChars': response.length,
           'durationMs': stopwatch.elapsedMilliseconds,
-          'grammar': grammar,
+          'grammar': true,
         });
         return Success(response);
       } on MissingPluginException catch (error) {
@@ -179,6 +178,14 @@ class MethodChannelLocalLlmRuntime
           ),
         );
       } on PlatformException catch (error) {
+        if (error.code == 'CANCELLED') {
+          logLocalLlm('generation_cancelled', {
+            'model': spec.id,
+            'method': method,
+            'durationMs': stopwatch.elapsedMilliseconds,
+          });
+          return _cancelled;
+        }
         logLocalLlm('generation_failed', {
           'model': spec.id,
           'code': error.code,
@@ -191,9 +198,29 @@ class MethodChannelLocalLlmRuntime
           ),
         );
       } finally {
-        _scheduleIdleUnload();
+        stopListening?.call();
+        _pendingGenerations--;
+        if (_inBackground && _pendingGenerations == 0) {
+          await _unloadNow(LlmUnloadReason.background);
+        } else if (!_inBackground) {
+          _scheduleIdleUnload();
+        }
       }
     });
+  }
+
+  static const Failure<String> _cancelled = Failure(
+    CancelledFailure('Local LLM generation was cancelled.'),
+  );
+
+  Future<void> _cancelNative() async {
+    try {
+      await _channel.invokeMethod<void>('cancelGeneration');
+    } on MissingPluginException {
+      // Nothing native to cancel.
+    } on PlatformException {
+      // Native has no running generation.
+    }
   }
 
   Future<PlatformFailure?> _ensureLoaded(LocalModelSpec spec) async {
@@ -218,7 +245,7 @@ class MethodChannelLocalLlmRuntime
       _loaded = true;
       logLocalLlm('model_load', {
         'model': spec.id,
-        'bytes': File(path).lengthSync(),
+        'bytes': _fileLength(path),
         'durationMs': stopwatch.elapsedMilliseconds,
       });
       return null;
@@ -241,6 +268,14 @@ class MethodChannelLocalLlmRuntime
         'Failed to load local LLM: ${error.message}',
         cause: error,
       );
+    }
+  }
+
+  static int _fileLength(String path) {
+    try {
+      return File(path).lengthSync();
+    } on FileSystemException {
+      return 0;
     }
   }
 

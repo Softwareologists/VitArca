@@ -78,6 +78,16 @@ Java_tech_softwareologists_vitarca_LlmNative_generate(JNIEnv *env, jclass, jlong
 }
 
 JNIEXPORT void JNICALL
+Java_tech_softwareologists_vitarca_LlmNative_cancel(JNIEnv *, jclass, jlong handle) {
+    vl_cancel(reinterpret_cast<vl_model *>(handle));
+}
+
+JNIEXPORT void JNICALL
+Java_tech_softwareologists_vitarca_LlmNative_resetCancel(JNIEnv *, jclass, jlong handle) {
+    vl_reset_cancel(reinterpret_cast<vl_model *>(handle));
+}
+
+JNIEXPORT void JNICALL
 Java_tech_softwareologists_vitarca_LlmNative_unload(JNIEnv *, jclass, jlong handle) {
     vl_unload(reinterpret_cast<vl_model *>(handle));
 }

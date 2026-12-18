@@ -4,6 +4,7 @@ import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
 import 'package:vitarca/core/storage/attachment_store.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
@@ -22,10 +23,13 @@ class FhirBundleService {
   final AttachmentStore _attachmentStore;
   final DateTime Function() _nowProvider;
 
+  /// Menstrual readings are omitted unless [includeNonTrend] is set, which only
+  /// the encrypted backup does, so exports and QR transfers never carry them.
   Future<Result<FhirBundle>> exportProfileBundle({
     required String profileId,
     ExportScope scope = ExportScope.allRecords,
     bool includeDocumentReferences = true,
+    bool includeNonTrend = false,
   }) async {
     final patientResult = await _fhirRepository.getPatient(profileId);
     if (patientResult is Failure<FhirPatient?>) {
@@ -51,8 +55,13 @@ class FhirBundleService {
     if (observationsResult is Failure<List<IndexedObservation>>) {
       return Failure(observationsResult.error);
     }
-    final allObservations =
-        (observationsResult as Success<List<IndexedObservation>>).value;
+    final allObservations = [
+      for (final item
+          in (observationsResult as Success<List<IndexedObservation>>).value)
+        if (includeNonTrend ||
+            !nonTrendMetricCodes.contains(item.canonicalCode))
+          item,
+    ];
 
     final selected = _filterByScope(
       allReports: allReports,
@@ -106,6 +115,7 @@ class FhirBundleService {
 
   Future<Result<FhirBundle>> exportAllProfilesBundle({
     bool includeDocumentReferences = true,
+    bool includeNonTrend = false,
     List<String>? profileIds,
   }) async {
     final profilesResult = await _profileRepository.listProfiles();
@@ -125,6 +135,7 @@ class FhirBundleService {
         profileId: profile.id,
         scope: ExportScope.allRecords,
         includeDocumentReferences: includeDocumentReferences,
+        includeNonTrend: includeNonTrend,
       );
       if (bundleResult is Failure<FhirBundle>) {
         return Failure(bundleResult.error);

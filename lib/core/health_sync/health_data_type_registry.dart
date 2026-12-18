@@ -1,7 +1,13 @@
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/health_sync/health_data_type.dart';
 import 'package:vitarca/core/health_sync/health_platform.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/utils/result.dart';
+
+const String menstrualPeriodLoincCode = '8665-2';
+
+/// Imported codes that feed insights only and never get a trend card.
+const Set<String> nonTrendMetricCodes = {menstrualPeriodLoincCode};
 
 class HealthDataTypeRegistry {
   HealthDataTypeRegistry([Iterable<HealthDataType> types = const []]) {
@@ -97,6 +103,87 @@ class HealthDataTypeRegistry {
       loincCode: '9279-1',
       metricName: 'Respiratory Rate',
       unit: '/min',
+    ),
+    HealthDataType(
+      id: 'resting_heart_rate',
+      displayName: 'Resting heart rate',
+      platformKey: 'RestingHeartRate',
+      loincCode: '40443-4',
+      metricName: 'Resting Heart Rate',
+      unit: '/min',
+      supportsExport: false,
+    ),
+    HealthDataType(
+      id: 'hrv_rmssd',
+      displayName: 'Heart rate variability (RMSSD)',
+      groupLabel: 'Heart rate variability',
+      platformKey: 'HeartRateVariability',
+      loincCode: 'hrv-rmssd',
+      codeSystem: MetricNormalizer.localMetricSystem,
+      metricName: 'Heart Rate Variability (RMSSD)',
+      unit: 'ms',
+      platforms: {HealthPlatform.healthConnect},
+      supportsExport: false,
+    ),
+    HealthDataType(
+      id: 'hrv_sdnn',
+      displayName: 'Heart rate variability (SDNN)',
+      groupLabel: 'Heart rate variability',
+      platformKey: 'HeartRateVariability',
+      loincCode: '80404-7',
+      metricName: 'Heart Rate Variability (SDNN)',
+      unit: 'ms',
+      platforms: {HealthPlatform.healthKit},
+      supportsExport: false,
+    ),
+    HealthDataType(
+      id: 'sleep_duration',
+      displayName: 'Sleep duration',
+      platformKey: 'Sleep',
+      loincCode: '93832-4',
+      metricName: 'Sleep Duration',
+      unit: 'min',
+      category: 'activity',
+      dedup: HealthDedupPolicy(timeTolerance: Duration.zero),
+      supportsExport: false,
+    ),
+    HealthDataType(
+      id: 'exercise_minutes',
+      displayName: 'Exercise minutes',
+      platformKey: 'Exercise',
+      loincCode: '55411-3',
+      metricName: 'Exercise Duration',
+      unit: 'min',
+      category: 'activity',
+      dedup: HealthDedupPolicy(timeTolerance: Duration.zero),
+      supportsExport: false,
+    ),
+    HealthDataType(
+      id: 'body_height',
+      displayName: 'Height',
+      platformKey: 'Height',
+      loincCode: '8302-2',
+      metricName: 'Body Height',
+      unit: 'cm',
+      supportsExport: false,
+    ),
+    HealthDataType(
+      id: 'body_fat',
+      displayName: 'Body fat',
+      platformKey: 'BodyFat',
+      loincCode: '41982-0',
+      metricName: 'Body Fat Percentage',
+      unit: '%',
+      supportsExport: false,
+    ),
+    HealthDataType(
+      id: 'menstrual_period',
+      displayName: 'Menstrual cycle',
+      platformKey: 'Menstruation',
+      loincCode: menstrualPeriodLoincCode,
+      metricName: 'Menstrual Period Start',
+      unit: '1',
+      supportsExport: false,
     ),
   ];
 

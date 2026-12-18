@@ -39,8 +39,6 @@ final class LocalLlmBridge {
       }
     case "generateJson":
       generate(args, result: result, schema: args?["jsonSchema"] as? String, requiresSchema: true)
-    case "generateText":
-      generate(args, result: result, schema: nil, requiresSchema: false)
     case "unloadModel":
       let reason = (args?["reason"] as? String) ?? "requested"
       perform(result, failureCode: "INTERNAL") {

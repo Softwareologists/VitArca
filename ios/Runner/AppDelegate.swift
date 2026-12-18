@@ -492,6 +492,20 @@ import os
       return [HKQuantityType.quantityType(forIdentifier: .oxygenSaturation)].compactMap { $0 }
     case "RespiratoryRate":
       return [HKQuantityType.quantityType(forIdentifier: .respiratoryRate)].compactMap { $0 }
+    case "RestingHeartRate":
+      return [HKQuantityType.quantityType(forIdentifier: .restingHeartRate)].compactMap { $0 }
+    case "HeartRateVariability":
+      return [HKQuantityType.quantityType(forIdentifier: .heartRateVariabilitySDNN)].compactMap { $0 }
+    case "Sleep":
+      return [HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)].compactMap { $0 }
+    case "Exercise":
+      return [HKQuantityType.quantityType(forIdentifier: .appleExerciseTime)].compactMap { $0 }
+    case "Height":
+      return [HKQuantityType.quantityType(forIdentifier: .height)].compactMap { $0 }
+    case "BodyFat":
+      return [HKQuantityType.quantityType(forIdentifier: .bodyFatPercentage)].compactMap { $0 }
+    case "Menstruation":
+      return [HKCategoryType.categoryType(forIdentifier: .menstrualFlow)].compactMap { $0 }
     default:
       return []
     }
@@ -555,6 +569,13 @@ import os
         if let samples = addedObjects as? [HKQuantitySample] {
           for sample in samples {
             if let mapped = self.mapQuantitySample(sample, formatter: formatter) {
+              collectedRecords.append(mapped)
+            }
+          }
+        }
+        if let samples = addedObjects as? [HKCategorySample] {
+          for sample in samples {
+            if let mapped = self.mapCategorySample(sample, formatter: formatter) {
               collectedRecords.append(mapped)
             }
           }
@@ -630,6 +651,27 @@ import os
       typeId = "respiratory_rate"
       unit = HKUnit.count().unitDivided(by: .minute())
       unitString = "/min"
+    case HKQuantityTypeIdentifier.restingHeartRate.rawValue:
+      typeId = "resting_heart_rate"
+      unit = HKUnit.count().unitDivided(by: .minute())
+      unitString = "/min"
+    case HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue:
+      typeId = "hrv_sdnn"
+      unit = HKUnit.secondUnit(with: .milli)
+      unitString = "ms"
+    case HKQuantityTypeIdentifier.appleExerciseTime.rawValue:
+      typeId = "exercise_minutes"
+      unit = HKUnit.minute()
+      unitString = "min"
+    case HKQuantityTypeIdentifier.height.rawValue:
+      typeId = "body_height"
+      unit = HKUnit.meterUnit(with: .centi)
+      unitString = "cm"
+    case HKQuantityTypeIdentifier.bodyFatPercentage.rawValue:
+      typeId = "body_fat"
+      unit = HKUnit.percent()
+      unitString = "%"
+      scale = 100.0
     default:
       return nil
     }
@@ -640,6 +682,56 @@ import os
       "time": formatter.string(from: sample.startDate),
       "endTime": formatter.string(from: sample.endDate),
       "value": sample.quantity.doubleValue(for: unit) * scale,
+      "unit": unitString,
+      "sourceApp": sample.sourceRevision.source.name,
+    ]
+    if let externalId = sample.metadata?[HKMetadataKeyExternalUUID] as? String {
+      dict["clientRecordId"] = externalId
+    }
+    return dict
+  }
+
+  private func isAsleep(_ value: Int) -> Bool {
+    if #available(iOS 16.0, *) {
+      return [
+        HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue,
+        HKCategoryValueSleepAnalysis.asleepCore.rawValue,
+        HKCategoryValueSleepAnalysis.asleepDeep.rawValue,
+        HKCategoryValueSleepAnalysis.asleepREM.rawValue,
+      ].contains(value)
+    }
+    return value == HKCategoryValueSleepAnalysis.asleep.rawValue
+  }
+
+  private func mapCategorySample(
+    _ sample: HKCategorySample,
+    formatter: ISO8601DateFormatter
+  ) -> [String: Any]? {
+    let typeId: String
+    let value: Double
+    let unitString: String
+
+    switch sample.categoryType.identifier {
+    case HKCategoryTypeIdentifier.sleepAnalysis.rawValue:
+      guard isAsleep(sample.value) else { return nil }
+      typeId = "sleep_duration"
+      value = sample.endDate.timeIntervalSince(sample.startDate) / 60.0
+      unitString = "min"
+    case HKCategoryTypeIdentifier.menstrualFlow.rawValue:
+      guard sample.value != HKCategoryValueMenstrualFlow.none.rawValue else { return nil }
+      typeId = "menstrual_period"
+      value = 1
+      unitString = "1"
+    default:
+      return nil
+    }
+
+    var dict: [String: Any] = [
+      "typeId": typeId,
+      "platformRecordId": sample.uuid.uuidString,
+      "time": formatter.string(from: sample.startDate),
+      "endTime": formatter.string(from: sample.endDate),
+      "value": value,
       "unit": unitString,
       "sourceApp": sample.sourceRevision.source.name,
     ]

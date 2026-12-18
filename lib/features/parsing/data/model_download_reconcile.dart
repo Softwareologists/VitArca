@@ -63,28 +63,43 @@ Future<List<ModelDownloadStatus>> reconcileModelDownloads(
   return results;
 }
 
-/// Reconciles once now and again on every `completed` update. Runs are
-/// serialized so a finished download is never verified twice at once.
+/// Runs [reconcileModelDownloads] one at a time. The app shell and the
+/// On-device AI screen share one instance, so a finished download is never
+/// verified twice at once.
+class ModelDownloadReconciler {
+  ModelDownloadReconciler(this._manager, this._scheduler, this._runtime);
+
+  final LocalModelManager _manager;
+  final ModelDownloadScheduler _scheduler;
+  final MethodChannelLocalLlmRuntime _runtime;
+  Future<void> _tail = Future<void>.value();
+
+  Future<List<ModelDownloadStatus>> reconcile() {
+    final run = _tail.then(
+      (_) => reconcileModelDownloads(_manager, _scheduler, _runtime),
+    );
+    _tail = run.then<void>((_) {}, onError: (_) {});
+    return run;
+  }
+}
+
+/// Reconciles once now and again on every `completed` update.
 StreamSubscription<ModelDownloadStatus> watchModelDownloads(
-  LocalModelManager manager,
+  ModelDownloadReconciler reconciler,
   ModelDownloadScheduler scheduler,
-  MethodChannelLocalLlmRuntime runtime,
 ) {
-  var chain = Future<void>.value();
-  void run() {
-    chain = chain.then((_) async {
-      try {
-        await reconcileModelDownloads(manager, scheduler, runtime);
-      } catch (error) {
-        logLocalLlm('download_reconcile_failed', {
-          'error': error.runtimeType.toString(),
-        });
-      }
-    });
+  Future<void> run() async {
+    try {
+      await reconciler.reconcile();
+    } catch (error) {
+      logLocalLlm('download_reconcile_failed', {
+        'error': error.runtimeType.toString(),
+      });
+    }
   }
 
-  run();
+  unawaited(run());
   return scheduler.updates
       .where((s) => s.state == ModelDownloadState.completed)
-      .listen((_) => run());
+      .listen((_) => unawaited(run()));
 }

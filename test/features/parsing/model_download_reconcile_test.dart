@@ -138,7 +138,10 @@ void main() {
   test(
     'a completed update delivered while running triggers verification',
     () async {
-      final subscription = watchModelDownloads(manager, scheduler, runtime);
+      final subscription = watchModelDownloads(
+        ModelDownloadReconciler(manager, scheduler, runtime),
+        scheduler,
+      );
       addTearDown(subscription.cancel);
       await writePart(payload);
       scheduler.emit(
@@ -151,6 +154,38 @@ void main() {
       );
 
       await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(runtime.isAvailable, isTrue);
+    },
+  );
+
+  test(
+    'two reconciles at once verify the download once and keep the file',
+    () async {
+      await writePart(payload);
+      scheduler.states[spec.id] = ModelDownloadState.completed;
+      final reconciler = ModelDownloadReconciler(manager, scheduler, runtime);
+
+      final runs = await Future.wait([
+        reconciler.reconcile(),
+        reconciler.reconcile(),
+      ]);
+
+      expect(
+        File(p.join(tempDir.path, 'models', 'bg.gguf')).existsSync(),
+        isTrue,
+      );
+      expect(
+        runs
+            .expand((r) => r)
+            .where((s) => s.state == ModelDownloadState.failed),
+        isEmpty,
+      );
+      expect(
+        runs
+            .expand((r) => r)
+            .where((s) => s.state == ModelDownloadState.completed),
+        hasLength(1),
+      );
       expect(runtime.isAvailable, isTrue);
     },
   );
@@ -182,6 +217,37 @@ void main() {
             null,
           );
       localLlmLogSink = null;
+    });
+
+    test('listeners share one platform subscription', () async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const events = EventChannel('$_downloadChannel/events');
+      MockStreamHandlerEventSink? sink;
+      messenger.setMockStreamHandler(
+        events,
+        MockStreamHandler.inline(
+          onListen: (arguments, eventSink) => sink = eventSink,
+          onCancel: (arguments) => sink = null,
+        ),
+      );
+      addTearDown(() => messenger.setMockStreamHandler(events, null));
+      final scheduler = MethodChannelModelDownloadScheduler(
+        capabilityService: _StaticCapability(capability),
+      );
+      final first = <ModelDownloadStatus>[];
+      final second = <ModelDownloadStatus>[];
+      final firstSub = scheduler.updates.listen(first.add);
+      final secondSub = scheduler.updates.listen(second.add);
+      await Future<void>.delayed(Duration.zero);
+
+      await firstSub.cancel();
+      await Future<void>.delayed(Duration.zero);
+      sink?.success({'modelId': spec.id, 'state': 'completed'});
+      await Future<void>.delayed(Duration.zero);
+
+      expect(second.single.state, ModelDownloadState.completed);
+      await secondSub.cancel();
     });
 
     test('refuses to enqueue without free storage and logs the skip', () async {

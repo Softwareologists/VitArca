@@ -1,7 +1,16 @@
 package tech.softwareologists.vitarca
 
+import androidx.health.connect.client.records.BodyFatRecord
+import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.HeightRecord
+import androidx.health.connect.client.records.MenstruationPeriodRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.units.Length
+import androidx.health.connect.client.units.Percentage
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
@@ -81,6 +90,39 @@ class HealthRecordCodecTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             HealthRecordCodec.decode("Weight", listOf(row("body_weight", "kg", Double.NaN)))
+        }
+    }
+
+    @Test fun sleepSessionEncodesAsMinutesAtItsStart() {
+        val start = Instant.parse("2026-12-14T23:00:00Z")
+        val end = Instant.parse("2026-12-15T06:30:00Z")
+        val out = HealthRecordCodec.encode(
+            SleepSessionRecord(start, null, end, null, metadata = Metadata.manualEntry())).single()
+        assertEquals("sleep_duration", out["typeId"])
+        assertEquals(450L, out["value"])
+        assertEquals("min", out["unit"])
+        assertEquals(start.toString(), out["time"])
+    }
+
+    @Test fun otherNewRecordsEncodeInDartUnits() {
+        val at = Instant.parse(time)
+        val meta = Metadata.manualEntry()
+        val cases = listOf(
+            Triple(RestingHeartRateRecord(at, null, 58, meta), "resting_heart_rate" to 58L, "/min"),
+            Triple(HeartRateVariabilityRmssdRecord(at, null, 42.5, meta), "hrv_rmssd" to 42.5, "ms"),
+            Triple(ExerciseSessionRecord(at, null, at.plusSeconds(1800), null,
+                meta, ExerciseSessionRecord.EXERCISE_TYPE_RUNNING), "exercise_minutes" to 30L, "min"),
+            Triple(HeightRecord(at, null, Length.meters(1.75), meta), "body_height" to 175.0, "cm"),
+            Triple(BodyFatRecord(at, null, Percentage(21.5), meta), "body_fat" to 21.5, "%"),
+            Triple(MenstruationPeriodRecord(at, null, at.plusSeconds(5 * 86400), null, meta),
+                "menstrual_period" to 1, "1"),
+        )
+        for ((record, expected, unit) in cases) {
+            val out = HealthRecordCodec.encode(record).single()
+            assertEquals(expected.first, out["typeId"])
+            assertEquals(expected.second, out["value"])
+            assertEquals(unit, out["unit"])
+            assertEquals(time, out["time"])
         }
     }
 }

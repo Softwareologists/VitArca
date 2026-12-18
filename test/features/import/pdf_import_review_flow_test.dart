@@ -899,6 +899,15 @@ void main() {
     },
   );
 
+  testWidgets('the review screen shows no cloud AI settings', (tester) async {
+    await pumpFlaggedImport(tester);
+
+    expect(find.byType(ObservationReviewCard), findsWidgets);
+    for (final text in ['Cloud AI', 'AI provider', 'API key', 'BYOK']) {
+      expect(find.textContaining(text), findsNothing);
+    }
+  });
+
   testWidgets('accepts a suggested match from the card', (tester) async {
     await pumpFlaggedImport(tester, extractor: _StubSuggestionExtractor());
 
@@ -945,6 +954,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Serum Creat'), findsOneWidget);
   });
+
+  testWidgets(
+    'an automatic match shows its metric and Change opens the chooser',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpFlaggedImport(tester, extractor: _StubAutomaticExtractor());
+
+      expect(find.text('Matched to Creatinine'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'Change match for Zzq Marker')),
+        findsOneWidget,
+      );
+      expect(find.text('Change'), findsOneWidget);
+      expect(find.text('Choose match'), findsNothing);
+      expect(find.byTooltip('Accept'), findsNothing);
+
+      await tester.tap(find.text('Change'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Matched to Creatinine'), findsNothing);
+      expect(find.byTooltip('Accept'), findsOneWidget);
+      expect(find.byTooltip('Keep separate'), findsOneWidget);
+      expect(find.textContaining('Looks like'), findsOneWidget);
+      semantics.dispose();
+    },
+  );
 
   testWidgets(
     'asks before discarding unsaved Check page edits and closes after saving an unflagged result',
@@ -1027,6 +1062,56 @@ class _StubSuggestionExtractor implements ReportExtractor {
                 code: '2160-0',
                 name: 'Creatinine',
                 panelName: 'Kidney Function',
+                tier: MatchTier.fuzzy,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StubAutomaticExtractor implements ReportExtractor {
+  @override
+  String get extractorId => 'stub_automatic';
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  ExtractionStrategy get strategy => ExtractionStrategy.localLlm;
+
+  @override
+  Future<Result<ParsedReportDraft>> extract(
+    IngestedPdfDocument document,
+  ) async {
+    return Success(
+      ParsedReportDraft(
+        reportTitle: 'Apollo Checkup',
+        vendorName: 'Apollo Diagnostics',
+        reportDate: DateTime.utc(2026, 10, 1),
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.9,
+        observations: const [
+          ExtractedObservationDraft(
+            id: 'obs-1',
+            rawLabel: 'Zzq Marker',
+            canonicalCode: '2160-0',
+            canonicalName: 'Creatinine',
+            numericValue: 0.9,
+            unit: 'mg/dL',
+            confidence: 0.95,
+            sourcePage: 1,
+            automaticMatch: [
+              MatchCandidate(
+                code: '2160-0',
+                name: 'Creatinine',
+                tier: MatchTier.fuzzy,
+              ),
+              MatchCandidate(
+                code: '38483-4',
+                name: 'Creatinine (blood)',
                 tier: MatchTier.fuzzy,
               ),
             ],

@@ -15,6 +15,7 @@ import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
 import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
 
 class EncryptedBackupService {
   EncryptedBackupService({
@@ -23,6 +24,7 @@ class EncryptedBackupService {
     required this._attachmentStore,
     required this._compressionCodec,
     this._matchRules,
+    this._visits,
     Aes256Gcm? cipher,
     this.pbkdf2Iterations = defaultPbkdf2Iterations,
     Random? random,
@@ -48,6 +50,7 @@ class EncryptedBackupService {
   final AttachmentStore _attachmentStore;
   final CompressionCodec _compressionCodec;
   final MatchRuleService? _matchRules;
+  final VisitPrepRepository? _visits;
   final Aes256Gcm _cipher;
   final int pbkdf2Iterations;
   final Random _random;
@@ -133,6 +136,7 @@ class EncryptedBackupService {
 
     final bundleResult = await _fhirBundleService.exportAllProfilesBundle(
       includeDocumentReferences: includeAttachments,
+      includeNonTrend: true,
       profileIds: profileIds,
     );
     if (bundleResult is Failure<FhirBundle>) {
@@ -197,6 +201,15 @@ class EncryptedBackupService {
         ? matchRules.value
         : const <MatchRule>[];
 
+    final visits = <VisitPrep>[];
+    if (_visits != null) {
+      for (final patient in bundle.entries.whereType<FhirPatient>()) {
+        final listed = await _visits.listForProfile(patient.id);
+        if (listed is Failure<List<VisitPrep>>) return Failure(listed.error);
+        visits.addAll((listed as Success<List<VisitPrep>>).value);
+      }
+    }
+
     final payloadMap = <String, Object?>{
       'schemaVersion': _payloadSchemaVersion,
       'createdAt': _nowProvider().toUtc().toIso8601String(),
@@ -204,6 +217,8 @@ class EncryptedBackupService {
       'bundle': bundle.toJson(),
       'attachments': attachments.map((a) => a.toJson()).toList(),
       if (rules.isNotEmpty) 'matchRules': matchRulesToConceptMap(rules),
+      if (visits.isNotEmpty)
+        'vitarcaVisits': [for (final v in visits) v.toJson()],
     };
     final payloadBytes = Uint8List.fromList(
       utf8.encode(jsonEncode(payloadMap)),
@@ -446,6 +461,15 @@ class EncryptedBackupService {
       }
     }
 
+    final restoredVisits = await _restoreVisits(
+      decoded['vitarcaVisits'],
+      bundle: bundle,
+      mode: mode,
+    );
+    if (restoredVisits is Failure<void>) {
+      return Failure(restoredVisits.error);
+    }
+
     final restoredActiveId = decoded['activeProfileId'];
     if (restoredActiveId is String && restoredActiveId.isNotEmpty) {
       final patientIdsInBundle = {
@@ -473,6 +497,42 @@ class EncryptedBackupService {
         attachmentsSkipped: attachmentsSkipped,
       ),
     );
+  }
+
+  /// Backups from before visits existed have no section and restore none.
+  Future<Result<void>> _restoreVisits(
+    Object? raw, {
+    required FhirBundle bundle,
+    required BackupRestoreMode mode,
+  }) async {
+    final repository = _visits;
+    if (repository == null || raw is! List) return const Success(null);
+    final profileIds = {
+      for (final entry in bundle.entries.whereType<FhirPatient>()) entry.id,
+    };
+    final keptIds = <String>{};
+    if (mode == BackupRestoreMode.mergeKeepExisting) {
+      for (final profileId in profileIds) {
+        final existing = await repository.listForProfile(profileId);
+        if (existing is Failure<List<VisitPrep>>) {
+          return Failure(existing.error);
+        }
+        keptIds.addAll(
+          (existing as Success<List<VisitPrep>>).value.map((v) => v.id),
+        );
+      }
+    }
+    for (final item in raw) {
+      final visit = VisitPrep.fromJson(item);
+      if (visit == null ||
+          !profileIds.contains(visit.profileId) ||
+          keptIds.contains(visit.id)) {
+        continue;
+      }
+      final saved = await repository.save(visit);
+      if (saved is Failure<void>) return Failure(saved.error);
+    }
+    return const Success(null);
   }
 
   Uint8List _randomBytes(int length) => Uint8List.fromList(

@@ -146,8 +146,12 @@ class MetricChartSectionCard extends StatelessWidget {
     required this.onUnitChanged,
     required this.onSelectPoint,
     required this.onTapQualitative,
+    this.overlay,
+    this.compareChips,
   });
 
+  final ChartOverlay? overlay;
+  final Widget? compareChips;
   final MetricTrendDetail detail;
   final TrendTimeRange range;
   final int? selectedIndex;
@@ -214,6 +218,7 @@ class MetricChartSectionCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
+              ?compareChips,
             ],
             if (detail.kind == TrendMetricKind.qualitative)
               MetricQualitativeTimelineView(
@@ -270,6 +275,7 @@ class MetricChartSectionCard extends StatelessWidget {
                 detail: detail,
                 selectedIndex: selectedIndex,
                 onSelectPoint: onSelectPoint,
+                overlay: overlay,
               ),
               if (detail.isSingleReading) ...[
                 const SizedBox(height: 10),

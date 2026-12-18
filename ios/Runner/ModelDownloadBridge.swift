@@ -27,6 +27,30 @@ final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownl
     return URLSession(configuration: config, delegate: self, delegateQueue: nil)
   }()
 
+  private static var applicationSupportPath: String? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.path
+  }
+
+  /// The app container path can change across updates, so the stored path is relative to
+  /// Application Support when it lives there.
+  private static func relativePartPath(_ partPath: String) -> String {
+    guard let root = applicationSupportPath, partPath.hasPrefix(root + "/") else { return partPath }
+    return String(partPath.dropFirst(root.count + 1))
+  }
+
+  private static func resolvePartPath(_ stored: String) -> String {
+    guard !stored.hasPrefix("/"), let root = applicationSupportPath else { return stored }
+    return root + "/" + stored
+  }
+
+  /// Models are re-downloadable, so they stay out of iCloud and device backups.
+  private static func excludeFromBackup(_ directory: URL) {
+    var url = directory
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? url.setResourceValues(values)
+  }
+
   /// Touching the session reattaches the delegate so events from a previous process arrive.
   func attachSession(completionHandler: @escaping () -> Void) {
     backgroundCompletionHandler = completionHandler
@@ -81,7 +105,12 @@ final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownl
         return
       }
       self.clearState(modelId: modelId)
-      self.defaults.set(partPath, forKey: Self.defaultsPrefix + modelId + ".partPath")
+      self.defaults.set(
+        Self.relativePartPath(partPath), forKey: Self.defaultsPrefix + modelId + ".partPath")
+      let modelsDirectory = URL(fileURLWithPath: partPath).deletingLastPathComponent()
+      try? FileManager.default.createDirectory(
+        at: modelsDirectory, withIntermediateDirectories: true)
+      Self.excludeFromBackup(modelsDirectory)
       let task: URLSessionDownloadTask
       let policy = "\(url.absoluteString)|\(unmeteredOnly)"
       let resumeData = self.defaults.data(forKey: Self.resumePrefix + modelId)
@@ -194,15 +223,18 @@ final class ModelDownloadBridge: NSObject, FlutterStreamHandler, URLSessionDownl
       logger.error("download failed model=\(modelId, privacy: .public) status=\(status)")
       return
     }
-    guard let partPath = defaults.string(forKey: Self.defaultsPrefix + modelId + ".partPath") else {
+    guard let storedPath = defaults.string(forKey: Self.defaultsPrefix + modelId + ".partPath")
+    else {
       record(modelId: modelId, state: "failed", received: 0, total: 0, error: "Missing part path")
       return
     }
+    let partPath = Self.resolvePartPath(storedPath)
     do {
       let manager = FileManager.default
       let destination = URL(fileURLWithPath: partPath)
       try manager.createDirectory(
         at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+      Self.excludeFromBackup(destination.deletingLastPathComponent())
       if manager.fileExists(atPath: partPath) { try manager.removeItem(at: destination) }
       try manager.moveItem(at: location, to: destination)
       let size = (try manager.attributesOfItem(atPath: partPath)[.size] as? Int64) ?? 0

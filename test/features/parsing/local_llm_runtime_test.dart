@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/parsing/data/method_channel_local_llm_runtime.dart';
+import 'package:vitarca/features/parsing/domain/llm_cancel_token.dart';
 import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
 import 'package:vitarca/features/parsing/domain/local_model_models.dart';
 
@@ -29,7 +31,6 @@ void main() {
         case 'isSupported':
           return true;
         case 'generateJson':
-        case 'generateText':
           return '{"ok":true}';
         default:
           return null;
@@ -114,27 +115,134 @@ void main() {
     runtime.dispose();
   });
 
+  test(
+    'a generation that reloads in the background unloads right after it',
+    () async {
+      final runtime = await ready();
+      await json(runtime);
+      await runtime.unload(LlmUnloadReason.background);
+      calls.clear();
+
+      await json(runtime);
+
+      expect(calls.map((c) => c.method), [
+        'loadModel',
+        'generateJson',
+        'unloadModel',
+      ]);
+      expect((calls.last.args as Map)['reason'], 'background');
+
+      runtime.enterForeground();
+      calls.clear();
+      await json(runtime);
+      expect(calls.map((c) => c.method), ['loadModel', 'generateJson']);
+      runtime.dispose();
+    },
+  );
+
+  test('a generation that fails with no usable model does not block the later background unload', () async {
+    final runtime = await ready();
+    File(modelPath).deleteSync();
+    expect(await json(runtime), isA<Failure<String>>());
+    File(modelPath).writeAsBytesSync([1, 2, 3]);
+    await runtime.unload(LlmUnloadReason.background);
+    calls.clear();
+
+    await json(runtime);
+
+    expect(calls.map((c) => c.method).where((m) => m != 'isSupported'), [
+      'loadModel',
+      'generateJson',
+      'unloadModel',
+    ]);
+    runtime.dispose();
+  });
+
+  test('a cancelled generation releases the pending count so the background unload follows the next one', () async {
+    final runtime = await ready();
+    final running = Completer<String?>();
+    handler = (call) async {
+      switch (call.method) {
+        case 'isSupported':
+          return true;
+        case 'generateJson':
+          return running.isCompleted ? 'text' : running.future;
+        case 'cancelGeneration':
+          running.completeError(PlatformException(code: 'CANCELLED'));
+          return null;
+        default:
+          return null;
+      }
+    };
+    final token = LlmCancelToken();
+    final pending = token.run(() => json(runtime));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final unloaded = runtime.unload(LlmUnloadReason.background);
+    token.cancel();
+
+    expect(await pending, isA<Failure<String>>());
+    await unloaded;
+    expect(calls.where((c) => c.method == 'cancelGeneration'), hasLength(1));
+    calls.clear();
+
+    final next = await json(runtime);
+
+    expect(next, isA<Success<String>>());
+    expect(calls.map((c) => c.method), [
+      'loadModel',
+      'generateJson',
+      'unloadModel',
+    ]);
+    runtime.dispose();
+  });
+
+  test(
+    'a cancel that lands during the NOT_LOADED reload skips the retry',
+    () async {
+      final runtime = await ready();
+      final token = LlmCancelToken();
+      var loads = 0;
+      handler = (call) async {
+        switch (call.method) {
+          case 'isSupported':
+            return true;
+          case 'loadModel':
+            if (++loads == 2) token.cancel();
+            return null;
+          case 'generateJson':
+            throw PlatformException(code: 'NOT_LOADED');
+          default:
+            return null;
+        }
+      };
+
+      final result = await token.run(() => json(runtime));
+
+      expect(result, isA<Failure<String>>());
+      expect(calls.where((c) => c.method == 'generateJson'), hasLength(1));
+      runtime.dispose();
+    },
+  );
+
   test('overlapping generations reach the channel one at a time', () async {
     final runtime = await ready();
     handler = (call) async {
-      if (call.method == 'generateText') {
+      if (call.method == 'generateJson') {
         await Future<void>.delayed(const Duration(milliseconds: 60));
         return 'text';
       }
       return call.method == 'isSupported' ? true : null;
     };
-    await Future.wait([
-      runtime.generateText(systemPrompt: 's', userPrompt: 'a'),
-      runtime.generateText(systemPrompt: 's', userPrompt: 'b'),
-    ]);
-    final gens = calls.where((c) => c.method == 'generateText').toList();
+    await Future.wait([json(runtime), json(runtime)]);
+    final gens = calls.where((c) => c.method == 'generateJson').toList();
     expect(gens, hasLength(2));
     expect(gens[1].start.isBefore(gens[0].end), isFalse);
     runtime.dispose();
   });
 
-  for (final method in ['generateJson', 'generateText']) {
-    test('reloads once when native reports NOT_LOADED ($method)', () async {
+  {
+    const method = 'generateJson';
+    test('reloads once when native reports NOT_LOADED', () async {
       final runtime = await ready();
       var failed = false;
       handler = (call) async {
@@ -146,9 +254,7 @@ void main() {
         if (call.method == method) return 'out';
         return null;
       };
-      final result = method == 'generateJson'
-          ? await json(runtime)
-          : await runtime.generateText(systemPrompt: 's', userPrompt: 'u');
+      final result = await json(runtime);
       expect(result, isA<Success<String>>());
       expect(calls.where((c) => c.method == 'loadModel'), hasLength(2));
       runtime.dispose();

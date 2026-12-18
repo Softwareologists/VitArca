@@ -574,6 +574,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         healthConnectBridge.close()
+        localLlmBridge.close()
         super.onDestroy()
     }
 }

@@ -17,6 +17,13 @@ vl_model *vl_load(const char *path, int32_t n_ctx, int32_t n_threads, char *err,
 char *vl_generate(vl_model *model, const char *system_prompt, const char *user_prompt,
                   const char *json_schema, int32_t max_tokens, float temperature,
                   vl_stats *stats, char *err, size_t err_len);
+/*
+ * Safe from any thread. Makes the running vl_generate on this model return NULL with err "cancelled", and keeps
+ * doing so for every later vl_generate until vl_reset_cancel. vl_generate never clears the flag itself, so a cancel
+ * that lands before a generation starts is not lost; the caller resets it before it checks for a pending cancel.
+ */
+void vl_cancel(vl_model *model);
+void vl_reset_cancel(vl_model *model);
 void vl_free_string(char *s);
 void vl_unload(vl_model *model);
 

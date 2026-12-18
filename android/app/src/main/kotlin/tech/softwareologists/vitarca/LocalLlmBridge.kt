@@ -9,6 +9,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 internal object LlmNative {
     private val loaded: Boolean = try {
@@ -31,6 +32,8 @@ internal object LlmNative {
         temperature: Float,
         stats: LongArray,
     ): ByteArray
+    @JvmStatic external fun cancel(handle: Long)
+    @JvmStatic external fun resetCancel(handle: Long)
     @JvmStatic external fun unload(handle: Long)
 }
 
@@ -47,6 +50,11 @@ internal class LocalLlmBridge(@Suppress("unused") private val context: Context) 
     private var handle = 0L
     private var loadedPath: String? = null
 
+    private val handleLock = Any()
+    private var liveHandle = 0L
+    private val issued = AtomicLong()
+    private val cancelledUpTo = AtomicLong()
+
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "isSupported" -> run(result) { LlmNative.available && LlmNative.isSupported() }
@@ -61,10 +69,13 @@ internal class LocalLlmBridge(@Suppress("unused") private val context: Context) 
                 runCatching(result, "LOAD_FAILED") { load(path, contextTokens, threads) }
             }
             "generateJson" -> generate(call, result, call.argument<String>("jsonSchema"))
-            "generateText" -> generate(call, result, null)
+            "cancelGeneration" -> {
+                cancelGeneration()
+                result.success(null)
+            }
             "unloadModel" -> {
                 val reason = call.argument<String>("reason") ?: "requested"
-                run(result) { unload(reason) }
+                runCatching(result, "INTERNAL") { unload(reason) }
             }
             else -> result.notImplemented()
         }
@@ -74,6 +85,24 @@ internal class LocalLlmBridge(@Suppress("unused") private val context: Context) 
     fun onTrimMemory(level: Int) {
         if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return
         executor.execute { unload("trim_memory_$level") }
+    }
+
+    /** Unloads the model and stops the executor; the Activity calls it from onDestroy. */
+    fun close() {
+        cancelGeneration()
+        executor.execute { unload("closed") }
+        executor.shutdown()
+    }
+
+    /**
+     * Stops the running generation and any already queued one. Runs on the calling thread because the
+     * executor is busy inside native generation.
+     */
+    private fun cancelGeneration() {
+        cancelledUpTo.set(issued.get())
+        synchronized(handleLock) {
+            if (liveHandle != 0L) LlmNative.cancel(liveHandle)
+        }
     }
 
     private fun generate(call: MethodCall, result: MethodChannel.Result, schema: String?) {
@@ -87,15 +116,20 @@ internal class LocalLlmBridge(@Suppress("unused") private val context: Context) 
             result.error("GENERATE_FAILED", "Missing generate arguments.", null)
             return
         }
+        val ticket = issued.incrementAndGet()
         executor.execute {
             val outcome = try {
-                if (handle == 0L) {
+                if (handle != 0L) LlmNative.resetCancel(handle)
+                if (ticket <= cancelledUpTo.get()) {
+                    Outcome.Failure("CANCELLED", "cancelled")
+                } else if (handle == 0L) {
                     Outcome.Failure("NOT_LOADED", "No model is loaded.")
                 } else {
                     Outcome.Success(generateLoaded(system, user, schema, maxTokens, temperature.toFloat()))
                 }
-            } catch (error: Exception) {
-                Outcome.Failure("GENERATE_FAILED", error.message ?: "Generation failed.")
+            } catch (error: Throwable) {
+                val message = error.message ?: "Generation failed."
+                Outcome.Failure(if (message == "cancelled") "CANCELLED" else "GENERATE_FAILED", message)
             }
             post(result, outcome)
         }
@@ -131,6 +165,7 @@ internal class LocalLlmBridge(@Suppress("unused") private val context: Context) 
         if (handle != 0L) unload("replaced")
         val started = System.nanoTime()
         handle = LlmNative.load(path.toByteArray(Charsets.UTF_8), contextTokens, threads)
+        synchronized(handleLock) { liveHandle = handle }
         loadedPath = path
         Log.i(
             TAG,
@@ -142,6 +177,7 @@ internal class LocalLlmBridge(@Suppress("unused") private val context: Context) 
     private fun unload(reason: String) {
         if (handle == 0L) return
         val name = File(loadedPath ?: "").name
+        synchronized(handleLock) { liveHandle = 0L }
         LlmNative.unload(handle)
         handle = 0L
         loadedPath = null
@@ -150,7 +186,7 @@ internal class LocalLlmBridge(@Suppress("unused") private val context: Context) 
 
     private fun run(result: MethodChannel.Result, block: () -> Any?) {
         executor.execute {
-            post(result, try { Outcome.Success(block()) } catch (error: Exception) {
+            post(result, try { Outcome.Success(block()) } catch (error: Throwable) {
                 Outcome.Failure("INTERNAL", error.message ?: "Local LLM call failed.")
             })
         }

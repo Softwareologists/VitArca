@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:vitarca/core/feature_flags.dart';
 import 'package:vitarca/core/fhir/fhir_providers.dart';
 import 'package:vitarca/core/security/security_providers.dart';
 import 'package:vitarca/core/storage/storage_providers.dart';
@@ -70,6 +71,15 @@ final modelDownloadSchedulerProvider = Provider<ModelDownloadScheduler>(
   ),
 );
 
+final modelDownloadReconcilerServiceProvider =
+    FutureProvider<ModelDownloadReconciler>((ref) async {
+      return ModelDownloadReconciler(
+        await ref.watch(localModelManagerProvider.future),
+        ref.watch(modelDownloadSchedulerProvider),
+        ref.watch(localLlmRuntimeProvider),
+      );
+    });
+
 /// Verifies finished background downloads at startup and on every completed
 /// update. Read once from the app shell to start it.
 final modelDownloadReconcilerProvider = Provider<void>((ref) {
@@ -81,12 +91,13 @@ final modelDownloadReconcilerProvider = Provider<void>((ref) {
   });
   Future(() async {
     try {
-      final manager = await ref.read(localModelManagerProvider.future);
+      final reconciler = await ref.read(
+        modelDownloadReconcilerServiceProvider.future,
+      );
       if (disposed) return;
       subscription = watchModelDownloads(
-        manager,
+        reconciler,
         ref.read(modelDownloadSchedulerProvider),
-        ref.read(localLlmRuntimeProvider),
       );
     } catch (error) {
       logLocalLlm('download_reconcile_failed', {
@@ -256,7 +267,7 @@ final parsingPipelineProvider = Provider<ParsingPipeline>(
     extractors: [
       ref.watch(learnedTemplateExtractorProvider),
       ref.watch(localLlmExtractorProvider),
-      ref.watch(byokLlmExtractorProvider),
+      if (kCloudAiEnabled) ref.watch(byokLlmExtractorProvider),
       ref.watch(heuristicReportExtractorProvider),
     ],
   ),

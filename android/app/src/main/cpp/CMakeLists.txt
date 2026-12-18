@@ -3,6 +3,8 @@ project(vitarca_llm_android LANGUAGES C CXX)
 
 if(ANDROID_ABI STREQUAL "armeabi-v7a")
   set(VITARCA_LLM_STUB ON CACHE BOOL "" FORCE)
+else()
+  set(VITARCA_LLM_DYNAMIC_BACKENDS ON CACHE BOOL "" FORCE)
 endif()
 
 get_filename_component(VITARCA_LLM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../native/llm" ABSOLUTE)

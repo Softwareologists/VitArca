@@ -14,6 +14,7 @@ import 'package:vitarca/features/import/domain/import_review_models.dart';
 import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_file_picker.dart';
+import 'package:vitarca/features/parsing/domain/llm_cancel_token.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
 final pdfFilePickerPortProvider = Provider<PdfFilePicker>(
@@ -135,16 +136,23 @@ class PdfImportState extends Equatable {
 class PdfImportController extends Notifier<PdfImportState> {
   bool _disposed = false;
   int _importGeneration = 0;
+  LlmCancelToken _cancelToken = LlmCancelToken();
 
   @override
   PdfImportState build() {
     _disposed = false;
-    ref.onDispose(() => _disposed = true);
+    ref.onDispose(() {
+      _disposed = true;
+      _cancelToken.cancel();
+    });
     return PdfImportState.initial();
   }
 
   Future<bool> pickAndExtract() async {
     _importGeneration += 1;
+    _cancelToken.cancel();
+    _cancelToken = LlmCancelToken();
+    final cancelToken = _cancelToken;
     state = PdfImportState.initial().copyWith(
       stage: PdfImportStage.picking,
       statusMessage: 'Opening file picker...',
@@ -207,9 +215,11 @@ class PdfImportController extends Notifier<PdfImportState> {
           : 'Extracting lab results...',
     );
 
-    final extractedResult = await workflow.runExtraction(
-      document: inspected.document,
-      pdfBytes: picked.bytes,
+    final extractedResult = await cancelToken.run(
+      () => workflow.runExtraction(
+        document: inspected.document,
+        pdfBytes: picked.bytes,
+      ),
     );
     if (_disposed) return false;
     if (extractedResult
@@ -238,7 +248,7 @@ class PdfImportController extends Notifier<PdfImportState> {
       clearStatusMessage: true,
       clearErrorMessage: true,
     );
-    unawaited(_runAiMatching(extracted.draft));
+    unawaited(cancelToken.run(() => _runAiMatching(extracted.draft)));
     return true;
   }
 
@@ -289,6 +299,7 @@ class PdfImportController extends Notifier<PdfImportState> {
         canonicalCode: candidate.code,
         canonicalName: candidate.name,
         matchSuggestions: const [],
+        automaticMatch: const [],
         matchPending: false,
       ),
       (service) => service.acceptMatch(
@@ -306,12 +317,25 @@ class PdfImportController extends Notifier<PdfImportState> {
     if (current == null) return false;
     final row = current.observations.where((o) => o.id == id).firstOrNull;
     if (row == null) return false;
-    final source = row.matchSuggestions.isEmpty
+    final options = row.matchSuggestions.isEmpty
+        ? row.automaticMatch
+        : row.matchSuggestions;
+    final source = options.isEmpty
         ? MatchSource.manual
-        : row.matchSuggestions.first.ruleSource;
+        : options.first.ruleSource;
+    final decided = row.copyWith(
+      matchSuggestions: const [],
+      automaticMatch: const [],
+      matchPending: false,
+    );
     return _decide(
       row,
-      row.copyWith(matchSuggestions: const [], matchPending: false),
+      row.automaticMatch.isEmpty
+          ? decided
+          : decided.copyWith(
+              clearCanonicalCode: true,
+              clearCanonicalName: true,
+            ),
       (service) => service.keepSeparate(
         label: row.rawLabel,
         specimen: row.specimen,
@@ -544,6 +568,7 @@ class PdfImportController extends Notifier<PdfImportState> {
   }
 
   void discard() {
+    _cancelToken.cancel();
     state = PdfImportState.initial();
   }
 }

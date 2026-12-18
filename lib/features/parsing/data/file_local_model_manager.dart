@@ -50,7 +50,15 @@ class FileLocalModelManager implements LocalModelManager {
   }
 
   @override
-  Future<Result<void>> setActiveModelId(String? modelId) async {
+  Future<Result<void>> setActiveModelId(String? modelId) =>
+      _activate(modelId, ignoreAvailableRam: false);
+
+  /// Activation after an install skips the momentary free-RAM check: it would
+  /// leave a verified model inactive just because other apps are open now.
+  Future<Result<void>> _activate(
+    String? modelId, {
+    required bool ignoreAvailableRam,
+  }) async {
     try {
       if (modelId == null) {
         await (_db.delete(
@@ -67,6 +75,7 @@ class FileLocalModelManager implements LocalModelManager {
       final capabilityFailure = await _checkCompatibility(
         spec: spec,
         checkStorageWhenNotInstalled: true,
+        ignoreAvailableRam: ignoreAvailableRam,
       );
       if (capabilityFailure != null) {
         return Failure(capabilityFailure);
@@ -115,7 +124,18 @@ class FileLocalModelManager implements LocalModelManager {
   ) async {
     final partFile = File(partPathFor(spec));
     try {
+      final finalFile = File(p.join(_modelsDir.path, spec.fileName));
       if (!await partFile.exists()) {
+        if (await finalFile.exists()) {
+          return Success(
+            LocalModelInstallResult(
+              modelId: spec.id,
+              filePath: finalFile.path,
+              verifiedBytes: await finalFile.length(),
+              sha256: spec.sha256.toLowerCase(),
+            ),
+          );
+        }
         logLocalLlm('hash_result', {'model': spec.id, 'result': 'missing'});
         return Failure(
           StorageFailure('Downloaded file for ${spec.id} is missing.'),
@@ -137,13 +157,17 @@ class FileLocalModelManager implements LocalModelManager {
           ),
         );
       }
-      final finalFile = File(p.join(_modelsDir.path, spec.fileName));
-      if (await finalFile.exists()) await finalFile.delete();
       await partFile.rename(finalFile.path);
 
       final active = await getActiveModelId();
       if (active is Success<String?> && active.value == null) {
-        await setActiveModelId(spec.id);
+        final activation = await _activate(spec.id, ignoreAvailableRam: true);
+        if (activation is Failure<void>) {
+          logLocalLlm('activation_failed', {
+            'model': spec.id,
+            'error': activation.error.runtimeType.toString(),
+          });
+        }
       }
       return Success(
         LocalModelInstallResult(
@@ -157,6 +181,26 @@ class FileLocalModelManager implements LocalModelManager {
       return Failure(
         StorageFailure(
           'Failed to verify model ${spec.id}: $error',
+          cause: error,
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<Result<void>> discardPartial(String modelId) async {
+    final spec = _findSpec(modelId);
+    if (spec == null) {
+      return Failure(ValidationFailure('Unknown model id: $modelId'));
+    }
+    try {
+      final partFile = File(partPathFor(spec));
+      if (await partFile.exists()) await partFile.delete();
+      return const Success(null);
+    } catch (error) {
+      return Failure(
+        StorageFailure(
+          'Failed to remove the partial download: $error',
           cause: error,
         ),
       );
@@ -239,6 +283,7 @@ class FileLocalModelManager implements LocalModelManager {
   Future<AppFailure?> _checkCompatibility({
     required LocalModelSpec spec,
     required bool checkStorageWhenNotInstalled,
+    bool ignoreAvailableRam = false,
   }) async {
     final capabilityService = _capabilityService;
     if (capabilityService == null) return null;
@@ -258,7 +303,11 @@ class FileLocalModelManager implements LocalModelManager {
       catalog: _catalog,
       isAlreadyInstalled: isAlreadyInstalled,
     );
-    if (assessment.isUnsupported) {
+    final onlyAvailableRamShort =
+        assessment.reason ==
+        ModelIncompatibilityReason.insufficientAvailableRam;
+    if (assessment.isUnsupported &&
+        !(ignoreAvailableRam && onlyAvailableRamShort)) {
       return ValidationFailure(
         assessment.reasonMessage ??
             'Model ${spec.id} cannot safely run on this device.',

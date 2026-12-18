@@ -173,9 +173,17 @@ abstract class LocalModelManager {
   /// deletes the `.part` file.
   Future<Result<LocalModelInstallResult>> verifyAndInstall(LocalModelSpec spec);
 
+  /// Deletes the unfinished `.part` file of a cancelled download.
+  Future<Result<void>> discardPartial(String modelId);
+
   Future<Result<void>> recordDeclined(String modelId);
 
   Future<Result<bool>> isDeclined(String modelId);
 
   Future<Result<bool>> deleteModel(String modelId);
 }
+
+/// The model name without its trailing quantisation suffix, for example
+/// `Qwen 2.5 3B Instruct` for `Qwen 2.5 3B Instruct (Q4_K_M)`.
+String userFacingModelName(LocalModelSpec spec) =>
+    spec.displayName.replaceFirst(RegExp(r'\s*\([^()]*\)\s*$'), '');

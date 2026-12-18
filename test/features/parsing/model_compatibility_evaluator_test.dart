@@ -33,7 +33,10 @@ void main() {
         expect(profile.supportsLocalProcessing, isFalse);
         expect(profile.requiresByok, isTrue);
         expect(profile.recommendedModel, isNull);
-        expect(profile.summaryMessage, contains('BYOK'));
+        expect(profile.summaryMessage, isNot(contains('BYOK')));
+        for (final a in assessments) {
+          expect(a.reasonMessage, isNot(contains('BYOK')));
+        }
       }
     });
 
@@ -59,6 +62,10 @@ void main() {
       final profile = evaluator.evaluateProfile(capability: lowRamFlagged);
       expect(profile.profile, equals(DeviceExtractionProfile.byokOnly));
       expect(profile.requiresByok, isTrue);
+      expect(profile.summaryMessage, isNot(contains('BYOK')));
+      for (final a in assessments) {
+        expect(a.reasonMessage, isNot(contains('BYOK')));
+      }
     });
 
     test('4 GB lightweight profile recommends Qwen 2.5 1.5B and blocks 6 GB+ models', () {

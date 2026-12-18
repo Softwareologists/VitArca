@@ -25,6 +25,10 @@ char *vl_generate(vl_model *, const char *, const char *, const char *, int32_t,
     return nullptr;
 }
 
+void vl_cancel(vl_model *) {}
+
+void vl_reset_cancel(vl_model *) {}
+
 void vl_free_string(char *) {}
 
 void vl_unload(vl_model *) {}

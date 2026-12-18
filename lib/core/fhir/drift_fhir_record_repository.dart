@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:vitarca/core/normalization/specimen.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
+import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
@@ -500,6 +501,7 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
 
       final grouped = <String, _MetricSeriesAccumulator>{};
       for (final row in rows) {
+        if (nonTrendMetricCodes.contains(row.canonicalCode)) continue;
         final plottable =
             ValueNormalizationStatus.fromWire(row.normalizationStatus) !=
             ValueNormalizationStatus.unconvertible;

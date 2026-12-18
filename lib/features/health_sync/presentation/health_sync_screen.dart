@@ -630,6 +630,16 @@ class _MetricSyncTile extends StatelessWidget {
               ),
             ],
           ),
+          if (type.platformKey == 'Menstruation') ...[
+            const SizedBox(height: 8),
+            Text(
+              'Used only to show the cycle day next to hormone and iron '
+              'results. Stays on this device.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
         ],
       ),
     );

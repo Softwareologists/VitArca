@@ -70,11 +70,11 @@ internal class HealthConnectBridge(private val activity: FlutterFragmentActivity
                             rationale = AlertDialog.Builder(activity)
                                 .setTitle("Allow health sync?")
                                 .setMessage("VitArca will read ${read.joinToString().ifEmpty { "no types" }} " +
-                                    "into the selected profile's encrypted record and write " +
+                                    "into the selected profile and write " +
                                     "${write.joinToString().ifEmpty { "no types" }} to Health Connect. " +
-                                    "Health Connect holds the device owner's data. Select that owner's " +
-                                    "profile before syncing. Choose permissions on the next screen; " +
-                                    "you can revoke them in Health Connect at any time.")
+                                    "Health Connect holds the phone owner's data, so pick that owner's " +
+                                    "profile before syncing. You choose the permissions on the next " +
+                                    "screen and can revoke them in Health Connect at any time.")
                                 .setPositiveButton("Choose permissions") { _, _ ->
                                     try { permissionLauncher.launch(permissions) } catch (error: Exception) {
                                         pending = null

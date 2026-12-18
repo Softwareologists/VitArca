@@ -156,14 +156,32 @@ class TrendSparkline extends StatelessWidget {
   }
 }
 
+/// A second line drawn against its own right-hand axis.
+class ChartOverlay {
+  const ChartOverlay({
+    required this.label,
+    required this.unit,
+    required this.points,
+  });
+
+  final String label;
+  final String unit;
+  final List<({double x, double value})> points;
+
+  double get minValue => points.map((p) => p.value).reduce(math.min);
+  double get maxValue => points.map((p) => p.value).reduce(math.max);
+}
+
 class MetricTrendChart extends StatelessWidget {
   const MetricTrendChart({
     super.key,
     required this.detail,
     required this.selectedIndex,
     required this.onSelectPoint,
+    this.overlay,
   });
 
+  final ChartOverlay? overlay;
   final MetricTrendDetail detail;
   final int? selectedIndex;
   final ValueChanged<int> onSelectPoint;
@@ -237,6 +255,35 @@ class MetricTrendChart extends StatelessWidget {
       ),
     ];
 
+    final overlayData = overlay;
+    var overlayLow = 0.0;
+    var overlaySpan = 1.0;
+    if (overlayData != null && overlayData.points.isNotEmpty) {
+      overlayLow = overlayData.minValue;
+      final raw = overlayData.maxValue - overlayLow;
+      overlaySpan = raw > 0
+          ? raw
+          : math.max(overlayData.maxValue.abs() * 0.1, 1.0);
+      final chartSpan = detail.maxY - detail.minY;
+      bars.add(
+        LineChartBarData(
+          spots: [
+            for (final p in overlayData.points)
+              FlSpot(
+                p.x,
+                detail.minY + (p.value - overlayLow) / overlaySpan * chartSpan,
+              ),
+          ],
+          isCurved: false,
+          color: colors.tertiary,
+          barWidth: 1.8,
+          isStrokeCapRound: true,
+          dotData: FlDotData(show: overlayData.points.length <= 31),
+        ),
+      );
+    }
+    final showOverlay = overlayData != null && overlayData.points.isNotEmpty;
+
     final span = detail.maxX - detail.minX;
     final xTicks = _computeXTicks(
       minX: detail.minX,
@@ -276,9 +323,36 @@ class MetricTrendChart extends StatelessWidget {
                 topTitles: const AxisTitles(
                   sideTitles: SideTitles(showTitles: false),
                 ),
-                rightTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
+                rightTitles: showOverlay
+                    ? AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 46,
+                          interval: detail.yInterval,
+                          getTitlesWidget: (value, meta) => SideTitleWidget(
+                            meta: meta,
+                            space: 6,
+                            child: Text(
+                              _formatOverlayTick(
+                                overlayLow +
+                                    (value - detail.minY) /
+                                        (detail.maxY - detail.minY) *
+                                        overlaySpan,
+                              ),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 11.5,
+                                color: colors.tertiary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    : const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
@@ -393,6 +467,12 @@ class MetricTrendChart extends StatelessWidget {
                   ),
                 ),
                 label: 'Normal range',
+              ),
+            if (overlayData != null && showOverlay)
+              _LegendItem(
+                swatch: Container(width: 14, height: 3, color: colors.tertiary),
+                label:
+                    '${overlayData.label}${overlayData.unit.isEmpty ? '' : ' (${overlayData.unit})'}, right axis',
               ),
             _LegendItem(
               swatch: _LegendGlyph(
@@ -513,6 +593,11 @@ class MetricTrendChart extends StatelessWidget {
     );
   }
 
+  static String _formatOverlayTick(double value) {
+    if (value.abs() >= 100) return value.round().toString();
+    return value.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+  }
+
   static String _formatAxisNumber(double value) {
     if ((value - value.roundToDouble()).abs() < 1e-6) {
       return value.round().toString();
@@ -631,10 +716,12 @@ class _LegendItem extends StatelessWidget {
       children: [
         swatch,
         const SizedBox(width: 5),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(fontSize: 11.5),
+        Flexible(
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(fontSize: 11.5),
+          ),
         ),
       ],
     );

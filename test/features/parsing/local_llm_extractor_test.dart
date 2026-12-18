@@ -126,6 +126,130 @@ Let me know if you need anything else.
     expect(draft.warnings, isNotEmpty);
   });
 
+  test('reads a number followed by the row unit in textValue as the numeric result', () {
+    final result = jsonParser.parseResponse(
+      rawOutput: '''
+{"observations": [
+  {"label": "Ferritin", "numericValue": null, "textValue": "22 ng/mL", "unit": "ng/mL"}
+]}
+''',
+      strategy: ExtractionStrategy.localLlm,
+      fallbackFileName: 'report.pdf',
+    );
+
+    final observation =
+        (result as Success<ParsedReportDraft>).value.observations.single;
+    expect(observation.numericValue, equals(22));
+    expect(observation.unit, equals('ng/mL'));
+    expect(observation.textValue, isNull);
+  });
+
+  test('reads a value with its unit and a trailing printed range as the numeric result and range', () {
+    final result = jsonParser.parseResponse(
+      rawOutput: '''
+{"observations": [
+  {"label": "Liver panel scores", "numericValue": null, "textValue": "14 U (5-40)", "unit": "U"}
+]}
+''',
+      strategy: ExtractionStrategy.localLlm,
+      fallbackFileName: 'report.pdf',
+    );
+
+    final observation =
+        (result as Success<ParsedReportDraft>).value.observations.single;
+    expect(observation.numericValue, equals(14));
+    expect(observation.unit, equals('U'));
+    expect(observation.textValue, isNull);
+    expect(observation.refLow, equals(5));
+    expect(observation.refHigh, equals(40));
+    expect(observation.rawReferenceText, equals('5-40'));
+  });
+
+  test('reduces a range text that repeats the value and unit to the bracketed range', () {
+    final result = jsonParser.parseResponse(
+      rawOutput: '''
+{"observations": [
+  {"label": "Ferritin", "numericValue": 25, "unit": "ng/mL", "rawReferenceText": "25 ng/mL (15-150)"}
+]}
+''',
+      strategy: ExtractionStrategy.localLlm,
+      fallbackFileName: 'report.pdf',
+    );
+
+    final observation =
+        (result as Success<ParsedReportDraft>).value.observations.single;
+    expect(observation.rawReferenceText, equals('15-150'));
+    expect(observation.refLow, equals(15));
+    expect(observation.refHigh, equals(150));
+  });
+
+  test('keeps a reference text whose bracket is not preceded by the value', () {
+    final result = jsonParser.parseResponse(
+      rawOutput: '''
+{"observations": [
+  {"label": "Ferritin", "numericValue": 25, "unit": "ng/mL", "rawReferenceText": "Adult (15-150)"}
+]}
+''',
+      strategy: ExtractionStrategy.localLlm,
+      fallbackFileName: 'report.pdf',
+    );
+
+    final observation =
+        (result as Success<ParsedReportDraft>).value.observations.single;
+    expect(observation.rawReferenceText, equals('Adult (15-150)'));
+  });
+
+  test('keeps a value with its unit and a parenthesised note that is not a range as text', () {
+    final result = jsonParser.parseResponse(
+      rawOutput: '''
+{"observations": [
+  {"label": "Liver panel scores", "numericValue": null, "textValue": "14 U (see note)", "unit": "U"}
+]}
+''',
+      strategy: ExtractionStrategy.localLlm,
+      fallbackFileName: 'report.pdf',
+    );
+
+    final observation =
+        (result as Success<ParsedReportDraft>).value.observations.single;
+    expect(observation.numericValue, isNull);
+    expect(observation.textValue, equals('14 U (see note)'));
+  });
+
+  test('keeps a range with a unit that is not a number as text', () {
+    final result = jsonParser.parseResponse(
+      rawOutput: '''
+{"observations": [
+  {"label": "RBC casts", "numericValue": null, "textValue": "2-4 /hpf", "unit": "/hpf"}
+]}
+''',
+      strategy: ExtractionStrategy.localLlm,
+      fallbackFileName: 'report.pdf',
+    );
+
+    final observation =
+        (result as Success<ParsedReportDraft>).value.observations.single;
+    expect(observation.numericValue, isNull);
+    expect(observation.textValue, equals('2-4 /hpf'));
+  });
+
+  test('keeps a printed comparator with its unit as text', () {
+    final result = jsonParser.parseResponse(
+      rawOutput: '''
+{"observations": [
+  {"label": "CRP", "numericValue": null, "textValue": "< 0.5 mg/L", "unit": "mg/L"}
+]}
+''',
+      strategy: ExtractionStrategy.localLlm,
+      fallbackFileName: 'report.pdf',
+    );
+
+    final observation =
+        (result as Success<ParsedReportDraft>).value.observations.single;
+    expect(observation.numericValue, isNull);
+    expect(observation.textValue, equals('< 0.5 mg/L'));
+  });
+
   test('returns ParsingFailure on unrecoverable garbage and falls back in pipeline when no model is installed', () async {
     final brokenExtractor = LocalLlmExtractor(
       runtime: const _StubLocalLlmRuntime(
@@ -154,6 +278,48 @@ Let me know if you need anything else.
     final draft = (fallbackResult as Success<ParsedReportDraft>).value;
     expect(draft.strategyUsed, equals(ExtractionStrategy.heuristic));
     expect(draft.observations.first.canonicalCode, equals('2345-7'));
+  });
+
+  test('a cancelled generation stops the page loop', () async {
+    const doc = IngestedPdfDocument(
+      fileName: 'two_pages.pdf',
+      sha256: 'h',
+      sizeBytes: 1,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: 'Hemoglobin 13.5 g/dL 12.0 - 15.5',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+        IngestedPdfPage(
+          pageNumber: 2,
+          width: 595,
+          height: 842,
+          fullText: 'Glucose 92 mg/dL 70 - 99',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+    final runtime = _RecordingLocalLlmRuntime([
+      const Failure(CancelledFailure('cancelled')),
+      const Failure(CancelledFailure('cancelled')),
+    ]);
+
+    final result = await LocalLlmExtractor(
+      runtime: runtime,
+      jsonParser: jsonParser,
+    ).extract(doc);
+
+    expect(result, isA<Failure<ParsedReportDraft>>());
+    expect(
+      (result as Failure<ParsedReportDraft>).error,
+      isA<CancelledFailure>(),
+    );
+    expect(runtime.recordedPrompts, hasLength(1));
   });
 
   test('extracts multi-page reports one page at a time and merges observations with sourcePage', () async {
@@ -660,6 +826,53 @@ Unknown Marker   5.0
     expect(unknown.needsReview, isTrue);
     expect(unknown.reviewReasons.join(' '), contains('Missing unit'));
   });
+  group('report date fallback', () {
+    const dateDoc = IngestedPdfDocument(
+      fileName: 'report_a.pdf',
+      sha256: 'hash-date',
+      sizeBytes: 512,
+      pages: [
+        IngestedPdfPage(
+          pageNumber: 1,
+          width: 595,
+          height: 842,
+          fullText: 'Quest Diagnostics\nDate: 2026-12-02\nFBS   105   mg/dL   70 - 99',
+          blocks: [],
+          isLikelyScanned: false,
+        ),
+      ],
+    );
+
+    String replyWithDate(String dateJson) =>
+        '''
+{"vendorName": "Quest Diagnostics", "reportTitle": "Panel", "reportDate": $dateJson,
+ "observations": [{"label": "FBS", "numericValue": 105, "unit": "mg/dl",
+ "refLow": 70, "refHigh": 99, "sourcePage": 1, "confidence": 0.9}]}
+''';
+
+    Future<DateTime?> extractDate(String dateJson) async {
+      final extractor = LocalLlmExtractor(
+        runtime: _StubLocalLlmRuntime(
+          isAvailable: true,
+          output: Success(replyWithDate(dateJson)),
+        ),
+        jsonParser: jsonParser,
+      );
+      final result = await extractor.extract(dateDoc);
+      return (result as Success<ParsedReportDraft>).value.reportDate;
+    }
+
+    test('fills a null model date from the printed header date', () async {
+      expect(await extractDate('null'), equals(DateTime.utc(2026, 12, 2)));
+    });
+
+    test('keeps the model date over the printed header date', () async {
+      expect(
+        await extractDate('"2026-11-30"'),
+        equals(DateTime.utc(2026, 11, 30)),
+      );
+    });
+  });
 }
 
 class _StubLocalLlmRuntime implements LocalLlmRuntime {
@@ -677,13 +890,6 @@ class _StubLocalLlmRuntime implements LocalLlmRuntime {
   }) async {
     return output;
   }
-
-  @override
-  Future<Result<String>> generateText({
-    required String systemPrompt,
-    required String userPrompt,
-    int maxTokens = 512,
-  }) async => const Failure(PlatformFailure('unused'));
 
   @override
   Future<void> unload(LlmUnloadReason reason) async {}
@@ -710,13 +916,6 @@ class _RecordingLocalLlmRuntime implements LocalLlmRuntime {
     _index++;
     return response;
   }
-
-  @override
-  Future<Result<String>> generateText({
-    required String systemPrompt,
-    required String userPrompt,
-    int maxTokens = 512,
-  }) async => const Failure(PlatformFailure('unused'));
 
   @override
   Future<void> unload(LlmUnloadReason reason) async {}

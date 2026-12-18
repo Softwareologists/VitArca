@@ -170,6 +170,61 @@ void main() {
     expect(((await manager.isDeclined('b')) as Success<bool>).value, isFalse);
   });
 
+  test(
+    'a verified install activates even when free RAM is momentarily low',
+    () async {
+      final payload = utf8.encode('GGUF_LOW_FREE_RAM_' * 100);
+      final spec = LocalModelSpec(
+        id: 'ram_test',
+        displayName: 'Ram test',
+        fileName: 'ram.gguf',
+        downloadUrl: 'https://example.invalid/ram.gguf',
+        expectedSizeBytes: payload.length,
+        sha256: sha256.convert(payload).toString(),
+        minRamMb: 4096,
+        minAvailableRamMb: 2800,
+        minFreeStorageMb: 100,
+        tier: ModelRamTier.lightweight,
+      );
+      final manager = FileLocalModelManager(
+        modelsDir: modelsDir,
+        db: db,
+        catalog: [spec],
+        capabilityService: _MutableCapabilityService(
+          const DeviceCapability(
+            totalRamMb: 8192,
+            availableRamMb: 1000,
+            freeStorageMb: 4096,
+            platform: 'android',
+          ),
+        ),
+      );
+      await writePart(manager, spec, payload);
+
+      await manager.verifyAndInstall(spec);
+
+      expect(
+        ((await manager.getActiveModelId()) as Success<String?>).value,
+        spec.id,
+      );
+    },
+  );
+
+  test('discarding a cancelled download removes its part file', () async {
+    final payload = utf8.encode('GGUF_PARTIAL_' * 100);
+    final spec = specFor(payload);
+    final manager = FileLocalModelManager(
+      modelsDir: modelsDir,
+      db: db,
+      catalog: [spec],
+    );
+    await writePart(manager, spec, payload);
+
+    await manager.discardPartial(spec.id);
+
+    expect(File(manager.partPathFor(spec)).existsSync(), isFalse);
+  });
+
   test('activation is refused for models the device cannot run', () async {
     final payload = utf8.encode('GGUF_LIGHTWEIGHT_WEIGHTS_' * 100);
     final lightSpec = LocalModelSpec(

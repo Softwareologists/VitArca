@@ -135,12 +135,16 @@ class MethodChannelModelDownloadScheduler implements ModelDownloadScheduler {
     }
   }
 
+  /// One platform subscription shared by every listener: Flutter keeps a single
+  /// handler per event channel, so a second subscription would replace the
+  /// first and cancelling it would silence the others.
   @override
-  Stream<ModelDownloadStatus> get updates => _events
+  late final Stream<ModelDownloadStatus> updates = _events
       .receiveBroadcastStream()
       .map((event) => event is Map ? _tryParse(event) : null)
       .where((status) => status != null)
-      .cast<ModelDownloadStatus>();
+      .cast<ModelDownloadStatus>()
+      .asBroadcastStream();
 
   static ModelDownloadStatus? _tryParse(Map<Object?, Object?> raw) {
     final id = raw['modelId'];

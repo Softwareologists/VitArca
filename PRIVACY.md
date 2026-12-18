@@ -9,19 +9,23 @@ VitArca is a health record app published by Softwareologists. VitArca stores you
 | Data | Where it is stored | Who receives it |
 |---|---|---|
 | Lab results, health measurements and profiles you enter or import | An encrypted database on your device | Nobody, unless you use one of the optional features below |
-| Lab report PDFs you import | Your device, while VitArca reads them | Nobody, unless you turn on cloud AI extraction |
+| Lab report PDFs you import | Your device, while VitArca reads them | Nobody |
 | Health Connect data (heart rate, blood pressure, weight, steps, blood glucose, oxygen saturation, respiratory rate) | The encrypted database on your device | Nobody, unless you use one of the optional features below |
+| Heart rhythm data from Health Connect or Apple Health (resting heart rate, heart rate variability) | The encrypted database on your device | Nobody, unless you use one of the optional features below |
+| Sleep and exercise sessions from Health Connect or Apple Health | The encrypted database on your device | Nobody, unless you use one of the optional features below |
+| Body measurements from Health Connect or Apple Health (height, body fat) | The encrypted database on your device | Nobody, unless you use one of the optional features below |
+| Menstrual cycle data from Health Connect or Apple Health (period start dates), only if you turn it on | The encrypted database on your device; used only to show the cycle day next to hormone and iron results; never shared or exported; included only in your encrypted backup | Nobody |
 | PIN and app lock settings | Encrypted with the Android Keystore on your device | Nobody |
 
 ## Optional features that send data off your device
 
-Each feature below is off until you turn it on. Each one sends data only to the service you choose.
+Each feature below that is available is off until you turn it on. Each one sends data only to the service you choose.
 
 | Feature | What is sent | Where it goes |
 |---|---|---|
-| Cloud AI extraction | The text of the lab report pages you import, including any name, address, phone number, date of birth or patient number printed on them, the PDF's file name, and test names, units and candidate codes when VitArca asks for help matching results | The AI provider you configure with your own API key, such as OpenAI or Google Gemini, under that provider's privacy policy |
-| On-device AI model download | A download request only; no health data | Hugging Face, which hosts the model files |
-| Sharing and export | The doctor summary PDF or FHIR file you create | The app or person you choose in the Android share sheet |
+| Cloud AI extraction | Not available in this version of VitArca. | Nobody |
+| On-device AI model download | A download request only; no health data. VitArca requests the model file from Hugging Face after you choose Download now or Wait for Wi-Fi. | Hugging Face, which hosts the model files |
+| Sharing and export | The doctor summary PDF, the visit preparation PDF (which contains your notes) or the FHIR file you create | The app or person you choose in the Android share sheet |
 | QR transfer | The records you select, shown on screen as a sequence of QR codes, without encryption | The phone that scans them; no server is involved |
 
 ## Health Connect

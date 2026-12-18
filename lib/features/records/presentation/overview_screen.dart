@@ -19,6 +19,7 @@ class OverviewScreen extends StatelessWidget {
     required this.onSeeTrends,
     this.onOpenMetric,
     required this.onImportPdf,
+    this.visitPrepCard,
   });
 
   final ProfileSummary? activeProfile;
@@ -30,6 +31,10 @@ class OverviewScreen extends StatelessWidget {
   final VoidCallback onSeeTrends;
   final ValueChanged<String>? onOpenMetric;
   final VoidCallback onImportPdf;
+
+  /// A card the app layer supplies for the visit preparation, shown after
+  /// the metrics to watch.
+  final Widget? visitPrepCard;
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +95,10 @@ class OverviewScreen extends StatelessWidget {
                   onSeeTrends: onSeeTrends,
                   onOpenMetric: onOpenMetric,
                 ),
+                if (visitPrepCard != null) ...[
+                  SizedBox(height: layout.sectionSpacing),
+                  visitPrepCard!,
+                ],
               ],
             ),
     );
