@@ -11,6 +11,7 @@ import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/health_sync/drift_health_sync_state_store.dart';
 import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
+import 'package:vitarca/core/health_sync/health_platform.dart';
 import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
 import 'package:vitarca/core/health_sync/health_record.dart';
 import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
@@ -172,9 +173,42 @@ void main() {
   );
 
   testWidgets(
-    'shows Permission needed badge and Grant Permissions button when denied, then recovers when granted',
+    'turns a toggle back off when its permission request is refused',
     (tester) async {
       adapter.denyPermissionRequests = true;
+
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
+
+      final weightImportSwitch = find.byKey(
+        const ValueKey('health_sync_import_Weight'),
+      );
+      await tester.ensureVisible(weightImportSwitch);
+      await tester.tap(weightImportSwitch);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Switch>(weightImportSwitch).value, isFalse);
+      expect(find.text('Permission needed'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('health_sync_grant_permissions_button')),
+        findsNothing,
+      );
+
+      final exportSwitch = find.byKey(
+        const ValueKey('health_sync_export_BloodPressure'),
+      );
+      await tester.ensureVisible(exportSwitch);
+      await tester.tap(exportSwitch);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Switch>(exportSwitch).value, isFalse);
+      expect(find.text('Permission needed'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'shows Permission needed badge and Grant Permissions button when a permission is revoked, keeps the toggle on when the grant is refused, then recovers when granted',
+    (tester) async {
       adapter.addRecord(
         'Weight',
         HealthRecord(
@@ -195,12 +229,26 @@ void main() {
       await tester.ensureVisible(weightImportSwitch);
       await tester.tap(weightImportSwitch);
       await tester.pumpAndSettle();
+      expect(find.text('Permission needed'), findsNothing);
+
+      adapter.granted = HealthPermissionSet.none;
+      adapter.denyPermissionRequests = true;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(buildScreen());
+      await tester.pumpAndSettle();
 
       expect(find.text('Permission needed'), findsOneWidget);
       final grantButton = find.byKey(
         const ValueKey('health_sync_grant_permissions_button'),
       );
       expect(grantButton, findsOneWidget);
+
+      await tester.ensureVisible(grantButton);
+      await tester.tap(grantButton);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Switch>(weightImportSwitch).value, isTrue);
+      expect(find.text('Permission needed'), findsOneWidget);
 
       adapter.denyPermissionRequests = false;
       await tester.ensureVisible(grantButton);
@@ -218,6 +266,53 @@ void main() {
       expect(find.textContaining('1 imported'), findsWidgets);
     },
   );
+
+  for (final platform in HealthPlatform.values) {
+    testWidgets(
+      '${platform.displayName}: an enabled import that brings in nothing '
+      '${platform == HealthPlatform.healthKit ? 'shows' : 'does not show'} '
+      'the Apple Health access hint',
+      (tester) async {
+        adapter = FakeHealthPlatformAdapter(platform: platform);
+        service = HealthSyncService(
+          adapter: adapter,
+          registry: service.registry,
+          preferences: service.preferences,
+          orchestrator: service.orchestrator,
+        );
+        adapter.addRecord(
+          'Weight',
+          HealthRecord(
+            typeId: 'body_weight',
+            platformRecordId: 'w-ui-3',
+            time: DateTime.utc(2026, 12, 14, 9),
+            value: 70.0,
+            unit: 'kg',
+          ),
+        );
+
+        await tester.pumpWidget(buildScreen());
+        await tester.pumpAndSettle();
+
+        for (final key in ['Weight', 'HeartRate']) {
+          final toggle = find.byKey(ValueKey('health_sync_import_$key'));
+          await tester.ensureVisible(toggle);
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+        }
+        final syncButton = find.byKey(const ValueKey('health_sync_now_button'));
+        await tester.ensureVisible(syncButton);
+        await tester.tap(syncButton);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('1 imported'), findsWidgets);
+        expect(
+          find.textContaining('Data Access & Devices'),
+          platform == HealthPlatform.healthKit ? findsOneWidget : findsNothing,
+        );
+      },
+    );
+  }
 
   testWidgets(
     'shows degraded guidance and disables Sync Now when platform is not installed',
