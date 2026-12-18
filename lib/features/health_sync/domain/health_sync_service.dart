@@ -18,6 +18,7 @@ class HealthSyncTypeStatus extends Equatable {
     required this.writeGranted,
     this.lastImportStatus,
     this.lastExportStatus,
+    this.lastImportFoundNothing = false,
   });
 
   final String platformKey;
@@ -29,6 +30,7 @@ class HealthSyncTypeStatus extends Equatable {
   final bool writeGranted;
   final HealthSyncStepStatus? lastImportStatus;
   final HealthSyncStepStatus? lastExportStatus;
+  final bool lastImportFoundNothing;
 
   @override
   List<Object?> get props => [
@@ -41,6 +43,7 @@ class HealthSyncTypeStatus extends Equatable {
     writeGranted,
     lastImportStatus,
     lastExportStatus,
+    lastImportFoundNothing,
   ];
 }
 
@@ -175,6 +178,7 @@ class HealthSyncService {
     for (final key in keys) {
       final supportsExport = registry.keySupportsExport(platform, key);
       final toggle = toggles[key] ?? HealthSyncToggle.off;
+      final importStep = lastReport?.stepFor(key, HealthSyncDirection.import);
       typeStatuses.add(
         HealthSyncTypeStatus(
           platformKey: key,
@@ -184,12 +188,18 @@ class HealthSyncService {
           exportEnabled: supportsExport && toggle.exportEnabled,
           readGranted: grants.read.contains(key),
           writeGranted: supportsExport && grants.write.contains(key),
-          lastImportStatus: lastReport
-              ?.stepFor(key, HealthSyncDirection.import)
-              ?.status,
+          lastImportStatus: importStep?.status,
           lastExportStatus: lastReport
               ?.stepFor(key, HealthSyncDirection.export)
               ?.status,
+          lastImportFoundNothing:
+              importStep?.status == HealthSyncStepStatus.synced &&
+              importStep!.imported +
+                      importStep.updated +
+                      importStep.duplicatesSkipped +
+                      importStep.echoesSkipped +
+                      importStep.deleted ==
+                  0,
         ),
       );
     }
@@ -254,6 +264,24 @@ class HealthSyncService {
         final permissionResult = await adapter.requestPermissions(requested);
         if (permissionResult is Failure<HealthPermissionSet>) {
           return Failure(permissionResult.error);
+        }
+        final granted =
+            (permissionResult as Success<HealthPermissionSet>).value;
+        final allowed = switch (direction) {
+          HealthSyncDirection.import => granted.read.contains(platformKey),
+          HealthSyncDirection.export => granted.write.contains(platformKey),
+        };
+        if (!allowed) {
+          final reverted = await preferences.setDirection(
+            profileId: profileId,
+            platform: adapter.platform,
+            platformKey: platformKey,
+            direction: direction,
+            enabled: false,
+          );
+          if (reverted is Failure<void>) {
+            return Failure(reverted.error);
+          }
         }
       }
     }

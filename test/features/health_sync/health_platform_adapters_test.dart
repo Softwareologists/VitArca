@@ -320,7 +320,7 @@ void main() {
         expect(host.permissionRequests.last.read, isEmpty);
       });
 
-      test('permission denial stays visible without importing data', () async {
+      test('denial turns the import toggle off and imports nothing', () async {
         host.denyPermissionRequests = true;
         final syncService = service();
         final enabled = await syncService.setDirection(
@@ -330,7 +330,13 @@ void main() {
           enabled: true,
         );
         final state = (enabled as Success<HealthSyncPlatformState>).value;
-        expect(state.missingPermissions.read, {'Weight'});
+        expect(
+          state.types
+              .singleWhere((t) => t.platformKey == 'Weight')
+              .importEnabled,
+          isFalse,
+        );
+        expect(state.missingPermissions.read, isEmpty);
         final synced = await syncService.syncNow(profileId: 'p1');
         expect(
           (synced as Success<HealthSyncPlatformState>)
