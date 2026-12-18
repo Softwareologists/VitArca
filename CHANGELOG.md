@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.5.0](https://github.com/Softwareologists/VitArca/compare/v1.4.1...v1.5.0) (2026-12-18)
+
+
+### Features
+
+* on-device AI for lab reports, visit prep, Health Connect context and report deletion ([#37](https://github.com/Softwareologists/VitArca/issues/37)) ([83e9811](https://github.com/Softwareologists/VitArca/commit/83e981159adbb0fc8f4a14212af2c6c37df522fa))
+
+
+### Bug Fixes
+
+* guard the Android 10 biometric check and add the version code 10 release notes ([#38](https://github.com/Softwareologists/VitArca/issues/38)) ([9b6a88b](https://github.com/Softwareologists/VitArca/commit/9b6a88be041a014f68f67c6400677daa11dad9a6))
+* **health-sync:** name types in the consent dialog and turn refused toggles off ([#39](https://github.com/Softwareologists/VitArca/issues/39)) ([576cebd](https://github.com/Softwareologists/VitArca/commit/576cebd58dfd3679f11e0b1a075ca8242c930cd7))
+* **import:** read ranges printed under a result, remember entered ranges per lab, and skip page headers and non-results ([#41](https://github.com/Softwareologists/VitArca/issues/41)) ([c6b05a8](https://github.com/Softwareologists/VitArca/commit/c6b05a88946e0b3d62c1ea65ac778a30ce7d5b81))
+* review feedback on import, device backup and AI-ordered match suggestions ([#40](https://github.com/Softwareologists/VitArca/issues/40)) ([3442cfc](https://github.com/Softwareologists/VitArca/commit/3442cfcf5fe67e619695d87714f24320cc1eec7a))
+
+
+### Continuous Integration
+
+* **release:** upload each release bundle to Google Play closed testing ([#35](https://github.com/Softwareologists/VitArca/issues/35)) ([cfcc0f1](https://github.com/Softwareologists/VitArca/commit/cfcc0f14935325da8531d2a3fc28b31587842d2a))
+
 ## [1.4.1](https://github.com/Softwareologists/VitArca/compare/v1.4.0...v1.4.1) (2026-12-17)
 
 
