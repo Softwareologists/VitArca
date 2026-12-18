@@ -1,8 +1,0 @@
-First F-Droid release.
-
-• Import lab report PDFs and review the extracted results before saving.
-• Records stay encrypted on your device, with an optional PIN or biometric app lock.
-• Follow each test over time in Trends, and keep separate profiles for family members.
-• Share a doctor summary PDF or a QR code, export FHIR R4, and make encrypted backups.
-
-This build cannot read scanned PDF pages. Enter those results by hand.
