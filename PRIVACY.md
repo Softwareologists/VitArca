@@ -1,55 +1,81 @@
-# WellStrand Privacy Policy
+# WellStrand privacy policy
 
-Effective date: 17 December 2026
+Last updated: 18 December 2026
 
-WellStrand is a health record app published by Softwareologists. WellStrand stores your health records only on your device, and the developer never receives them. The app has no accounts, no analytics, no advertising and no tracking.
+WellStrand keeps your health data on your phone, and we never receive it. We will never sell your data.
 
-## Data the app handles
+"We" means Softwareologists, the people who make WellStrand. The app has no accounts, ads, analytics or tracking.
 
-| Data | Where it is stored | Who receives it |
-|---|---|---|
-| Lab results, health measurements and profiles you enter or import | An encrypted database on your device | Nobody, unless you use one of the optional features below |
-| Lab report PDFs you import | Your device, while WellStrand reads them | Nobody |
-| Health Connect data (heart rate, blood pressure, weight, steps, blood glucose, oxygen saturation, respiratory rate) | The encrypted database on your device | Nobody, unless you use one of the optional features below |
-| Heart rhythm data from Health Connect or Apple Health (resting heart rate, heart rate variability) | The encrypted database on your device | Nobody, unless you use one of the optional features below |
-| Sleep and exercise sessions from Health Connect or Apple Health | The encrypted database on your device | Nobody, unless you use one of the optional features below |
-| Body measurements from Health Connect or Apple Health (height, body fat) | The encrypted database on your device | Nobody, unless you use one of the optional features below |
-| Menstrual cycle data from Health Connect or Apple Health (period start dates), only if you turn it on | The encrypted database on your device; used only to show the cycle day next to hormone and iron results; never shared or exported; included only in your encrypted backup | Nobody |
-| PIN and app lock settings | Encrypted with the Android Keystore on your device | Nobody |
+## What WellStrand stores and why
 
-## Optional features that send data off your device
+WellStrand stores the lab results, health readings and profiles you add. It keeps them in an encrypted database on your phone, so you can follow your results over time.
 
-Each feature below that is available is off until you turn it on. Each one sends data only to the service you choose.
+WellStrand also keeps a copy of each report PDF you import. That copy lets you open the page a result came from. You can turn this off in Settings.
 
-| Feature | What is sent | Where it goes |
-|---|---|---|
-| Cloud AI extraction | Not available in this version of WellStrand. | Nobody |
-| On-device AI model download | A download request only; no health data. WellStrand requests the model file from Hugging Face after you choose Download now or Wait for Wi-Fi. | Hugging Face, which hosts the model files |
-| Sharing and export | The doctor summary PDF, the visit preparation PDF (which contains your notes) or the FHIR file you create | The app or person you choose in the Android share sheet |
-| QR transfer | The records you select, shown on screen as a sequence of QR codes, without encryption | The phone that scans them; no server is involved |
+If you set a PIN, WellStrand stores it encrypted in your phone's secure key storage.
 
-## Health Connect
+### Health Connect
 
-WellStrand reads the Health Connect data types you grant and saves them in the profile you select. WellStrand writes to Health Connect only the data types you enable for export. WellStrand does not use Health Connect data for advertising, does not sell it, and does not transfer it to anyone, except through the optional features above when you turn them on. You can revoke Health Connect permissions at any time in the Health Connect settings.
+You choose which Health Connect data WellStrand may read. WellStrand can read heart rate, heart rate variability, resting heart rate, blood pressure, blood glucose, oxygen saturation, respiratory rate, weight, height, body fat, steps, sleep, exercise and period start dates. It saves what it reads in the profile you pick. WellStrand writes to Health Connect only the types you turn on for export.
+
+WellStrand reads period start dates only if you turn that on. It uses them only to show the cycle day next to hormone and iron results. They never leave your phone, except inside your encrypted backup.
+
+WellStrand does not use Health Connect data for ads and does not sell it. It passes the data to no one, except through the features you turn on in the next section. You can take back Health Connect permissions at any time in the Health Connect settings.
 
 WellStrand's use of information received from Health Connect follows the [Health Connect Permissions policy](https://support.google.com/googleplay/android-developer/answer/12991134), including its Limited Use requirements.
 
-## Text recognition
+If you use WellStrand on an iPhone, the same rules apply to Apple Health.
 
-WellStrand reads scanned report pages with Google ML Kit text recognition, which runs on your device. ML Kit does not send the page images or the recognized text to Google. ML Kit may send Google anonymous usage and performance metrics, as described in the [ML Kit terms](https://developers.google.com/ml-kit/terms).
+### Phone permissions
+
+WellStrand asks before it uses Health Connect, notifications or your fingerprint. You can say no to any of them. The app still works, but the feature that needs the permission won't.
+
+## When data leaves your phone
+
+Your records stay on your phone unless you use one of the features below.
+
+### Sharing and export
+
+You can share a doctor summary, a visit prep sheet or a health record file for other apps. It goes to the app or person you pick. The visit prep sheet includes your notes.
+
+### QR transfer
+
+QR transfer shows the records you pick on screen as a series of QR codes. The codes are not encrypted, so anyone who scans them can read them. No server is involved.
+
+### Automatic backup
+
+Once you set a backup passphrase, WellStrand writes an encrypted backup file of your records. If your phone's own backup is on, it copies that file to your Google account. The file also moves to a new phone when you transfer your data to it. Only your passphrase opens it. The file leaves out your report PDFs and settings.
+
+## Other services WellStrand uses
+
+### Scanned pages
+
+WellStrand reads scanned report pages with Google ML Kit, which runs on your phone. ML Kit does not send the pages or their text to Google. It may send Google anonymous usage and performance data, as the [ML Kit terms](https://developers.google.com/ml-kit/terms) describe.
+
+### AI helper download
+
+If you download the optional AI helper, WellStrand asks Hugging Face for the file. Hugging Face hosts the file. No health data goes with the request.
+
+## How your data is protected
+
+WellStrand encrypts its database and its backups. You can lock the app with a 6-digit PIN or your fingerprint. We never have your backup passphrase, so we can't recover it for you.
+
+## Your rights
+
+We hold none of your data, so you control all of it on your phone. You can see and export your records in the app at any time.
 
 ## Deleting your data
 
-Uninstalling WellStrand deletes every record stored on your device. You can delete a single profile inside the app. Backup files you saved are yours to delete wherever you stored them. Report text sent to an AI provider is kept under that provider's policy, so ask that provider to delete it.
+Uninstalling WellStrand deletes every record on your phone. You can delete a single profile inside the app. Backup files you saved are yours to delete wherever you keep them. You can delete automatic backups in your Google account's backup settings.
 
 ## Children
 
-WellStrand is not directed at children under 13. A parent can keep a child's records in a separate profile on the parent's own device.
+WellStrand is not meant for children under 13. A parent can keep a child's records in a separate profile on the parent's phone.
 
-## Changes to this policy
+## Changes and questions
 
-A change to this policy will be published at this address with a new effective date.
+When we change this policy, we post the new version at this address and update the date at the top. You can see every past version [on GitHub](https://github.com/Softwareologists/WellStrand/commits/main/PRIVACY.md).
 
-## Contact
+You can ask questions on the [WellStrand issue tracker](https://github.com/Softwareologists/WellStrand/issues) or email [info@softwareologists.tech](mailto:info@softwareologists.tech).
 
-Report questions or concerns on the [WellStrand issue tracker](https://github.com/Softwareologists/WellStrand/issues), or email [softwareologists@gmail.com](mailto:softwareologists@gmail.com).
+*Adapted from the [Basecamp open-source policies](https://github.com/basecamp/policies) / [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
