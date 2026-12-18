@@ -17,10 +17,10 @@ class SettingsScreen extends StatelessWidget {
     required this.onUnitSystemChanged,
     required this.onClearUnitOverrides,
     required this.onManageProfiles,
-    required this.onOpenCloudBackup,
     required this.onOpenLearnedTemplates,
     required this.onToggleKeepPdfs,
     required this.onOpenExport,
+    this.onOpenCloudBackup,
     this.onOpenLocalBackup,
     this.onOpenHealthSync,
     this.healthSyncBadge,
@@ -40,7 +40,7 @@ class SettingsScreen extends StatelessWidget {
   final ValueChanged<UnitSystem> onUnitSystemChanged;
   final VoidCallback onClearUnitOverrides;
   final VoidCallback onManageProfiles;
-  final VoidCallback onOpenCloudBackup;
+  final VoidCallback? onOpenCloudBackup;
   final VoidCallback onOpenLearnedTemplates;
   final ValueChanged<bool> onToggleKeepPdfs;
   final VoidCallback onOpenExport;
@@ -96,29 +96,31 @@ class SettingsScreen extends StatelessWidget {
               onTap: onManageProfiles,
             ),
           ),
-          const SizedBox(height: 18),
-          const SectionHeader(
-            title: 'Cloud Backup',
-            padding: EdgeInsets.only(left: 4, bottom: 8),
-          ),
-          Card(
-            child: _SettingsRow(
-              key: const ValueKey('settings_cloud_backup_row'),
-              icon: Icons.cloud_outlined,
+          if (onOpenCloudBackup != null) ...[
+            const SizedBox(height: 18),
+            const SectionHeader(
               title: 'Cloud Backup',
-              subtitle:
-                  'Automatic private backup to '
-                  '${cloudBackendNames(cloudBackendsFor(defaultTargetPlatform))}',
-              badgeText: cloudBackupBadge,
-              badgeBg: cloudBackupBadge == 'Not set up'
-                  ? clinical.tonalCard
-                  : colors.primaryContainer,
-              badgeFg: cloudBackupBadge == 'Not set up'
-                  ? colors.onSurfaceVariant
-                  : colors.onPrimaryContainer,
-              onTap: onOpenCloudBackup,
+              padding: EdgeInsets.only(left: 4, bottom: 8),
             ),
-          ),
+            Card(
+              child: _SettingsRow(
+                key: const ValueKey('settings_cloud_backup_row'),
+                icon: Icons.cloud_outlined,
+                title: 'Cloud Backup',
+                subtitle:
+                    'Automatic private backup to '
+                    '${cloudBackendNames(cloudBackendsFor(defaultTargetPlatform))}',
+                badgeText: cloudBackupBadge,
+                badgeBg: cloudBackupBadge == 'Not set up'
+                    ? clinical.tonalCard
+                    : colors.primaryContainer,
+                badgeFg: cloudBackupBadge == 'Not set up'
+                    ? colors.onSurfaceVariant
+                    : colors.onPrimaryContainer,
+                onTap: onOpenCloudBackup!,
+              ),
+            ),
+          ],
           const SizedBox(height: 18),
           const SectionHeader(
             title: 'Lab Import',

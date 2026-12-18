@@ -356,6 +356,32 @@ void main() {
     expect(find.textContaining('Regenstrief Institute'), findsOneWidget);
   });
 
+  testWidgets('settings hides cloud backup until it can connect', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(384, 832);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final service = ProfileService(repository: profileRepo);
+    await service.createProfile(
+      const ProfileInput(displayName: 'Priya Sharma'),
+    );
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Manage Profiles'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings_cloud_backup_row')),
+      findsNothing,
+    );
+    expect(find.text('Cloud Backup'), findsNothing);
+  });
+
   testWidgets('settings opens the open source licences page', (tester) async {
     tester.view.physicalSize = const Size(384, 832);
     tester.view.devicePixelRatio = 1.0;

@@ -12,7 +12,6 @@ import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/core/widgets/brand_graphics.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/backup_restore_screen.dart';
-import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/cloud_backup_screen.dart';
 import 'package:vitarca/features/health_sync/presentation/health_sync_screen.dart';
 import 'package:vitarca/features/import/domain/import_review_models.dart';
@@ -409,20 +408,12 @@ class SettingsTab extends ConsumerWidget {
     final retentionAsync = ref.watch(pdfRetentionModeControllerProvider);
     final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
     final lockState = ref.watch(appLockControllerProvider).value;
-    final cloudBackupState = ref.watch(cloudBackupControllerProvider).value;
-    final cloudSettings = cloudBackupState?.settings;
-    final cloudBadge = cloudSettings != null && cloudSettings.isConnected
-        ? (cloudSettings.autoBackupEnabled
-              ? '${cloudSettings.backend.label} · Auto'
-              : cloudSettings.backend.label)
-        : 'Not set up';
 
     return SettingsScreen(
       profileCount: snapshot?.profiles.length ?? 0,
       retentionModeAsync: retentionAsync,
       unitPreferences: unitPreferences,
       appLockEnabled: lockState?.isLockEnabled ?? false,
-      cloudBackupBadge: cloudBadge,
       onOpenAppLock: () => context.push('/settings/security'),
       onUnitSystemChanged: (system) async {
         final messenger = ScaffoldMessenger.of(context);
@@ -441,7 +432,7 @@ class SettingsTab extends ConsumerWidget {
         _showFailureSnackBar(messenger, result);
       },
       onManageProfiles: () => context.push('/profiles'),
-      onOpenCloudBackup: () => context.push('/settings/cloud-backup'),
+      // TODO: pass onOpenCloudBackup (push '/settings/cloud-backup') once the native Google Drive and iCloud cloud_backup handlers exist.
       onOpenLearnedTemplates: () => context.push('/templates'),
       onOpenOnDeviceAi: () => context.push('/settings/on-device-ai'),
       onToggleKeepPdfs: (keep) async {
