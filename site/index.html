@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WellStrand: your lab results on one line</title>
+  <meta name="description" content="WellStrand reads your lab reports and draws a line for each test. Your results stay on your phone.">
+  <meta property="og:title" content="WellStrand">
+  <meta property="og:description" content="WellStrand puts your lab results on one line. It is free for Android, and you don't need an account.">
+  <meta property="og:image" content="img/featureGraphic.png">
+  <meta name="theme-color" content="#1b4d89">
+  <link rel="icon" href="img/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#">
+      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+        <polyline points="14,24 23,43 32,30 40,43 49,20" />
+        <circle class="ring" cx="14" cy="24" r="4.5" />
+        <circle class="ring" cx="23" cy="43" r="4.5" />
+        <circle class="ring" cx="32" cy="30" r="4.5" />
+        <circle class="ring" cx="40" cy="43" r="4.5" />
+        <circle class="tip" cx="49" cy="20" r="6" />
+      </svg>
+      WellStrand
+    </a>
+    <a class="top-link" href="#get"><svg class="top-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" /></svg>Get the app</a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <h1>Your lab results, on one line.</h1>
+        <p class="lede">WellStrand reads the PDF reports your lab sends you. It keeps every result on your phone and draws a line for each test, so you can see which way it is going.</p>
+        <p class="hero-actions">
+          <a class="button" href="https://github.com/Softwareologists/WellStrand/releases/latest">Download for Android</a>
+          <span class="fine">It's free, you don't need an account, and it runs on Android 9 or newer.</span>
+        </p>
+      </div>
+
+      <figure class="hero-chart">
+        <svg viewBox="0 0 520 320" role="img" aria-labelledby="chart-title">
+          <title id="chart-title">Example chart: HbA1c falls from 6.1 to 5.4 percent over four reports, ending inside the normal range.</title>
+          <rect class="band" x="20" y="159" width="490" height="111" />
+          <text class="band-label" x="500" y="258" text-anchor="end">normal range</text>
+          <line class="axis" x1="20" y1="270" x2="510" y2="270" />
+          <path class="trace" pathLength="1" d="M50 67 L190 104 L330 122 L470 196" />
+          <g class="reading high"><circle cx="50" cy="67" r="7" /><text x="50" y="47">6.1</text></g>
+          <g class="reading high"><circle cx="190" cy="104" r="7" /><text x="190" y="84">5.9</text></g>
+          <g class="reading high"><circle cx="330" cy="122" r="7" /><text x="330" y="102">5.8</text></g>
+          <g class="reading last"><circle cx="470" cy="196" r="9" /><text x="470" y="174">5.4</text></g>
+          <g class="dates">
+            <text x="50" y="296">Mar 2025</text>
+            <text x="190" y="296">Oct 2025</text>
+            <text x="330" y="296">Apr 2026</text>
+            <text x="470" y="296">Oct 2026</text>
+          </g>
+        </svg>
+        <figcaption>This chart shows HbA1c in percent from four reports at two labs. The numbers are made up.</figcaption>
+      </figure>
+    </section>
+
+    <section class="life" aria-labelledby="life-title">
+      <h2 id="life-title" class="life-title">What happens to one report</h2>
+
+      <div class="track">
+        <svg class="strand" aria-hidden="true"><path class="ghost" /><path class="drawn" /></svg>
+
+        <article class="stop">
+          <span class="knot" aria-hidden="true"></span>
+          <div class="stop-text">
+            <h3>You open the PDF the day it arrives.</h3>
+            <p>Your lab emails you a PDF, or you download one from their website. Tap Import PDF and pick the file. Scanned pages work too, because the phone reads the text itself.</p>
+            <p>If you look after a parent or a child, give each person a profile and switch between them.</p>
+          </div>
+          <figure class="shot">
+            <img src="img/1_overview.png" width="1069" height="2088" loading="lazy" alt="The overview screen with a profile for Alex Morgan, the latest report and an Import PDF button.">
+            <p class="note" style="--y: 14%"><span>one profile for each person</span></p>
+          </figure>
+        </article>
+
+        <article class="stop">
+          <span class="knot" aria-hidden="true"></span>
+          <div class="stop-text">
+            <h3>A minute later, you check what it read.</h3>
+            <p>WellStrand lists every result it found, with the number, the unit and the normal range. Tap the page link to see the spot on the report where a number came from. Fix anything that looks wrong. WellStrand saves nothing until you tap Confirm &amp; Save.</p>
+            <p>For messy reports you can download a small AI helper. It runs on your phone, so your data stays private.</p>
+          </div>
+          <figure class="shot">
+            <img src="img/5_import_review.png" width="1069" height="2088" loading="lazy" alt="The review screen listing fasting glucose and hemoglobin results, each with a link to the page it came from.">
+            <p class="note" style="--y: 74%"><span>shows you where on the page it found this</span></p>
+          </figure>
+        </article>
+
+        <article class="stop">
+          <span class="knot" aria-hidden="true"></span>
+          <div class="stop-text">
+            <h3>Your reports line up by date.</h3>
+            <p>WellStrand lists your reports with the date of each test. You can see how many results were normal without opening the report. Search knows the short names too, so FBS and A1c both work.</p>
+          </div>
+          <figure class="shot">
+            <img src="img/2_records.png" width="1069" height="2088" loading="lazy" alt="The records list with three reports grouped by month, each showing how many results were normal or out of range.">
+            <p class="note" style="--y: 64%"><span>one result was high in July</span></p>
+          </figure>
+        </article>
+
+        <article class="stop">
+          <span class="knot" aria-hidden="true"></span>
+          <div class="stop-text">
+            <h3>You see how far off a flagged result is.</h3>
+            <p>Each result has a bar with the normal range on it and a dot for your number. You can tell right away whether a high result is just over the line or a long way past it.</p>
+            <p>Tap a test to read what it measures. The plain-language text comes from MedlinePlus, the health site of the US National Library of Medicine.</p>
+          </div>
+          <figure class="shot">
+            <img src="img/3_report.png" width="1069" height="2088" loading="lazy" alt="A report with range bars. Fasting glucose is at the top of its range and HbA1c is just above its range.">
+            <p class="note" style="--y: 84%"><span>5.8 is only a little over 5.6</span></p>
+          </figure>
+        </article>
+
+        <article class="stop">
+          <span class="knot" aria-hidden="true"></span>
+          <div class="stop-text">
+            <h3>A year on, each test is a line.</h3>
+            <p>Labs don't always use the same units for the same test. WellStrand converts them, so readings from different labs sit on one chart.</p>
+            <p>If you allow it to read Health Connect, WellStrand shows your weight, sleep and activity from around the time of each test.</p>
+          </div>
+          <figure class="shot">
+            <img src="img/4_trends.png" width="1069" height="2088" loading="lazy" alt="The trends screen with a small chart for fasting glucose, HbA1c and cholesterol, each with four readings.">
+            <p class="note" style="--y: 26%"><span>the newest reading sits at the right end</span></p>
+          </figure>
+        </article>
+
+        <article class="stop">
+          <span class="knot" aria-hidden="true"></span>
+          <div class="stop-text">
+            <h3>You take it to the doctor.</h3>
+            <p>Make a PDF summary and send it by WhatsApp or email, or print it. WellStrand can also help you write down questions about your results before the visit.</p>
+            <p>To give your records to another phone, WellStrand shows them as a series of QR codes on your screen. The other phone scans them, and neither phone needs the internet.</p>
+          </div>
+          <figure class="shot">
+            <img src="img/6_export.png" width="1069" height="2088" loading="lazy" alt="The export screen with options for a QR code, a doctor summary PDF, a health record file and an encrypted backup.">
+            <p class="note" style="--y: 42%"><span>works with the phone in flight mode</span></p>
+          </figure>
+        </article>
+
+        <article class="stop stop-end">
+          <span class="knot" aria-hidden="true"></span>
+          <div class="stop-text">
+            <h3>It stays on your phone the whole time.</h3>
+            <p>You don't create an account or sign in. WellStrand stores your records encrypted on the phone. You can lock the app with a 6-digit PIN or your fingerprint. WellStrand has no ads and doesn't track you.</p>
+            <p>The <a href="privacy.html">privacy policy</a> lists everything the app handles.</p>
+          </div>
+          <div class="ledger">
+            <p class="ledger-title label">How your data is stored</p>
+            <dl>
+              <div><dt>Your lab results</dt><dd>your phone</dd></div>
+              <div><dt>A backup</dt><dd>a file you save, or your phone's Google backup if you turn on automatic backup. Only your passphrase opens it.</dd></div>
+              <div><dt>A doctor summary</dt><dd>whoever you send it to</dd></div>
+              <div><dt>A QR transfer</dt><dd>the phone that scans it</dd></div>
+              <div><dt>Makers of the application</dt><dd>nothing</dd></div>
+            </dl>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="get" id="get">
+      <div class="get-inner">
+        <h2>Get WellStrand</h2>
+        <ol>
+          <li>On your phone, open the latest release on GitHub.</li>
+          <li>Download the file that ends in .apk. If you see two, take the one without "fdroid" in its name.</li>
+          <li>Open the file. The first time, Android asks you to allow installs from your browser.</li>
+        </ol>
+        <p><a class="button button-light" href="https://github.com/Softwareologists/WellStrand/releases/latest">Open the latest release</a></p>
+        <p class="fine">WellStrand runs on Android 9 or newer. There is no iPhone version yet. A Google Play listing is coming soon.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bottom">
+    <a class="maker" href="https://softwareologists.tech/">
+      <svg class="maker-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" /></svg>
+      <span><span class="maker-name">Made by Softwareologists</span><span class="maker-site">softwareologists.tech</span></span>
+    </a>
+    <div class="footer-info">
+      <p>WellStrand is free and open source.</p>
+      <p class="footer-links">
+        <a href="privacy.html">Privacy policy</a>
+        <a href="https://github.com/Softwareologists/WellStrand">Source code</a>
+        <a href="https://github.com/Softwareologists/WellStrand/issues">Report a problem</a>
+      </p>
+    </div>
+  </footer>
+
+  <script src="strand.js"></script>
+</body>
+</html>
