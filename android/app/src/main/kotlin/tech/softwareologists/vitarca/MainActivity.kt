@@ -1,5 +1,6 @@
 package tech.softwareologists.vitarca
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
@@ -251,18 +252,21 @@ class MainActivity : FlutterFragmentActivity() {
         return String(plainBytes, StandardCharsets.UTF_8)
     }
 
-    private fun isBiometricAvailable(): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val manager = getSystemService(Context.BIOMETRIC_SERVICE) as? BiometricManager
-                ?: return false
-            return manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-                BiometricManager.BIOMETRIC_SUCCESS
+    @SuppressLint("NewApi")
+    @Suppress("DEPRECATION")
+    private fun isBiometricAvailable(): Boolean =
+        when (BiometricProbe.forSdk(Build.VERSION.SDK_INT)) {
+            BiometricProbe.CAN_AUTHENTICATE_WEAK ->
+                (getSystemService(Context.BIOMETRIC_SERVICE) as? BiometricManager)
+                    ?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+            BiometricProbe.CAN_AUTHENTICATE ->
+                (getSystemService(Context.BIOMETRIC_SERVICE) as? BiometricManager)
+                    ?.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
+            BiometricProbe.FINGERPRINT_FEATURE ->
+                packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+            BiometricProbe.NONE -> false
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            return packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
-        }
-        return false
-    }
 
     private fun authenticateWithBiometrics(
         reason: String,
