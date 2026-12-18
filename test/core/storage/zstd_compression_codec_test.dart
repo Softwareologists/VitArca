@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/utils/result.dart';
 
 import '../../support/host_zstd_codec.dart';
 

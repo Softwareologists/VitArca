@@ -1,13 +1,13 @@
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_file_picker.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/domain/pdf_file_picker.dart';
 
 class MethodChannelPdfFilePicker implements PdfFilePicker {
   MethodChannelPdfFilePicker({MethodChannel? channel})
     : _channel =
           channel ??
-          const MethodChannel('tech.softwareologists.vitarca/pdf_picker');
+          const MethodChannel('tech.softwareologists.phr/pdf_picker');
 
   final MethodChannel _channel;
 

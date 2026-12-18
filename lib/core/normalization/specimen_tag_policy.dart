@@ -1,6 +1,6 @@
-import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/loinc_knowledge_base.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen.dart';
 
 /// Decides when a test name needs its specimen shown, as in "pH · Urine".
 ///

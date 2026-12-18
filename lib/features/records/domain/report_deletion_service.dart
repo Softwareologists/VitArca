@@ -1,13 +1,13 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
-import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
-import 'package:vitarca/core/storage/attachment_store.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/health_sync/health_sync_orchestrator.dart';
+import 'package:phr/core/storage/attachment_store.dart';
+import 'package:phr/core/utils/result.dart';
 
 /// The health platform that may hold copies of a report's results, and the
-/// orchestrator that tracks which results VitArca wrote there.
+/// orchestrator that tracks which results the app wrote there.
 typedef ReportPlatformCopies = ({
   HealthSyncOrchestrator orchestrator,
   HealthPlatformAdapter adapter,
@@ -61,7 +61,7 @@ class ReportDeletionOutcome extends Equatable {
 
 /// Deletes an imported report with its results, removes its stored PDF when
 /// no other report uses that PDF, and removes the copies of its results that
-/// VitArca wrote to the health platform.
+/// the app wrote to the health platform.
 class ReportDeletionService {
   ReportDeletionService({
     required this._recordRepository,

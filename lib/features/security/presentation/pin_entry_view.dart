@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/features/security/domain/app_lock_models.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/features/security/domain/app_lock_models.dart';
 
 class PinEntryView extends StatelessWidget {
   const PinEntryView({

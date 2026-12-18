@@ -1,8 +1,8 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
-import 'package:vitarca/core/health_sync/health_record.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/health_sync/health_record.dart';
+import 'package:phr/core/utils/result.dart';
 
 class _LogEntry {
   _LogEntry(this.sequence, this.key, {this.record, this.deletedId});

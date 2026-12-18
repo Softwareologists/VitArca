@@ -4,38 +4,38 @@ import 'package:flutter/foundation.dart' show LicenseRegistry;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/app/app.dart';
-import 'package:vitarca/app/app_version.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
-import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
-import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
-import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
-import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/domain/profile_service.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/app/app.dart';
+import 'package:phr/app/app_version.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
+import 'package:phr/features/backup/presentation/auto_backup_controller.dart';
+import 'package:phr/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:phr/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:phr/features/profiles/data/drift_profile_repository.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/domain/profile_service.dart';
+import 'package:phr/features/profiles/presentation/profiles_controller.dart';
 import 'package:path/path.dart' as p;
-import 'package:vitarca/core/security/secure_key_store.dart';
-import 'package:vitarca/features/backup/data/io_auto_backup_file_store.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_service.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
-import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
-import 'package:vitarca/features/parsing/domain/ai_model_prompt_policy.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
+import 'package:phr/core/security/secure_key_store.dart';
+import 'package:phr/features/backup/data/io_auto_backup_file_store.dart';
+import 'package:phr/features/backup/domain/auto_backup_files.dart';
+import 'package:phr/features/backup/domain/auto_backup_service.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/domain/encrypted_backup_service.dart';
+import 'package:phr/features/backup/domain/fhir_bundle_service.dart';
+import 'package:phr/features/parsing/domain/ai_model_prompt_policy.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/presentation/ai_model_prompt_controller.dart';
 
 import '../support/fake_auto_backup_service.dart';
 import '../support/host_sqlcipher.dart';
@@ -96,7 +96,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_shell_ui_');
+    tempDir = await Directory.systemTemp.createTemp('phr_shell_ui_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'shell_ui.db')),
@@ -131,7 +131,7 @@ void main() {
   });
 
   Widget buildApp({List<Override> extra = const []}) {
-    return VitArcaProviderScope(
+    return PhrProviderScope(
       overrides: [
         ...extra,
         profileRepositoryPortProvider.overrideWithValue(profileRepo),
@@ -139,7 +139,7 @@ void main() {
         layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
         pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
       ],
-      child: const VitArcaApp(),
+      child: const PhrApp(),
     );
   }
 

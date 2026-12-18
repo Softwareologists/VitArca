@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/data/method_channel_local_llm_runtime.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/domain/model_download.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/data/method_channel_local_llm_runtime.dart';
+import 'package:phr/features/parsing/domain/local_llm_log.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/model_download.dart';
 
 /// Verifies every download that native code reports as completed, activates
 /// the model when none is active, and clears the native state so the next

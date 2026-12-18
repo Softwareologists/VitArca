@@ -1,4 +1,4 @@
-import 'package:vitarca/core/normalization/status_vocabulary.dart';
+import 'package:phr/core/normalization/status_vocabulary.dart';
 
 class ReportTextUtils {
   const ReportTextUtils._();

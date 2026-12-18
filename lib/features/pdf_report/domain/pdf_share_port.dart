@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/utils/result.dart';
 
 abstract class PdfSharePort {
   Future<Result<String?>> savePdf({

@@ -1,5 +1,5 @@
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_prompt_store.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/features/backup/domain/auto_backup_prompt_store.dart';
 
 /// Keeps the prompt flag in the `syncState` row `auto_backup_prompt_shown_v1`.
 class DriftAutoBackupPromptStore implements AutoBackupPromptStore {

@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_ingestion_service.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/ingestion/domain/pdf_engine.dart';
+import 'package:phr/features/ingestion/domain/pdf_ingestion_service.dart';
 
 abstract class OcrEngine {
   bool get isAvailable;

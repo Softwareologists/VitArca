@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
 
 void main() {
   test(

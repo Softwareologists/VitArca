@@ -1,13 +1,13 @@
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/security/biometric_auth_client.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/security/biometric_auth_client.dart';
+import 'package:phr/core/utils/result.dart';
 
 class MethodChannelBiometricAuthClient implements BiometricAuthClient {
   MethodChannelBiometricAuthClient({MethodChannel? channel})
     : _channel =
           channel ??
-          const MethodChannel('tech.softwareologists.vitarca/biometric_auth');
+          const MethodChannel('tech.softwareologists.phr/biometric_auth');
 
   final MethodChannel _channel;
 

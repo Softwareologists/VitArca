@@ -2,21 +2,21 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/route_wrappers.dart';
-import 'package:vitarca/core/normalization/loinc_providers.dart';
-import 'package:vitarca/core/normalization/metric_resolver.dart';
-import 'package:vitarca/core/normalization/specimen_tag_policy.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/widgets/clinical_status_badge.dart';
-import 'package:vitarca/features/import/domain/import_review_models.dart';
-import 'package:vitarca/features/import/presentation/observation_check_page.dart';
-import 'package:vitarca/features/import/presentation/observation_editor_sheet.dart';
-import 'package:vitarca/features/import/presentation/observation_review_card.dart';
-import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
-import 'package:vitarca/features/import/presentation/source_page_inspector_sheet.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:phr/app/route_wrappers.dart';
+import 'package:phr/core/normalization/loinc_providers.dart';
+import 'package:phr/core/normalization/metric_resolver.dart';
+import 'package:phr/core/normalization/specimen_tag_policy.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/widgets/clinical_status_badge.dart';
+import 'package:phr/features/import/domain/import_review_models.dart';
+import 'package:phr/features/import/presentation/observation_check_page.dart';
+import 'package:phr/features/import/presentation/observation_editor_sheet.dart';
+import 'package:phr/features/import/presentation/observation_review_card.dart';
+import 'package:phr/features/import/presentation/pdf_import_controller.dart';
+import 'package:phr/features/import/presentation/source_page_inspector_sheet.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
 
 class PdfImportReviewScreen extends ConsumerStatefulWidget {
   const PdfImportReviewScreen({

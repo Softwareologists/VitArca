@@ -8,6 +8,6 @@ The same page asks users to acknowledge MedlinePlus:
 
 "Please acknowledge MedlinePlus as the source of the information by including the phrase "Courtesy of MedlinePlus from the National Library of Medicine" or "Source: MedlinePlus, National Library of Medicine.""
 
-VitArca uses the text of MedlinePlus medical test pages (https://medlineplus.gov/lab-tests/). It does not include MedlinePlus images, the NLM logo, A.D.A.M. Medical Encyclopedia content, or drug and herb monographs, which are copyrighted.
+WellStrand uses the text of MedlinePlus medical test pages (https://medlineplus.gov/lab-tests/). It does not include MedlinePlus images, the NLM logo, A.D.A.M. Medical Encyclopedia content, or drug and herb monographs, which are copyrighted.
 
 Source: MedlinePlus, National Library of Medicine

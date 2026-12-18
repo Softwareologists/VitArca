@@ -4,33 +4,33 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/app/app.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/features/explanations/domain/lab_test_knowledge.dart';
-import 'package:vitarca/features/explanations/domain/template_summary.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_ingestion_service.dart';
-import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
-import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
-import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/domain/profile_service.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/features/records/domain/report_deletion_service.dart';
-import 'package:vitarca/features/records/presentation/records_controller.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/app/app.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/features/explanations/domain/lab_test_knowledge.dart';
+import 'package:phr/features/explanations/domain/template_summary.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
+import 'package:phr/features/ingestion/domain/pdf_ingestion_service.dart';
+import 'package:phr/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:phr/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:phr/features/profiles/data/drift_profile_repository.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/domain/profile_service.dart';
+import 'package:phr/features/profiles/presentation/profiles_controller.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/features/records/domain/report_deletion_service.dart';
+import 'package:phr/features/records/presentation/records_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdf/pdf.dart' as pw_pdf;
 import 'package:pdf/widgets.dart' as pw;
@@ -54,7 +54,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_records_ui_');
+    tempDir = await Directory.systemTemp.createTemp('phr_records_ui_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'records_ui.db')),
@@ -254,7 +254,7 @@ void main() {
     UnitPreferences? preferences,
     ReportDeletionService? deletionService,
   }) {
-    return VitArcaProviderScope(
+    return PhrProviderScope(
       overrides: [
         if (deletionService != null)
           reportDeletionServiceProvider.overrideWithValue(deletionService),
@@ -269,7 +269,7 @@ void main() {
         pdfEnginePortProvider.overrideWithValue(TestPdfEngine()),
         recordsNowProvider.overrideWithValue(() => DateTime.utc(2026, 12, 15)),
       ],
-      child: const VitArcaApp(),
+      child: const PhrApp(),
     );
   }
 

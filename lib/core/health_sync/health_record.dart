@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
 
 class HealthRecord extends Equatable {
   const HealthRecord({
@@ -21,7 +21,7 @@ class HealthRecord extends Equatable {
   final String unit;
   final String? sourceApp;
 
-  /// Echo of the id VitArca supplied when it wrote this record to the platform.
+  /// Echo of the id the app supplied when it wrote this record to the platform.
   final String? clientRecordId;
 
   /// Reads a record stored by [toJson].
@@ -126,7 +126,7 @@ class HealthWriteResult extends Equatable {
   List<Object?> get props => [writtenClientRecordIds];
 }
 
-/// Asks the platform to delete records VitArca wrote, identified by their
+/// Asks the platform to delete records the app wrote, identified by their
 /// client record ids.
 class HealthDeleteRequest extends Equatable {
   const HealthDeleteRequest({required this.platformKey, required this.records});

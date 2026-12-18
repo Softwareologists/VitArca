@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/app/app_version.dart';
+import 'package:phr/app/app_version.dart';
 
 void main() {
   test('the version the app shows matches the pubspec version', () {

@@ -1,4 +1,4 @@
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/utils/result.dart';
 
 /// The `SyncState` key holding the stored [AiModelOnboardingDecision].
 const String aiModelOnboardingDecisionKey = 'ai_model_onboarding_decision';

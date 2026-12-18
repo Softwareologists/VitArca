@@ -1,6 +1,6 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/utils/result.dart';
 
 /// Converts lab result values between UCUM-style units of the same kind:
 /// metric prefixes over g, mol, L, U and IU, `10*N` count multipliers, and %.

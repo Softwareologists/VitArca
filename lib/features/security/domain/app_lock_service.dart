@@ -1,10 +1,11 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/security/biometric_auth_client.dart';
-import 'package:vitarca/core/security/pin_crypto.dart';
-import 'package:vitarca/core/security/vault_key_manager.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/security/domain/app_lock_models.dart';
-import 'package:vitarca/features/security/domain/app_lock_repository.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/security/biometric_auth_client.dart';
+import 'package:phr/core/security/pin_crypto.dart';
+import 'package:phr/core/security/vault_key_manager.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/security/domain/app_lock_models.dart';
+import 'package:phr/features/security/domain/app_lock_repository.dart';
 
 class AppLockService {
   AppLockService({
@@ -283,7 +284,7 @@ class AppLockService {
   }
 
   Future<Result<void>> unlockWithBiometrics({
-    String reason = 'Unlock VitArca',
+    String reason = 'Unlock ${Brand.name}',
   }) async {
     final configResult = await _repository.loadConfig();
     if (configResult is Failure<AppLockConfig>) {

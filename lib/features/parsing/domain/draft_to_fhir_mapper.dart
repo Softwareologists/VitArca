@@ -1,12 +1,12 @@
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/normalization/status_interpretation.dart';
-import 'package:vitarca/core/normalization/status_vocabulary.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/status_interpretation.dart';
+import 'package:phr/core/normalization/status_vocabulary.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
 
 class DraftToFhirMapper {
   const DraftToFhirMapper(this._normalizer);

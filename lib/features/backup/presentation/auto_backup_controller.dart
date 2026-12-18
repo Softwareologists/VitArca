@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_files.dart';
-import 'package:vitarca/features/backup/domain/auto_backup_service.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/domain/backup_scope_port.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/auto_backup_files.dart';
+import 'package:phr/features/backup/domain/auto_backup_service.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/domain/backup_scope_port.dart';
 
 /// The auto-backup service. It stays null until the app bootstrap overrides
 /// it, so screens and tests without the service see no backup.
@@ -15,7 +15,7 @@ final autoBackupServiceProvider = Provider<AutoBackupService?>((ref) => null);
 final autoBackupScopePortProvider = Provider<BackupScopePort?>((ref) => null);
 
 /// The current backup found at launch when the database has no profiles and
-/// the file looks like a VitArca backup, otherwise null.
+/// the file looks like a backup from this app, otherwise null.
 final initialPendingRestoreProvider = Provider<AutoBackupEntry?>((ref) => null);
 
 /// The backup offered for restore, seeded from

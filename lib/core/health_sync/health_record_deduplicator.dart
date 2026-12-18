@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/health_sync/health_data_type.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/health_sync/health_data_type.dart';
 
 class HealthRecordDeduplicator {
   const HealthRecordDeduplicator();

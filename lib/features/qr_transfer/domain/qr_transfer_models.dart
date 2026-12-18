@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
 
 class QrTransferFrame extends Equatable {
   const QrTransferFrame({

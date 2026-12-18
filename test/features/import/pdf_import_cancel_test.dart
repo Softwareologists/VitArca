@@ -3,14 +3,14 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/import/domain/report_import_workflow_service.dart';
-import 'package:vitarca/features/import/presentation/pdf_import_controller.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_file_picker.dart';
-import 'package:vitarca/features/parsing/domain/llm_cancel_token.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/import/domain/report_import_workflow_service.dart';
+import 'package:phr/features/import/presentation/pdf_import_controller.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/ingestion/domain/pdf_file_picker.dart';
+import 'package:phr/features/parsing/domain/llm_cancel_token.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
 
 class _OnePdfPicker implements PdfFilePicker {
   @override

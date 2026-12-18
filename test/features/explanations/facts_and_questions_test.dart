@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/features/explanations/domain/question_templates.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/features/explanations/domain/question_templates.dart';
 
 import 'explanations_fixture.dart';
 

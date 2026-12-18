@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/storage/compression_codec.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/storage/compression_codec.dart';
+import 'package:phr/core/utils/result.dart';
 
 class CompressedPayloadCodec {
   const CompressedPayloadCodec(this._codec);

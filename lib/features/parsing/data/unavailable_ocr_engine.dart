@@ -1,7 +1,7 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/parsing/domain/ocr_engine.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/parsing/domain/ocr_engine.dart';
 
 class UnavailableOcrEngine implements OcrEngine {
   const UnavailableOcrEngine();

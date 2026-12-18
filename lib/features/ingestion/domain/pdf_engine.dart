@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
 
 abstract class PdfEngine {
   Future<Result<List<IngestedPdfPage>>> extractPages(Uint8List pdfBytes);

@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
-import 'package:vitarca/features/backup/domain/backup_scope_port.dart';
+import 'package:phr/features/backup/domain/backup_scope_port.dart';
 
 class MethodChannelBackupScopePort implements BackupScopePort {
   MethodChannelBackupScopePort({MethodChannel? channel})
     : _channel =
           channel ??
-          const MethodChannel('tech.softwareologists.vitarca/backup_scope');
+          const MethodChannel('tech.softwareologists.phr/backup_scope');
 
   final MethodChannel _channel;
 

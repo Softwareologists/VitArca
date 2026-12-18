@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 /** The biometric availability check that exists on a given Android SDK level. */
 enum class BiometricProbe {

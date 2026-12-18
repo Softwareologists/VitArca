@@ -1,4 +1,4 @@
-# Agent Instructions for VitArca
+# Agent Instructions for WellStrand
 
 Before writing or modifying code:
 1. Read `docs/ARCHITECTURE.md` and `docs/PLAN.md`.

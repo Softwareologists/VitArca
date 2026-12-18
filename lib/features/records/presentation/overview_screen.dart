@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/records/presentation/active_profile_card.dart';
-import 'package:vitarca/features/records/presentation/latest_report_card.dart';
-import 'package:vitarca/features/records/presentation/metrics_to_watch_card.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/records/presentation/active_profile_card.dart';
+import 'package:phr/features/records/presentation/latest_report_card.dart';
+import 'package:phr/features/records/presentation/metrics_to_watch_card.dart';
 
 class OverviewScreen extends StatelessWidget {
   const OverviewScreen({

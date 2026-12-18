@@ -1,11 +1,11 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/security/secure_key_store.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/security/secure_key_store.dart';
+import 'package:phr/core/utils/result.dart';
 
-const String vaultDatabaseKeyStorageName = 'vitarca_db_key_v1';
+const String vaultDatabaseKeyStorageName = 'phr_db_key_v1';
 
 class VaultKeyManager {
   VaultKeyManager({

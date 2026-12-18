@@ -2,13 +2,13 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/device_capability.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/device_capability.dart';
+import 'package:phr/features/parsing/domain/local_llm_log.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/model_compatibility_evaluator.dart';
 import 'package:path/path.dart' as p;
 
 class FileLocalModelManager implements LocalModelManager {

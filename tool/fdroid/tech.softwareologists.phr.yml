@@ -9,16 +9,16 @@ Categories:
   - Health Manager
 License: Apache-2.0
 AuthorName: Softwareologists
-SourceCode: https://github.com/Softwareologists/VitArca
-IssueTracker: https://github.com/Softwareologists/VitArca/issues
-Changelog: https://github.com/Softwareologists/VitArca/blob/HEAD/CHANGELOG.md
+SourceCode: https://github.com/Softwareologists/WellStrand
+IssueTracker: https://github.com/Softwareologists/WellStrand/issues
+Changelog: https://github.com/Softwareologists/WellStrand/blob/HEAD/CHANGELOG.md
 
-AutoName: VitArca
+AutoName: WellStrand
 
 RepoType: git
-Repo: https://github.com/Softwareologists/VitArca.git
+Repo: https://github.com/Softwareologists/WellStrand.git
 Binaries: 
-  https://github.com/Softwareologists/VitArca/releases/download/v%v/VitArca-v%v-fdroid.apk
+  https://github.com/Softwareologists/WellStrand/releases/download/v%v/WellStrand-v%v-fdroid.apk
 
 Builds:
   - versionName: 1.4.0

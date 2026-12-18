@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/explanations/domain/lab_test_knowledge.dart';
-import 'package:vitarca/features/explanations/presentation/explanations_controller.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/explanations/domain/lab_test_knowledge.dart';
+import 'package:phr/features/explanations/presentation/explanations_controller.dart';
 
 Future<void> showResultExplanationSheet(
   BuildContext context,

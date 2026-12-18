@@ -2,13 +2,13 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/storage/attachment_store.dart';
-import 'package:vitarca/core/storage/compression_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/storage/attachment_store.dart';
+import 'package:phr/core/storage/compression_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/utils/result.dart';
 
-export 'package:vitarca/core/storage/attachment_store.dart';
+export 'package:phr/core/storage/attachment_store.dart';
 
 class AttachmentBlobStore implements AttachmentStore {
   const AttachmentBlobStore(this._db, this._codec);

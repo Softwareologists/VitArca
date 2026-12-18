@@ -3,14 +3,15 @@ import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/pdf/pdf_styles.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/utils/formatters.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_renderer.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/pdf/pdf_styles.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/utils/formatters.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_renderer.dart';
 
 part 'pw_pdf_sections.dart';
 part 'pw_pdf_trend_chart.dart';
@@ -23,8 +24,8 @@ class PwPdfReportRenderer implements PdfReportRenderer {
   Future<Result<GeneratedPdfReport>> render(UnifiedReportData data) async {
     try {
       final doc = pw.Document(
-        title: _safe('VitArca ${data.mode.label} - ${data.profileName}'),
-        author: 'VitArca',
+        title: _safe('${Brand.name} ${data.mode.label} - ${data.profileName}'),
+        author: Brand.name,
       );
 
       doc.addPage(
@@ -66,7 +67,7 @@ class PwPdfReportRenderer implements PdfReportRenderer {
           ? 'snapshot'
           : 'trends';
       final dateStr = formatIsoDate(data.generatedAt, utc: true);
-      final fileName = 'vitarca-$safeSlug-$modeSlug-$dateStr.pdf';
+      final fileName = '${Brand.fileSlug}-$safeSlug-$modeSlug-$dateStr.pdf';
 
       return Success(
         GeneratedPdfReport(

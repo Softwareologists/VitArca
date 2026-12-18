@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/import/presentation/source_page_view.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/import/presentation/source_page_view.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
 
 Future<void> showSourcePageInspectorSheet(
   BuildContext context, {

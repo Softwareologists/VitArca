@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
 
 class ClinicalStatusBadge extends StatelessWidget {
   const ClinicalStatusBadge({

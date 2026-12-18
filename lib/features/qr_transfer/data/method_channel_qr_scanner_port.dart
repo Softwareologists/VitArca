@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/qr_transfer/domain/qr_scanner_port.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/qr_transfer/domain/qr_scanner_port.dart';
 
 class MethodChannelQrScannerPort implements QrScannerPort {
   MethodChannelQrScannerPort({
@@ -11,12 +11,10 @@ class MethodChannelQrScannerPort implements QrScannerPort {
     EventChannel? eventChannel,
   }) : _methodChannel =
            methodChannel ??
-           const MethodChannel('tech.softwareologists.vitarca/qr_scanner'),
+           const MethodChannel('tech.softwareologists.phr/qr_scanner'),
        _eventChannel =
            eventChannel ??
-           const EventChannel(
-             'tech.softwareologists.vitarca/qr_scanner/frames',
-           );
+           const EventChannel('tech.softwareologists.phr/qr_scanner/frames');
 
   final MethodChannel _methodChannel;
   final EventChannel _eventChannel;

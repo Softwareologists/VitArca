@@ -108,7 +108,7 @@ jobs:
         id: sqlcipher-cache
         uses: actions/cache/restore@v6
         with:
-          path: ~/.cache/vitarca/sqlcipher
+          path: ~/.cache/phr/sqlcipher
           key: sqlcipher-ubuntu24.04-${{ runner.arch }}-4.6.1-openssl-v1
       - name: Prepare native test libraries
         env:
@@ -128,18 +128,18 @@ jobs:
             git clone --depth 1 --branch v4.6.1 https://github.com/sqlcipher/sqlcipher.git "$RUNNER_TEMP/sqlcipher"
             cd "$RUNNER_TEMP/sqlcipher"
             test "$(git rev-parse HEAD)" = c5bd336ece77922433aaf6d6fe8cf203b0c299d5
-            ./configure --enable-tempstore=yes --disable-tcl --prefix="$HOME/.cache/vitarca/sqlcipher" CFLAGS="-DSQLITE_HAS_CODEC" LDFLAGS="-lcrypto"
+            ./configure --enable-tempstore=yes --disable-tcl --prefix="$HOME/.cache/phr/sqlcipher" CFLAGS="-DSQLITE_HAS_CODEC" LDFLAGS="-lcrypto"
             make -j2
             make install
           fi
-          test -f "$HOME/.cache/vitarca/sqlcipher/lib/libsqlcipher.so"
-          LD_LIBRARY_PATH="$HOME/.cache/vitarca/sqlcipher/lib" "$HOME/.cache/vitarca/sqlcipher/bin/sqlcipher" ':memory:' 'PRAGMA cipher_version;'
-          echo "LD_LIBRARY_PATH=$HOME/.cache/vitarca/sqlcipher/lib" >> "$GITHUB_ENV"
+          test -f "$HOME/.cache/phr/sqlcipher/lib/libsqlcipher.so"
+          LD_LIBRARY_PATH="$HOME/.cache/phr/sqlcipher/lib" "$HOME/.cache/phr/sqlcipher/bin/sqlcipher" ':memory:' 'PRAGMA cipher_version;'
+          echo "LD_LIBRARY_PATH=$HOME/.cache/phr/sqlcipher/lib" >> "$GITHUB_ENV"
       - name: Save SQLCipher test library
         if: steps.sqlcipher-assets.outputs.enabled != 'true' && steps.sqlcipher-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: ~/.cache/vitarca/sqlcipher
+          path: ~/.cache/phr/sqlcipher
           key: ${{ steps.sqlcipher-cache.outputs.cache-primary-key }}
       - name: Verify source
         run: |
@@ -158,10 +158,10 @@ jobs:
           : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
           : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
           umask 077
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vitarca-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/phr-release.jks"
       - name: Build signed APK and app bundle
         env:
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/vitarca-release.jks
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/phr-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -180,8 +180,8 @@ jobs:
           fi
           printf '## Commit changelist\n\n' > release/CHANGELOG.md
           git log --no-merges --format='- %s (%h)' "$revision_range" >> release/CHANGELOG.md
-          cp build/app/outputs/flutter-apk/app-release.apk "release/VitArca-$RELEASE_TAG.apk"
-          cp build/app/outputs/bundle/release/app-release.aab "release/VitArca-$RELEASE_TAG.aab"
+          cp build/app/outputs/flutter-apk/app-release.apk "release/WellStrand-$RELEASE_TAG.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "release/WellStrand-$RELEASE_TAG.aab"
       - uses: actions/upload-artifact@v7
         with:
           name: android-release
@@ -190,7 +190,7 @@ jobs:
           retention-days: 14
       - name: Remove signing key
         if: always()
-        run: rm -f "$RUNNER_TEMP/vitarca-release.jks"
+        run: rm -f "$RUNNER_TEMP/phr-release.jks"
 
   play:
     needs: build
@@ -224,7 +224,7 @@ jobs:
           PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           PLAY_TRACK: ${{ vars.PLAY_TRACK || 'alpha' }}
           PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
-        run: bash tool/release/play-upload.sh "release/VitArca-$RELEASE_TAG.aab" "$RELEASE_TAG"
+        run: bash tool/release/play-upload.sh "release/WellStrand-$RELEASE_TAG.aab" "$RELEASE_TAG"
 
   ios:
     runs-on: macos-15
@@ -253,7 +253,7 @@ jobs:
         run: |
           test -f build/ios/iphoneos/Runner.app/Runner
           mkdir -p release
-          ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app "release/VitArca-$RELEASE_TAG-ios-unsigned.zip"
+          ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app "release/WellStrand-$RELEASE_TAG-ios-unsigned.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: ios-release
@@ -281,9 +281,9 @@ jobs:
       - name: Build the F-Droid APK in the F-Droid buildserver image
         run: |
           docker run --rm \
-            -v "$GITHUB_WORKSPACE:/home/vagrant/build/tech.softwareologists.vitarca" \
+            -v "$GITHUB_WORKSPACE:/home/vagrant/build/tech.softwareologists.phr" \
             registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie \
-            bash /home/vagrant/build/tech.softwareologists.vitarca/tool/fdroid/buildserver-build.sh
+            bash /home/vagrant/build/tech.softwareologists.phr/tool/fdroid/buildserver-build.sh
           sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
       - name: Sign the F-Droid APK
         env:
@@ -295,23 +295,23 @@ jobs:
         run: |
           : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
           umask 077
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vitarca-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/phr-release.jks"
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           mkdir -p release
           "$apksigner" sign \
-            --ks "$RUNNER_TEMP/vitarca-release.jks" \
+            --ks "$RUNNER_TEMP/phr-release.jks" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --key-pass env:ANDROID_KEY_PASSWORD \
-            --out "release/VitArca-$RELEASE_TAG-fdroid.apk" \
+            --out "release/WellStrand-$RELEASE_TAG-fdroid.apk" \
             build/app/outputs/flutter-apk/app-release.apk
-          "$apksigner" verify --print-certs "release/VitArca-$RELEASE_TAG-fdroid.apk"
+          "$apksigner" verify --print-certs "release/WellStrand-$RELEASE_TAG-fdroid.apk"
       - name: Checksum the F-Droid APK
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           cd release
-          sha256sum "VitArca-$RELEASE_TAG-fdroid.apk" > "VitArca-$RELEASE_TAG-fdroid.apk.sha256"
+          sha256sum "WellStrand-$RELEASE_TAG-fdroid.apk" > "WellStrand-$RELEASE_TAG-fdroid.apk.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: fdroid-release
@@ -320,7 +320,7 @@ jobs:
           retention-days: 14
       - name: Remove signing key
         if: always()
-        run: rm -f "$RUNNER_TEMP/vitarca-release.jks"
+        run: rm -f "$RUNNER_TEMP/phr-release.jks"
 
   publish:
     needs: [build, ios, fdroid]
@@ -349,7 +349,7 @@ jobs:
             gh release upload "$RELEASE_TAG" release/* --clobber
             gh release edit "$RELEASE_TAG" --draft=false
           else
-            args=(--verify-tag --generate-notes --notes-file release/CHANGELOG.md --title "VitArca $RELEASE_TAG")
+            args=(--verify-tag --generate-notes --notes-file release/CHANGELOG.md --title "WellStrand $RELEASE_TAG")
             if [[ "$RELEASE_TAG" == *-* ]]; then
               args+=(--prerelease --latest=false)
             fi

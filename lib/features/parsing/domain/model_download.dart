@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
 
 enum ModelDownloadState { none, queued, running, completed, failed }
 

@@ -1,11 +1,11 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/parsing/domain/extraction_hybrid_auditor.dart';
-import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
-import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
-import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/parsing/domain/extraction_hybrid_auditor.dart';
+import 'package:phr/features/parsing/domain/llm_extraction_json_parser.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/features/parsing/domain/report_text_utils.dart';
+import 'package:phr/features/parsing/domain/spatial_page_text_formatter.dart';
 
 typedef LlmStructuredJsonGenerator = Future<Result<String>> Function({
   required String systemPrompt,

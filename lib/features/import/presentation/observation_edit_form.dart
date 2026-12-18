@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/features/import/domain/import_review_models.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/features/import/domain/import_review_models.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
 
 /// The fields of one test result: type choice, name, value, unit, reference
 /// range or text, and source page.

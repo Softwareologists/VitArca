@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 import android.content.Context
 import androidx.core.content.ContextCompat
@@ -26,7 +26,7 @@ internal class ModelDownloadStore(context: Context) {
     companion object {
         const val COMPLETED = "completed"
         const val FAILED = "failed"
-        private const val PREFS = "vitarca_model_download"
+        private const val PREFS = "phr_model_download"
     }
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

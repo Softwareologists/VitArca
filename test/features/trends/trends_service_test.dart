@@ -1,25 +1,26 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/match_rule_repository.dart';
-import 'package:vitarca/core/normalization/match_rule_service.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/metric_resolver.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/trends/domain/trend_models.dart';
-import 'package:vitarca/features/trends/domain/trends_service.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/match_rule_repository.dart';
+import 'package:phr/core/normalization/match_rule_service.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/metric_resolver.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/trends/domain/trend_models.dart';
+import 'package:phr/features/trends/domain/trends_service.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -40,7 +41,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_trends_svc_');
+    tempDir = await Directory.systemTemp.createTemp('phr_trends_svc_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'trends_svc.db')),
@@ -62,19 +63,15 @@ void main() {
       nowProvider: () => DateTime.utc(2026, 12, 15),
     );
 
-    const vitArcaProv = SourceProvenance(
+    const phrProv = SourceProvenance(
       sourceType: RecordSourceType.manual,
-      sourceName: 'VitArca',
+      sourceName: Brand.name,
     );
     await fhirRepo.savePatient(
-      const FhirPatient(
-        id: 'p1',
-        displayName: 'Aarav',
-        provenance: vitArcaProv,
-      ),
+      const FhirPatient(id: 'p1', displayName: 'Aarav', provenance: phrProv),
     );
     await fhirRepo.savePatient(
-      const FhirPatient(id: 'p2', displayName: 'Maya', provenance: vitArcaProv),
+      const FhirPatient(id: 'p2', displayName: 'Maya', provenance: phrProv),
     );
   });
 

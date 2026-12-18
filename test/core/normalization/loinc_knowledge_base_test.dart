@@ -3,9 +3,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
-import 'package:vitarca/core/normalization/loinc_providers.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/loinc_knowledge_base.dart';
+import 'package:phr/core/normalization/loinc_providers.dart';
+import 'package:phr/core/normalization/specimen.dart';
 
 import '../../../tool/loinc/loinc_subset.dart';
 

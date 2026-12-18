@@ -84,7 +84,7 @@ stop_fake
 python3 -I - requests.log <<'EOF'
 import json, sys
 requests = [json.loads(line) for line in open(sys.argv[1])]
-steps = [(r["method"], r["path"].split("?")[0].rsplit("/tech.softwareologists.vitarca", 1)[1]) for r in requests]
+steps = [(r["method"], r["path"].split("?")[0].rsplit("/tech.softwareologists.phr", 1)[1]) for r in requests]
 assert steps == [
     ("POST", "/edits"),
     ("POST", "/edits/edit-1/bundles"),

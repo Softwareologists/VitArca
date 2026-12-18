@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_providers.dart';
-import 'package:vitarca/core/normalization/match_rule_repository.dart';
-import 'package:vitarca/core/normalization/match_rule_service.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/storage/storage_providers.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_providers.dart';
+import 'package:phr/core/normalization/match_rule_repository.dart';
+import 'package:phr/core/normalization/match_rule_service.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/storage/storage_providers.dart';
+import 'package:phr/core/utils/result.dart';
 
 final matchRuleServiceProvider = Provider<MatchRuleService>((ref) {
   final records = ref.watch(fhirRecordRepositoryProvider);

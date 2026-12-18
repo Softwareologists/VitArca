@@ -3,13 +3,13 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/data/method_channel_local_llm_runtime.dart';
-import 'package:vitarca/features/parsing/domain/llm_cancel_token.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/data/method_channel_local_llm_runtime.dart';
+import 'package:phr/features/parsing/domain/llm_cancel_token.dart';
+import 'package:phr/features/parsing/domain/local_llm_extractor.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
 
-const _channelName = 'tech.softwareologists.vitarca/local_llm';
+const _channelName = 'tech.softwareologists.phr/local_llm';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

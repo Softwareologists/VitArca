@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/utils/result.dart';
 
 enum TemplateDelimiter {
   pipe('pipe'),

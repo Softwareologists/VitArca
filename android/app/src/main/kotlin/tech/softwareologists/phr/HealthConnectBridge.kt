@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 import android.app.AlertDialog
 import android.os.Build

@@ -1,10 +1,10 @@
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/fhir/fhir_providers.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/fhir/fhir_providers.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/utils/result.dart';
 
 final unitPreferencesRepositoryPortProvider =
     Provider<UnitPreferencesRepository?>((ref) => null);

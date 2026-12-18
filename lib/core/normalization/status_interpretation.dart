@@ -1,6 +1,6 @@
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/normalization/status_vocabulary.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/status_vocabulary.dart';
 
 /// Judges a status result such as "Positive" or "2+".
 ///

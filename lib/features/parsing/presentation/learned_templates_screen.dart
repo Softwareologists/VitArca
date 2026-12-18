@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/core/widgets/brand_graphics.dart';
-import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
-import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/core/widgets/brand_graphics.dart';
+import 'package:phr/features/parsing/domain/layout_template_models.dart';
+import 'package:phr/features/parsing/presentation/learned_templates_controller.dart';
 
 class LearnedTemplatesScreen extends ConsumerWidget {
   const LearnedTemplatesScreen({super.key});
@@ -58,8 +58,8 @@ class LearnedTemplatesScreen extends ConsumerWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    VitArcaIllustration(
-                      kind: VitArcaIllustrationKind.emptyTemplates,
+                    PhrIllustration(
+                      kind: PhrIllustrationKind.emptyTemplates,
                       height: 132,
                       semanticsLabel: 'No learned lab templates yet',
                     ),

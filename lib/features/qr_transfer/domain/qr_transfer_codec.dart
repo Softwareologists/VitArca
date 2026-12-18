@@ -2,12 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/storage/compression_codec.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/qr_transfer/domain/qr_transfer_models.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/storage/compression_codec.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/qr_transfer/domain/qr_transfer_models.dart';
 
 class QrTransferCodec {
   const QrTransferCodec({required this.compressionCodec});
@@ -134,7 +135,7 @@ class QrTransferReassembler {
     if (parts.length != 6 || parts[0] != QrTransferCodec.protocolPrefix) {
       return _progress(
         QrFrameIngestStatus.rejectedInvalidFormat,
-        errorMessage: 'Scanned QR code is not a VitArca transfer frame.',
+        errorMessage: 'Scanned QR code is not a ${Brand.name} transfer frame.',
       );
     }
 

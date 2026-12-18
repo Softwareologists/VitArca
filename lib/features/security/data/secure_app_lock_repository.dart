@@ -1,17 +1,17 @@
 import 'dart:convert';
 
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/security/pin_crypto.dart';
-import 'package:vitarca/core/security/secure_key_store.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/security/domain/app_lock_models.dart';
-import 'package:vitarca/features/security/domain/app_lock_repository.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/security/pin_crypto.dart';
+import 'package:phr/core/security/secure_key_store.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/security/domain/app_lock_models.dart';
+import 'package:phr/features/security/domain/app_lock_repository.dart';
 
 class SecureAppLockRepository implements AppLockRepository {
   SecureAppLockRepository(this._keyStore);
 
-  static const String configStorageKey = 'vitarca_app_lock_config_v1';
-  static const String pinEnvelopeStorageKey = 'vitarca_pin_envelope_v1';
+  static const String configStorageKey = 'phr_app_lock_config_v1';
+  static const String pinEnvelopeStorageKey = 'phr_pin_envelope_v1';
 
   final SecureKeyStore _keyStore;
 

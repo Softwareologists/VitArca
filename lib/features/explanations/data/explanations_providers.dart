@@ -1,12 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/fhir/fhir_port_providers.dart';
-import 'package:vitarca/core/normalization/loinc_providers.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/features/explanations/data/asset_lab_test_knowledge_repository.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/explanations/domain/lab_test_knowledge.dart';
-import 'package:vitarca/features/insights/domain/health_insights_service.dart';
+import 'package:phr/core/fhir/fhir_port_providers.dart';
+import 'package:phr/core/normalization/loinc_providers.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/features/explanations/data/asset_lab_test_knowledge_repository.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/explanations/domain/lab_test_knowledge.dart';
+import 'package:phr/features/insights/domain/health_insights_service.dart';
 
 final labTestKnowledgeRepositoryProvider =
     FutureProvider<LabTestKnowledgeRepository>((ref) {

@@ -5,27 +5,28 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/app/theme.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/pdf_report/data/pw_pdf_report_renderer.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_service.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_share_port.dart';
-import 'package:vitarca/features/pdf_report/domain/unified_report_aggregator.dart';
-import 'package:vitarca/features/pdf_report/presentation/pdf_report_controller.dart';
-import 'package:vitarca/features/pdf_report/presentation/pdf_report_screen.dart';
-import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/app/theme.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/pdf_report/data/pw_pdf_report_renderer.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_service.dart';
+import 'package:phr/features/pdf_report/domain/pdf_share_port.dart';
+import 'package:phr/features/pdf_report/domain/unified_report_aggregator.dart';
+import 'package:phr/features/pdf_report/presentation/pdf_report_controller.dart';
+import 'package:phr/features/pdf_report/presentation/pdf_report_screen.dart';
+import 'package:phr/features/profiles/data/drift_profile_repository.dart';
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
@@ -70,7 +71,7 @@ void main() {
   });
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_pdf_ui_');
+    tempDir = await Directory.systemTemp.createTemp('phr_pdf_ui_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'pdf_ui.db')),
@@ -109,7 +110,7 @@ void main() {
         displayName: 'Maya Lin',
         provenance: SourceProvenance(
           sourceType: RecordSourceType.manual,
-          sourceName: 'VitArca Profile',
+          sourceName: '${Brand.name} Profile',
         ),
       ),
     );
@@ -156,7 +157,7 @@ void main() {
     'switches mode, toggles source filter, generates PDF, and triggers save & share',
     (tester) async {
       await tester.pumpWidget(
-        VitArcaProviderScope(
+        PhrProviderScope(
           overrides: [
             pdfReportServicePortProvider.overrideWithValue(pdfService),
             pdfSharePortProvider.overrideWithValue(sharePort),
@@ -214,7 +215,7 @@ void main() {
     'initializes initialMode & initialDateRange synchronously and filters metrics with toggleCanonicalCode',
     (tester) async {
       await tester.pumpWidget(
-        VitArcaProviderScope(
+        PhrProviderScope(
           overrides: [
             pdfReportServicePortProvider.overrideWithValue(pdfService),
             pdfSharePortProvider.overrideWithValue(sharePort),

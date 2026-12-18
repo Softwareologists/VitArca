@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/specimen.dart';
 
 import '../../tool/loinc/loinc_subset.dart';
 

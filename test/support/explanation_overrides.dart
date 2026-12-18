@@ -1,15 +1,15 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/misc.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_record.dart';
-import 'package:vitarca/core/health_sync/health_record_mapper.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/features/explanations/data/asset_lab_test_knowledge_repository.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/explanations/presentation/explanations_controller.dart';
-import 'package:vitarca/features/insights/presentation/insights_controller.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_record.dart';
+import 'package:phr/core/health_sync/health_record_mapper.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/features/explanations/data/asset_lab_test_knowledge_repository.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/explanations/presentation/explanations_controller.dart';
+import 'package:phr/features/insights/presentation/insights_controller.dart';
 
 /// Wires the explanation ports over the real MedlinePlus asset and the given
 /// record repository.

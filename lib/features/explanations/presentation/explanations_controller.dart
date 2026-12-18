@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/explanations/domain/lab_test_knowledge.dart';
-import 'package:vitarca/features/explanations/domain/template_summary.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/explanations/domain/lab_test_knowledge.dart';
+import 'package:phr/features/explanations/domain/template_summary.dart';
 
 /// The app overrides these ports in app_dependencies.dart.
 final labTestKnowledgePortProvider = FutureProvider<LabTestKnowledgeRepository>(

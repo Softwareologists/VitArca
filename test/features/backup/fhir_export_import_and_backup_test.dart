@@ -4,31 +4,32 @@ import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/normalization/match_rule_repository.dart';
-import 'package:vitarca/core/normalization/match_rule_service.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/security/aes_256_gcm.dart';
-import 'package:vitarca/core/security/pbkdf2.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
-import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
-import 'package:vitarca/features/explanations/domain/question_templates.dart';
-import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
-import 'package:vitarca/features/visit_prep/data/drift_visit_prep_repository.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/normalization/match_rule_repository.dart';
+import 'package:phr/core/normalization/match_rule_service.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/security/aes_256_gcm.dart';
+import 'package:phr/core/security/pbkdf2.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/domain/encrypted_backup_service.dart';
+import 'package:phr/features/backup/domain/fhir_bundle_service.dart';
+import 'package:phr/features/explanations/domain/question_templates.dart';
+import 'package:phr/features/profiles/data/drift_profile_repository.dart';
+import 'package:phr/features/visit_prep/data/drift_visit_prep_repository.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_models.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -91,7 +92,7 @@ class _VaultHarness {
   final DriftVisitPrepRepository visits;
 
   static Future<_VaultHarness> open({DateTime Function()? nowProvider}) async {
-    final tempDir = await Directory.systemTemp.createTemp('vitarca_t14_');
+    final tempDir = await Directory.systemTemp.createTemp('phr_t14_');
     final db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'vault.db')),
@@ -168,7 +169,7 @@ Future<({String pdfSha, Uint8List pdfBytes})> _seedSampleVault(
     relationship: 'self',
     provenance: SourceProvenance(
       sourceType: RecordSourceType.manual,
-      sourceName: 'VitArca Profile',
+      sourceName: '${Brand.name} Profile',
     ),
   );
   const patient2 = FhirPatient(
@@ -179,7 +180,7 @@ Future<({String pdfSha, Uint8List pdfBytes})> _seedSampleVault(
     relationship: 'child',
     provenance: SourceProvenance(
       sourceType: RecordSourceType.manual,
-      sourceName: 'VitArca Profile',
+      sourceName: '${Brand.name} Profile',
     ),
   );
   await vault.profileRepo.createProfile(patient1);
@@ -419,85 +420,89 @@ void main() {
       );
     });
 
-    test('imports external FHIR R4 Bundle without VitArca meta and skips duplicates in mergeKeepExisting', () async {
-      final vault = await _VaultHarness.open();
-      addTearDown(vault.dispose);
+    test(
+      'imports external FHIR R4 Bundle without ${Brand.name} meta and skips duplicates in mergeKeepExisting',
+      () async {
+        final vault = await _VaultHarness.open();
+        addTearDown(vault.dispose);
 
-      final externalJson = jsonEncode({
-        'resourceType': 'Bundle',
-        'id': 'external-clinic-bundle',
-        'type': 'collection',
-        'timestamp': '2026-12-10T10:00:00Z',
-        'entry': [
-          {
-            'resource': {
-              'resourceType': 'Patient',
-              'id': 'ext-patient-1',
-              'name': [
-                {'text': 'Meera Nair'},
-              ],
-              'birthDate': '1985-07-09',
-            },
-          },
-          {
-            'resource': {
-              'resourceType': 'DiagnosticReport',
-              'id': 'ext-report-1',
-              'status': 'final',
-              'code': {'text': 'Thyroid Panel'},
-              'subject': {'reference': 'Patient/ext-patient-1'},
-              'effectiveDateTime': '2026-12-09T09:00:00Z',
-              'result': [
-                {'reference': 'Observation/ext-obs-1'},
-              ],
-            },
-          },
-          {
-            'resource': {
-              'resourceType': 'Observation',
-              'id': 'ext-obs-1',
-              'status': 'final',
-              'code': {
-                'coding': [
-                  {'system': 'http://loinc.org', 'code': '3016-3'},
+        final externalJson = jsonEncode({
+          'resourceType': 'Bundle',
+          'id': 'external-clinic-bundle',
+          'type': 'collection',
+          'timestamp': '2026-12-10T10:00:00Z',
+          'entry': [
+            {
+              'resource': {
+                'resourceType': 'Patient',
+                'id': 'ext-patient-1',
+                'name': [
+                  {'text': 'Meera Nair'},
                 ],
-                'text': 'TSH',
+                'birthDate': '1985-07-09',
               },
-              'subject': {'reference': 'Patient/ext-patient-1'},
-              'effectiveDateTime': '2026-12-09T09:00:00Z',
-              'valueQuantity': {'value': 2.4, 'unit': 'mIU/L'},
             },
-          },
-        ],
-      });
+            {
+              'resource': {
+                'resourceType': 'DiagnosticReport',
+                'id': 'ext-report-1',
+                'status': 'final',
+                'code': {'text': 'Thyroid Panel'},
+                'subject': {'reference': 'Patient/ext-patient-1'},
+                'effectiveDateTime': '2026-12-09T09:00:00Z',
+                'result': [
+                  {'reference': 'Observation/ext-obs-1'},
+                ],
+              },
+            },
+            {
+              'resource': {
+                'resourceType': 'Observation',
+                'id': 'ext-obs-1',
+                'status': 'final',
+                'code': {
+                  'coding': [
+                    {'system': 'http://loinc.org', 'code': '3016-3'},
+                  ],
+                  'text': 'TSH',
+                },
+                'subject': {'reference': 'Patient/ext-patient-1'},
+                'effectiveDateTime': '2026-12-09T09:00:00Z',
+                'valueQuantity': {'value': 2.4, 'unit': 'mIU/L'},
+              },
+            },
+          ],
+        });
 
-      final decoded = vault.bundleService.decodeBundleJson(externalJson);
-      expect(decoded, isA<Success<FhirBundle>>());
-      final bundle = (decoded as Success<FhirBundle>).value;
+        final decoded = vault.bundleService.decodeBundleJson(externalJson);
+        expect(decoded, isA<Success<FhirBundle>>());
+        final bundle = (decoded as Success<FhirBundle>).value;
 
-      final firstImport = await vault.bundleService.importBundle(
-        bundle,
-        mode: BackupRestoreMode.mergeKeepExisting,
-      );
-      expect(firstImport, isA<Success<BackupRestoreSummary>>());
-      final firstSummary = (firstImport as Success<BackupRestoreSummary>).value;
-      expect(firstSummary.profilesImported, 1);
-      expect(firstSummary.reportsImported, 1);
-      expect(firstSummary.observationsImported, 1);
+        final firstImport = await vault.bundleService.importBundle(
+          bundle,
+          mode: BackupRestoreMode.mergeKeepExisting,
+        );
+        expect(firstImport, isA<Success<BackupRestoreSummary>>());
+        final firstSummary =
+            (firstImport as Success<BackupRestoreSummary>).value;
+        expect(firstSummary.profilesImported, 1);
+        expect(firstSummary.reportsImported, 1);
+        expect(firstSummary.observationsImported, 1);
 
-      final secondImport = await vault.bundleService.importBundle(
-        bundle,
-        mode: BackupRestoreMode.mergeKeepExisting,
-      );
-      final secondSummary =
-          (secondImport as Success<BackupRestoreSummary>).value;
-      expect(secondSummary.profilesSkipped, 1);
-      expect(secondSummary.reportsSkipped, 1);
-      expect(secondSummary.observationsSkipped, 1);
-    });
+        final secondImport = await vault.bundleService.importBundle(
+          bundle,
+          mode: BackupRestoreMode.mergeKeepExisting,
+        );
+        final secondSummary =
+            (secondImport as Success<BackupRestoreSummary>).value;
+        expect(secondSummary.profilesSkipped, 1);
+        expect(secondSummary.reportsSkipped, 1);
+        expect(secondSummary.observationsSkipped, 1);
+      },
+    );
   });
 
-  group('Encrypted .vabackup archive', () {
+  group('Encrypted .phrbackup archive', () {
     test('wipe-and-restore preserves all profiles, observations, active profile, and PDF attachments', () async {
       final source = await _VaultHarness.open();
       addTearDown(source.dispose);
@@ -652,7 +657,7 @@ void main() {
           relationship: 'self',
           provenance: SourceProvenance(
             sourceType: RecordSourceType.manual,
-            sourceName: 'VitArca Profile',
+            sourceName: '${Brand.name} Profile',
           ),
         ),
       );
@@ -818,7 +823,7 @@ void main() {
                 displayName: 'Should Not Persist',
                 provenance: SourceProvenance(
                   sourceType: RecordSourceType.manual,
-                  sourceName: 'VitArca Profile',
+                  sourceName: '${Brand.name} Profile',
                 ),
               ),
             ],

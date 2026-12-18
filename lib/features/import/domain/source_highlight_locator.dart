@@ -1,9 +1,9 @@
 import 'dart:math';
 
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
-import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/parsing/domain/report_text_utils.dart';
+import 'package:phr/features/parsing/domain/spatial_page_text_formatter.dart';
 
 class NormalizedHighlightBox extends Equatable {
   const NormalizedHighlightBox({

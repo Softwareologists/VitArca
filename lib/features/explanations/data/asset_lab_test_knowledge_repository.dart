@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:vitarca/features/explanations/domain/lab_test_knowledge.dart';
+import 'package:phr/features/explanations/domain/lab_test_knowledge.dart';
 
 /// Reads the MedlinePlus lab test asset that `tool/medlineplus` builds.
 class AssetLabTestKnowledgeRepository implements LabTestKnowledgeRepository {

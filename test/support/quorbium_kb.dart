@@ -1,4 +1,4 @@
-import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
+import 'package:phr/core/normalization/loinc_knowledge_base.dart';
 
 /// Codes of four LOINC terms that all name the made-up test "Quorbium", so
 /// the resolver suggests the first three and keeps the fourth for the AI.

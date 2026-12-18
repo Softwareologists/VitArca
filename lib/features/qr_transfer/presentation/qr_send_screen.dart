@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/qr_transfer/domain/qr_transfer_models.dart';
-import 'package:vitarca/features/qr_transfer/presentation/qr_matrix_view.dart';
-import 'package:vitarca/features/qr_transfer/presentation/qr_transfer_controller.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/qr_transfer/domain/qr_transfer_models.dart';
+import 'package:phr/features/qr_transfer/presentation/qr_matrix_view.dart';
+import 'package:phr/features/qr_transfer/presentation/qr_transfer_controller.dart';
 
 enum QrPlaybackSpeed {
   slow('Slow', Duration(milliseconds: 650)),

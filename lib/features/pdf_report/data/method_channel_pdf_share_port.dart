@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/backup_file_port.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_share_port.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/backup_file_port.dart';
+import 'package:phr/features/pdf_report/domain/pdf_share_port.dart';
 
 class MethodChannelPdfSharePort implements PdfSharePort {
   MethodChannelPdfSharePort({
@@ -10,7 +10,7 @@ class MethodChannelPdfSharePort implements PdfSharePort {
     MethodChannel? shareChannel,
   }) : _shareChannel =
            shareChannel ??
-           const MethodChannel('tech.softwareologists.vitarca/share');
+           const MethodChannel('tech.softwareologists.phr/share');
 
   final BackupFilePort _filePort;
   final MethodChannel _shareChannel;

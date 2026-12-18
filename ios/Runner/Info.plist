@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>VitArca</string>
+	<string>WellStrand</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>VitArca</string>
+	<string>WellStrand</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,11 +27,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSFaceIDUsageDescription</key>
-	<string>VitArca uses Face ID to unlock your health records.</string>
+	<string>WellStrand uses Face ID to unlock your health records.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>VitArca copies the Apple Health data you allow into the profile you pick.</string>
+	<string>WellStrand copies the Apple Health data you allow into the profile you pick.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>VitArca writes health measurements you choose to share with Apple Health.</string>
+	<string>WellStrand writes health measurements you choose to share with Apple Health.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

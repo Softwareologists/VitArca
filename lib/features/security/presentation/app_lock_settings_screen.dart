@@ -2,11 +2,12 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/security/domain/app_lock_models.dart';
-import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
-import 'package:vitarca/features/security/presentation/pin_entry_view.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/security/domain/app_lock_models.dart';
+import 'package:phr/features/security/presentation/app_lock_controller.dart';
+import 'package:phr/features/security/presentation/pin_entry_view.dart';
 
 class AppLockSettingsScreen extends ConsumerWidget {
   const AppLockSettingsScreen({super.key});
@@ -49,7 +50,7 @@ class AppLockSettingsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Require a 6-digit PIN or device biometrics when opening VitArca or returning from the background.',
+                          'Require a 6-digit PIN or device biometrics when opening ${Brand.name} or returning from the background.',
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         const SizedBox(height: 16),

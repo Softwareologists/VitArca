@@ -1,7 +1,7 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/health_sync/health_sync_state_store.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/health_sync/health_sync_state_store.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/utils/result.dart';
 
 class DriftHealthSyncStateStore implements HealthSyncStateStore {
   DriftHealthSyncStateStore(this._db);

@@ -1,4 +1,4 @@
-import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:phr/core/errors/app_failure.dart';
 
 sealed class Result<T> {
   const Result();

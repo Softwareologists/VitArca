@@ -1,4 +1,4 @@
-package tech.softwareologists.vitarca
+package tech.softwareologists.phr
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

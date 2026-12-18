@@ -54,8 +54,8 @@ class SourceProvenance extends Equatable {
     this.sourceRecordId,
   });
 
-  static const String sourceTypeSystem = 'urn:vitarca:source-type';
-  static const String sourceRecordIdSystem = 'urn:vitarca:source-record-id';
+  static const String sourceTypeSystem = 'urn:phr:source-type';
+  static const String sourceRecordIdSystem = 'urn:phr:source-record-id';
 
   final RecordSourceType sourceType;
   final String sourceName;

@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 /// Root scope with Riverpod 3's automatic provider retry disabled: failures
 /// come from local storage and parsing, so retrying only hides the error
 /// behind a spinner instead of showing it with its Retry action.
-class VitArcaProviderScope extends StatelessWidget {
-  const VitArcaProviderScope({
+class PhrProviderScope extends StatelessWidget {
+  const PhrProviderScope({
     super.key,
     this.overrides = const [],
     required this.child,

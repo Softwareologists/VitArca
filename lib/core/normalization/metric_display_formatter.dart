@@ -1,8 +1,8 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/utils/result.dart';
 
 class FormattedMetricReading extends Equatable {
   const FormattedMetricReading({

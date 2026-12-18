@@ -2,10 +2,10 @@
 # Runs tool/fdroid/build.sh inside the F-Droid buildserver image the way the
 # F-Droid recipe does: same build path, user, Java, NDK and Flutter srclib.
 # Run as root in registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie
-# with the repository mounted at /home/vagrant/build/tech.softwareologists.vitarca.
+# with the repository mounted at /home/vagrant/build/tech.softwareologists.phr.
 set -euo pipefail
 
-app_dir=/home/vagrant/build/tech.softwareologists.vitarca
+app_dir=/home/vagrant/build/tech.softwareologists.phr
 flutter_dir=/home/vagrant/build/srclib/flutter
 # shellcheck source=pins.env
 source "$app_dir/tool/fdroid/pins.env"

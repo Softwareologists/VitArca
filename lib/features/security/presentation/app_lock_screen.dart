@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/widgets/brand_graphics.dart';
-import 'package:vitarca/features/security/domain/app_lock_models.dart';
-import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
-import 'package:vitarca/features/security/presentation/pin_entry_view.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/widgets/brand_graphics.dart';
+import 'package:phr/features/security/domain/app_lock_models.dart';
+import 'package:phr/features/security/presentation/app_lock_controller.dart';
+import 'package:phr/features/security/presentation/pin_entry_view.dart';
 
 class AppLockScreen extends ConsumerStatefulWidget {
   const AppLockScreen({super.key});
@@ -121,12 +122,12 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
     return Scaffold(
       body: SafeArea(
         child: PinEntryView(
-          header: const VitArcaIllustration(
-            kind: VitArcaIllustrationKind.vaultLock,
+          header: const PhrIllustration(
+            kind: PhrIllustrationKind.vaultLock,
             height: 108,
-            semanticsLabel: 'VitArca vault locked',
+            semanticsLabel: '${Brand.name} vault locked',
           ),
-          title: 'VitArca Locked',
+          title: '${Brand.name} Locked',
           subtitle: isLockedOut
               ? 'Unlock temporarily paused'
               : 'Enter your 6-digit PIN to view your health records',

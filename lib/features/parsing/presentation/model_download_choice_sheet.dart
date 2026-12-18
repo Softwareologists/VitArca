@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
 
 enum ModelDownloadChoice { now, wifi }
 

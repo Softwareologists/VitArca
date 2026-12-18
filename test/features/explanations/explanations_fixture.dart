@@ -1,24 +1,25 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_record.dart';
-import 'package:vitarca/core/health_sync/health_record_mapper.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/explanations/domain/lab_test_knowledge.dart';
-import 'package:vitarca/features/insights/domain/health_insights_service.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_record.dart';
+import 'package:phr/core/health_sync/health_record_mapper.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/explanations/domain/lab_test_knowledge.dart';
+import 'package:phr/features/insights/domain/health_insights_service.dart';
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
@@ -56,7 +57,7 @@ class ExplanationsFixture {
     UnitSystem system = UnitSystem.conventional,
   }) async {
     verifyHostSqlCipher();
-    final dir = await Directory.systemTemp.createTemp('vitarca_expl_');
+    final dir = await Directory.systemTemp.createTemp('phr_expl_');
     final db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(dir.path, 'expl.db')),
@@ -78,7 +79,7 @@ class ExplanationsFixture {
         displayName: 'Aarav',
         provenance: SourceProvenance(
           sourceType: RecordSourceType.manual,
-          sourceName: 'VitArca',
+          sourceName: Brand.name,
         ),
       ),
     );

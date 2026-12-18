@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
 
 enum HealthSyncStepStatus { synced, permissionRequired, failed }
 

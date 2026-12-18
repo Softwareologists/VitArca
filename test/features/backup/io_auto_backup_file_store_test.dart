@@ -2,7 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/features/backup/data/io_auto_backup_file_store.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/features/backup/data/io_auto_backup_file_store.dart';
 
 void main() {
   late Directory tmp;
@@ -34,7 +35,7 @@ void main() {
 
   test('a missing sidecar leaves the backup with a null date', () async {
     await store.writeCurrent(bytes(5), DateTime.utc(2026, 12, 18));
-    File('${root.path}/vitarca.vabackup.json').deleteSync();
+    File('${root.path}/${Brand.fileSlug}.phrbackup.json').deleteSync();
 
     final current = await store.current();
     expect(current, isNotNull);
@@ -52,7 +53,7 @@ void main() {
     expect(earlier.length, 2);
     expect(earlier.map((e) => e.path).toSet().length, 2);
     expect(earlier.every((e) => e.createdAt == at), isTrue);
-    expect(earlier.first.path, endsWith('-2.vabackup'));
+    expect(earlier.first.path, endsWith('-2.phrbackup'));
     expect((await store.read(earlier.first)).length, 2);
     expect(await store.current(), isNull);
   });

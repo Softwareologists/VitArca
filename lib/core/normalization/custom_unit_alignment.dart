@@ -1,6 +1,6 @@
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/utils/result.dart';
 
 /// Puts the readings of a test outside the catalog on one unit.
 ///

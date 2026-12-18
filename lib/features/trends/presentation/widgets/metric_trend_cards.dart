@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/widgets/clinical_status_badge.dart';
-import 'package:vitarca/features/trends/domain/trend_models.dart';
-import 'package:vitarca/features/trends/presentation/trend_line_chart.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/widgets/clinical_status_badge.dart';
+import 'package:phr/features/trends/domain/trend_models.dart';
+import 'package:phr/features/trends/presentation/trend_line_chart.dart';
 
 class MetricLatestSummaryCard extends StatelessWidget {
   const MetricLatestSummaryCard({

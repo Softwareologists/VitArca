@@ -1,9 +1,9 @@
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/health_sync/health_platform.dart';
-import 'package:vitarca/core/health_sync/health_platform_adapter.dart';
-import 'package:vitarca/core/health_sync/health_record.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/health_sync/data/method_channel_health_bridge.dart';
+import 'package:phr/core/health_sync/health_platform.dart';
+import 'package:phr/core/health_sync/health_platform_adapter.dart';
+import 'package:phr/core/health_sync/health_record.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/health_sync/data/method_channel_health_bridge.dart';
 
 class HealthKitClinicalHook implements HealthClinicalHook {
   HealthKitClinicalHook({required this._bridge});
@@ -31,8 +31,7 @@ class HealthKitAdapter implements HealthPlatformAdapter {
     MethodChannel? channel,
     this._additionalClinicalHooks = const [],
   }) : _bridge = MethodChannelHealthBridge(
-         channel ??
-             const MethodChannel('tech.softwareologists.vitarca/health_kit'),
+         channel ?? const MethodChannel('tech.softwareologists.phr/health_kit'),
        );
 
   final MethodChannelHealthBridge _bridge;

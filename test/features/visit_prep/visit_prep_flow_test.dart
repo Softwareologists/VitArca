@@ -7,33 +7,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:path/path.dart' as p;
-import 'package:vitarca/app/app.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/explanations/data/asset_lab_test_knowledge_repository.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/insights/presentation/insights_controller.dart';
-import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
-import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_share_port.dart';
-import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/domain/profile_service.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
-import 'package:vitarca/features/visit_prep/data/drift_visit_prep_repository.dart';
-import 'package:vitarca/features/visit_prep/data/pw_visit_pdf_renderer.dart';
-import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
-import 'package:vitarca/features/visit_prep/presentation/visit_prep_controller.dart';
+import 'package:phr/app/app.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/explanations/data/asset_lab_test_knowledge_repository.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/insights/presentation/insights_controller.dart';
+import 'package:phr/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:phr/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:phr/features/pdf_report/domain/pdf_share_port.dart';
+import 'package:phr/features/profiles/data/drift_profile_repository.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/domain/profile_service.dart';
+import 'package:phr/features/profiles/presentation/profiles_controller.dart';
+import 'package:phr/features/visit_prep/data/drift_visit_prep_repository.dart';
+import 'package:phr/features/visit_prep/data/pw_visit_pdf_renderer.dart';
+import 'package:phr/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:phr/features/visit_prep/presentation/visit_prep_controller.dart';
 
 import '../../support/explanation_overrides.dart';
 import '../../support/host_sqlcipher.dart';
@@ -106,7 +106,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_visit_ui_');
+    tempDir = await Directory.systemTemp.createTemp('phr_visit_ui_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'visit_ui.db')),
@@ -216,10 +216,7 @@ void main() {
       fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
       layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
     ];
-    return VitArcaProviderScope(
-      overrides: overrides,
-      child: const VitArcaApp(),
-    );
+    return PhrProviderScope(overrides: overrides, child: const PhrApp());
   }
 
   void useTallPhone(WidgetTester tester) {

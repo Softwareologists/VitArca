@@ -1,13 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/features/trends/domain/trend_models.dart';
-import 'package:vitarca/features/trends/presentation/trend_line_chart.dart';
-import 'package:vitarca/features/trends/presentation/trends_controller.dart';
-import 'package:vitarca/features/trends/presentation/widgets/metric_reading_inspect_sheet.dart';
-import 'package:vitarca/features/trends/presentation/widgets/metric_trend_cards.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/features/trends/domain/trend_models.dart';
+import 'package:phr/features/trends/presentation/trend_line_chart.dart';
+import 'package:phr/features/trends/presentation/trends_controller.dart';
+import 'package:phr/features/trends/presentation/widgets/metric_reading_inspect_sheet.dart';
+import 'package:phr/features/trends/presentation/widgets/metric_trend_cards.dart';
 
 typedef TrendOverlayBuild = Widget Function(
   ChartOverlay? overlay,

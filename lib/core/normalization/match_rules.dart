@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen.dart';
 
 /// Whether the user joined a printed test name to a metric or kept it apart.
 enum MatchDecision {
@@ -107,7 +107,7 @@ class MatchRuleBook {
   }
 }
 
-const String _conceptMapUrl = 'urn:vitarca:test-name-matches';
+const String _conceptMapUrl = 'urn:phr:test-name-matches';
 const String _separateCode = 'not-related-to';
 
 /// Writes the rules as one FHIR ConceptMap, one element per rule.
@@ -123,17 +123,17 @@ Map<String, Object?> matchRulesToConceptMap(List<MatchRule> rules) => {
             'code': rule.normalizedLabel,
             if (rule.printedLabel != null) 'display': rule.printedLabel,
             'extension': [
-              {'url': 'urn:vitarca:rule-id', 'valueString': rule.id},
+              {'url': 'urn:phr:rule-id', 'valueString': rule.id},
               {
-                'url': 'urn:vitarca:specimen',
+                'url': 'urn:phr:specimen',
                 'valueString': rule.specimen.wireValue,
               },
               {
-                'url': 'urn:vitarca:rule-source',
+                'url': 'urn:phr:rule-source',
                 'valueString': rule.source.wireValue,
               },
               {
-                'url': 'urn:vitarca:created-at',
+                'url': 'urn:phr:created-at',
                 'valueDateTime': rule.createdAt.toUtc().toIso8601String(),
               },
             ],
@@ -183,7 +183,7 @@ List<MatchRule> matchRulesFromConceptMap(Object? json) {
           }
         }
       }
-      final id = ext['urn:vitarca:rule-id'];
+      final id = ext['urn:phr:rule-id'];
       if (id == null) continue;
       rules.add(
         MatchRule(
@@ -193,14 +193,14 @@ List<MatchRule> matchRulesFromConceptMap(Object? json) {
               ? element['display'] as String
               : null,
           specimen: MatchRule.ruleSpecimen(
-            Specimen.fromWire(ext['urn:vitarca:specimen']),
+            Specimen.fromWire(ext['urn:phr:specimen']),
           ),
           decision: target['equivalence'] == _separateCode
               ? MatchDecision.separate
               : MatchDecision.accept,
-          source: MatchSource.fromWire(ext['urn:vitarca:rule-source'] ?? ''),
+          source: MatchSource.fromWire(ext['urn:phr:rule-source'] ?? ''),
           createdAt:
-              DateTime.tryParse(ext['urn:vitarca:created-at'] ?? '')?.toUtc() ??
+              DateTime.tryParse(ext['urn:phr:created-at'] ?? '')?.toUtc() ??
               DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
           targetCode: target['code'] is String
               ? target['code'] as String

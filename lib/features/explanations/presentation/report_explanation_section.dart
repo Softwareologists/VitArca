@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/features/explanations/domain/template_summary.dart';
-import 'package:vitarca/features/explanations/presentation/explanations_controller.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/features/explanations/domain/template_summary.dart';
+import 'package:phr/features/explanations/presentation/explanations_controller.dart';
 
 /// The **Explain this report** button and, once tapped, the summary with its
 /// disclaimer.

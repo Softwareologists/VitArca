@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/features/insights/presentation/insights_controller.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/features/insights/presentation/insights_controller.dart';
 
 /// Hidden until at least one home reading qualifies for the draw date.
 class AroundThisTestCard extends ConsumerWidget {

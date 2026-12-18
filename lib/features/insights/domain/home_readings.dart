@@ -1,7 +1,7 @@
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
 
 DateTime localDay(DateTime t) {
   final local = t.toLocal();

@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:vitarca/core/normalization/metric_resolver.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/llm_page_extraction_runner.dart';
+import 'package:phr/core/normalization/metric_resolver.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/llm_page_extraction_runner.dart';
 
 /// One printed test name for the AI tier to match.
 class AiMatchQuery {

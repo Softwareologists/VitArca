@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/features/ingestion/domain/pdf_document_models.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
 
 bool observationNeedsAttention(ExtractedObservationDraft obs) {
   if (obs.matchSuggestions.isNotEmpty) return true;

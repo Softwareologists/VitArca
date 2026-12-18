@@ -1,9 +1,9 @@
 import 'package:drift/drift.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/normalization/match_rules.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/normalization/match_rules.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/utils/result.dart';
 
 /// Stores the user's test name match rules. One rule exists per printed
 /// label and specimen; saving another replaces it.

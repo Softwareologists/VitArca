@@ -1,5 +1,5 @@
-#ifndef VITARCA_LLM_H
-#define VITARCA_LLM_H
+#ifndef PHR_LLM_H
+#define PHR_LLM_H
 
 #include <stddef.h>
 #include <stdint.h>

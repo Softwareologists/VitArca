@@ -3,17 +3,17 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/features/explanations/domain/template_summary.dart';
-import 'package:vitarca/features/explanations/presentation/explanations_controller.dart';
-import 'package:vitarca/features/explanations/presentation/report_explanation_section.dart';
-import 'package:vitarca/features/parsing/data/method_channel_local_llm_runtime.dart';
-import 'package:vitarca/features/parsing/data/parsing_providers.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/features/explanations/domain/template_summary.dart';
+import 'package:phr/features/explanations/presentation/explanations_controller.dart';
+import 'package:phr/features/explanations/presentation/report_explanation_section.dart';
+import 'package:phr/features/parsing/data/method_channel_local_llm_runtime.dart';
+import 'package:phr/features/parsing/data/parsing_providers.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
 
 import 'explanations_fixture.dart';
 
-const _channelName = 'tech.softwareologists.vitarca/local_llm';
+const _channelName = 'tech.softwareologists.phr/local_llm';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -73,7 +73,7 @@ void main() {
       nativeCalls.clear();
 
       await tester.pumpWidget(
-        VitArcaProviderScope(
+        PhrProviderScope(
           overrides: [
             localLlmRuntimeProvider.overrideWithValue(runtime),
             labTestKnowledgePortProvider.overrideWith(

@@ -8,15 +8,15 @@ import os
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
-  private let deviceCapabilityChannelName = "tech.softwareologists.vitarca/device_capability"
-  private let backupScopeChannelName = "tech.softwareologists.vitarca/backup_scope"
-  private let pdfPickerChannelName = "tech.softwareologists.vitarca/pdf_picker"
-  private let secureStorageChannelName = "tech.softwareologists.vitarca/secure_storage"
-  private let biometricAuthChannelName = "tech.softwareologists.vitarca/biometric_auth"
-  private let healthKitChannelName = "tech.softwareologists.vitarca/health_kit"
-  private let localLlmChannelName = "tech.softwareologists.vitarca/local_llm"
-  private let modelDownloadChannelName = "tech.softwareologists.vitarca/model_download"
-  private let keychainServiceName = "tech.softwareologists.vitarca.secure_storage"
+  private let deviceCapabilityChannelName = "tech.softwareologists.phr/device_capability"
+  private let backupScopeChannelName = "tech.softwareologists.phr/backup_scope"
+  private let pdfPickerChannelName = "tech.softwareologists.phr/pdf_picker"
+  private let secureStorageChannelName = "tech.softwareologists.phr/secure_storage"
+  private let biometricAuthChannelName = "tech.softwareologists.phr/biometric_auth"
+  private let healthKitChannelName = "tech.softwareologists.phr/health_kit"
+  private let localLlmChannelName = "tech.softwareologists.phr/local_llm"
+  private let modelDownloadChannelName = "tech.softwareologists.phr/model_download"
+  private let keychainServiceName = "tech.softwareologists.phr.secure_storage"
   private lazy var healthStore = HKHealthStore()
   private let localLlm = LocalLlmBridge()
   private let modelDownload = ModelDownloadBridge()
@@ -92,7 +92,7 @@ import os
         result(context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError))
       case "authenticate":
         let args = call.arguments as? [String: Any]
-        let reason = (args?["reason"] as? String) ?? "Unlock VitArca"
+        let reason = (args?["reason"] as? String) ?? "Unlock WellStrand"
         self.authenticateWithBiometrics(reason: reason, result: result)
       default:
         result(FlutterMethodNotImplemented)
@@ -825,7 +825,7 @@ import os
     }
   }
 
-  /// Deletes the samples VitArca wrote for the given records, matched by the external UUID metadata
+  /// Deletes the samples the app wrote for the given records, matched by the external UUID metadata
   /// the write stored. Answers the client ids of every type whose deletion succeeded or found
   /// nothing left to delete.
   private func deleteHealthKitSamples(arguments: Any?, result: @escaping FlutterResult) {

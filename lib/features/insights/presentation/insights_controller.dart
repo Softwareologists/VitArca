@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/fhir/fhir_port_providers.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
-import 'package:vitarca/features/insights/domain/health_insights_service.dart';
-import 'package:vitarca/features/insights/domain/home_readings.dart';
+import 'package:phr/core/fhir/fhir_port_providers.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
+import 'package:phr/features/insights/domain/health_insights_service.dart';
+import 'package:phr/features/insights/domain/home_readings.dart';
 
 const Set<String> hba1cCodes = {'4548-4', '17856-6'};
 

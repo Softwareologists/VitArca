@@ -12,9 +12,9 @@ void Function(String line)? consoleLogSink;
 /// reaches logcat in release or profile builds, so only debug builds skip it.
 bool logToConsole = !kDebugMode;
 
-/// Writes one `vitarca.*` log event to `dart:developer` and, outside debug
+/// Writes one `phr.*` log event to `dart:developer` and, outside debug
 /// builds, to the console so `adb logcat | grep <name>` finds it.
-void writeVitarcaLog(String name, String event, Map<String, Object?> fields) {
+void writePhrLog(String name, String event, Map<String, Object?> fields) {
   final details = fields.entries.map((e) => '${e.key}=${e.value}').join(' ');
   final message = details.isEmpty ? event : '$event $details';
   developer.log(message, name: name);
@@ -29,5 +29,5 @@ void logLocalLlm(String event, Map<String, Object?> fields) {
     sink(event, fields);
     return;
   }
-  writeVitarcaLog('vitarca.local_llm', event, fields);
+  writePhrLog('phr.local_llm', event, fields);
 }

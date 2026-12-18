@@ -4,30 +4,31 @@ import 'dart:io';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/app/theme.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
-import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
-import 'package:vitarca/features/qr_transfer/domain/qr_scanner_port.dart';
-import 'package:vitarca/features/qr_transfer/domain/qr_transfer_codec.dart';
-import 'package:vitarca/features/qr_transfer/domain/qr_transfer_models.dart';
-import 'package:vitarca/features/qr_transfer/presentation/qr_matrix_view.dart';
-import 'package:vitarca/features/qr_transfer/presentation/qr_receive_screen.dart';
-import 'package:vitarca/features/qr_transfer/presentation/qr_send_screen.dart';
-import 'package:vitarca/features/qr_transfer/presentation/qr_transfer_controller.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/app/theme.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/backup/domain/fhir_bundle_service.dart';
+import 'package:phr/features/profiles/data/drift_profile_repository.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/presentation/profiles_controller.dart';
+import 'package:phr/features/qr_transfer/domain/qr_scanner_port.dart';
+import 'package:phr/features/qr_transfer/domain/qr_transfer_codec.dart';
+import 'package:phr/features/qr_transfer/domain/qr_transfer_models.dart';
+import 'package:phr/features/qr_transfer/presentation/qr_matrix_view.dart';
+import 'package:phr/features/qr_transfer/presentation/qr_receive_screen.dart';
+import 'package:phr/features/qr_transfer/presentation/qr_send_screen.dart';
+import 'package:phr/features/qr_transfer/presentation/qr_transfer_controller.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -68,7 +69,7 @@ void main() {
   });
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_qr_ui_');
+    tempDir = await Directory.systemTemp.createTemp('phr_qr_ui_');
     db = AppDatabase(
       await openEncryptedExecutor(
         file: File(p.join(tempDir.path, 'qr_ui.db')),
@@ -101,7 +102,7 @@ void main() {
       displayName: 'Vikram Mehta',
       provenance: SourceProvenance(
         sourceType: RecordSourceType.manual,
-        sourceName: 'VitArca Profile',
+        sourceName: '${Brand.name} Profile',
       ),
     );
     await profileRepo.createProfile(patient);
@@ -161,7 +162,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
-        VitArcaProviderScope(
+        PhrProviderScope(
           overrides: [
             profileRepositoryPortProvider.overrideWithValue(profileRepo),
             fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
@@ -256,7 +257,7 @@ void main() {
       final fakeScanner = _FakeQrScannerPort();
 
       await tester.pumpWidget(
-        VitArcaProviderScope(
+        PhrProviderScope(
           overrides: [
             profileRepositoryPortProvider.overrideWithValue(profileRepo),
             fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),

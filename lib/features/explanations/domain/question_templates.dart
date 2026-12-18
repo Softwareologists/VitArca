@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/normalization/unit_display.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/insights/domain/home_readings.dart';
+import 'package:phr/core/normalization/unit_display.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/insights/domain/home_readings.dart';
 
 enum QuestionKind { labChange, notRetested, homeMetricChange, hba1cDifference }
 

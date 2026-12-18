@@ -1,19 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/app_shell.dart';
-import 'package:vitarca/app/route_wrappers.dart';
-import 'package:vitarca/features/backup/presentation/auto_backup_controller.dart';
-import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
-import 'package:vitarca/features/parsing/presentation/ai_model_prompt_screen.dart';
-import 'package:vitarca/features/parsing/presentation/learned_templates_screen.dart';
-import 'package:vitarca/features/parsing/presentation/on_device_ai_screen.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/presentation/manage_profiles_screen.dart';
-import 'package:vitarca/features/profiles/presentation/onboarding_profile_screen.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
-import 'package:vitarca/features/security/presentation/app_lock_settings_screen.dart';
-import 'package:vitarca/features/settings/presentation/match_rules_screen.dart';
+import 'package:phr/app/app_shell.dart';
+import 'package:phr/app/route_wrappers.dart';
+import 'package:phr/features/backup/presentation/auto_backup_controller.dart';
+import 'package:phr/features/parsing/presentation/ai_model_prompt_controller.dart';
+import 'package:phr/features/parsing/presentation/ai_model_prompt_screen.dart';
+import 'package:phr/features/parsing/presentation/learned_templates_screen.dart';
+import 'package:phr/features/parsing/presentation/on_device_ai_screen.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/presentation/manage_profiles_screen.dart';
+import 'package:phr/features/profiles/presentation/onboarding_profile_screen.dart';
+import 'package:phr/features/profiles/presentation/profiles_controller.dart';
+import 'package:phr/features/security/presentation/app_lock_settings_screen.dart';
+import 'package:phr/features/settings/presentation/match_rules_screen.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void trigger() => notifyListeners();

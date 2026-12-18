@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/widgets/profile_avatar.dart';
-import 'package:vitarca/features/profiles/domain/profile_formatters.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/widgets/profile_avatar.dart';
+import 'package:phr/features/profiles/domain/profile_formatters.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
 
 class ActiveProfileCard extends StatelessWidget {
   const ActiveProfileCard({

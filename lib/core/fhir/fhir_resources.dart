@@ -1,9 +1,10 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/utils/result.dart';
 
 sealed class FhirResource extends Equatable {
   const FhirResource();
@@ -46,7 +47,7 @@ final class FhirPatient extends FhirResource {
   });
 
   static const String _relationshipExtensionUrl =
-      'urn:vitarca:patient-relationship';
+      'urn:phr:patient-relationship';
 
   @override
   final String id;
@@ -169,9 +170,8 @@ final class FhirObservation extends FhirResource {
     this.sectionHeading,
   });
 
-  static const String _reportIdExtensionUrl = 'urn:vitarca:report-id';
-  static const String _sectionHeadingExtensionUrl =
-      'urn:vitarca:section-heading';
+  static const String _reportIdExtensionUrl = 'urn:phr:report-id';
+  static const String _sectionHeadingExtensionUrl = 'urn:phr:section-heading';
   static const String _categorySystem =
       'http://terminology.hl7.org/CodeSystem/observation-category';
 
@@ -604,7 +604,7 @@ class FhirBundle extends Equatable {
     'entry': entries
         .map(
           (resource) => {
-            'fullUrl': 'urn:vitarca:${resource.resourceType}/${resource.id}',
+            'fullUrl': 'urn:phr:${resource.resourceType}/${resource.id}',
             'resource': resource.toJson(),
           },
         )
@@ -680,7 +680,9 @@ SourceProvenance _requireProvenance(Map<String, Object?> json) {
       ? SourceProvenance.fromFhirMeta(rawMeta)
       : null;
   if (provenance == null) {
-    throw const FormatException('Resource missing VitArca provenance meta.');
+    throw const FormatException(
+      'Resource missing ${Brand.name} provenance meta.',
+    );
   }
   return provenance;
 }

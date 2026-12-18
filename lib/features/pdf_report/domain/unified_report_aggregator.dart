@@ -1,21 +1,21 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
-import 'package:vitarca/core/normalization/clinical_panel_order.dart';
-import 'package:vitarca/core/normalization/custom_unit_alignment.dart';
-import 'package:vitarca/core/normalization/metric_catalog.dart';
-import 'package:vitarca/core/normalization/metric_display_formatter.dart';
-import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/normalization/specimen_tag_policy.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/health_sync/health_data_type_registry.dart';
+import 'package:phr/core/normalization/clinical_panel_order.dart';
+import 'package:phr/core/normalization/custom_unit_alignment.dart';
+import 'package:phr/core/normalization/metric_catalog.dart';
+import 'package:phr/core/normalization/metric_display_formatter.dart';
+import 'package:phr/core/normalization/loinc_knowledge_base.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/normalization/specimen_tag_policy.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
 
 class UnifiedReportAggregator {
   UnifiedReportAggregator({

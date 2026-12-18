@@ -1,5 +1,5 @@
 // C API over llama.cpp for on-device extraction. Never logs prompt or output text.
-#include "vitarca_llm.h"
+#include "phr_llm.h"
 
 #include <algorithm>
 #include <atomic>
@@ -43,9 +43,9 @@ void quiet_log(ggml_log_level level, const char *text, void *) {
 #ifdef GGML_BACKEND_DL
 void log_info(const std::string &msg) {
 #ifdef __ANDROID__
-    __android_log_print(ANDROID_LOG_INFO, "VitArcaLlm", "%s", msg.c_str());
+    __android_log_print(ANDROID_LOG_INFO, "PhrLlm", "%s", msg.c_str());
 #else
-    std::fprintf(stderr, "VitArcaLlm: %s\n", msg.c_str());
+    std::fprintf(stderr, "PhrLlm: %s\n", msg.c_str());
 #endif
 }
 

@@ -1,7 +1,7 @@
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/domain/pdf_retention_policy.dart';
 
 class DriftPdfRetentionSettingsRepository
     implements PdfRetentionSettingsRepository {

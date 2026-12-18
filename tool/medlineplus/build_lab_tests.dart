@@ -11,7 +11,7 @@ import 'dart:io';
 /// Cached responses never count against that limit.
 const maxRequestsPerMinute = 80;
 const topRankedCodes = 500;
-const userAgent = 'VitArca-build-script';
+const userAgent = 'WellStrand-build-script';
 const loincOid = '2.16.840.1.113883.6.1';
 const defaultCache = '.dart_tool/medlineplus_cache';
 const defaultOut = 'assets/medlineplus/lab_tests.json.gz';

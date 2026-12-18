@@ -2,11 +2,11 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/explanations/domain/facts_document.dart';
-import 'package:vitarca/features/explanations/domain/question_templates.dart';
-import 'package:vitarca/features/insights/domain/health_insight_models.dart';
-import 'package:vitarca/features/insights/domain/home_readings.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/explanations/domain/facts_document.dart';
+import 'package:phr/features/explanations/domain/question_templates.dart';
+import 'package:phr/features/insights/domain/health_insight_models.dart';
+import 'package:phr/features/insights/domain/home_readings.dart';
 
 /// A saved visit preparation. Notes live only here and in backups: no facts
 /// document, prompt or log line carries them.

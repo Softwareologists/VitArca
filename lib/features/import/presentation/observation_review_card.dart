@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/normalization/metric_resolver.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/widgets/clinical_status_badge.dart';
-import 'package:vitarca/features/import/domain/import_review_models.dart';
-import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:phr/core/normalization/metric_resolver.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/widgets/clinical_status_badge.dart';
+import 'package:phr/features/import/domain/import_review_models.dart';
+import 'package:phr/features/parsing/domain/parsed_report_draft.dart';
 
 /// One result of the import review list. A result the matcher could not
 /// settle shows its suggested metrics with Accept and Keep separate in place of

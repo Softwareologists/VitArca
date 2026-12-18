@@ -1,8 +1,8 @@
-import 'package:vitarca/core/normalization/unit_preferences.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_renderer.dart';
-import 'package:vitarca/features/pdf_report/domain/unified_report_aggregator.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_renderer.dart';
+import 'package:phr/features/pdf_report/domain/unified_report_aggregator.dart';
 
 class PdfReportService {
   const PdfReportService({required this.aggregator, required this.renderer});

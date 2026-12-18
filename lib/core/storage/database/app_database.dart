@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart';
-import 'package:vitarca/core/storage/database/tables.dart';
+import 'package:phr/core/storage/database/tables.dart';
 
 part 'app_database.g.dart';
 

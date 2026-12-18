@@ -1,11 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/backup/domain/backup_models.dart';
-import 'package:vitarca/features/qr_transfer/domain/qr_transfer_codec.dart';
-import 'package:vitarca/features/qr_transfer/domain/qr_transfer_models.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/backup/domain/backup_models.dart';
+import 'package:phr/features/qr_transfer/domain/qr_transfer_codec.dart';
+import 'package:phr/features/qr_transfer/domain/qr_transfer_models.dart';
 
 import '../../support/host_zstd_codec.dart';
 
@@ -21,7 +22,7 @@ FhirBundle _buildLargeSampleBundle() {
     gender: 'male',
     provenance: SourceProvenance(
       sourceType: RecordSourceType.manual,
-      sourceName: 'VitArca Profile',
+      sourceName: '${Brand.name} Profile',
     ),
   );
 
@@ -143,7 +144,7 @@ void main() {
           displayName: 'Other User',
           provenance: SourceProvenance(
             sourceType: RecordSourceType.manual,
-            sourceName: 'VitArca Profile',
+            sourceName: '${Brand.name} Profile',
           ),
         ),
       ],

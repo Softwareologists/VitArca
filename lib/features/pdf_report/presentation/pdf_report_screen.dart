@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/utils/formatters.dart';
-import 'package:vitarca/core/widgets/section_header.dart';
-import 'package:vitarca/core/widgets/status_banner.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
-import 'package:vitarca/features/pdf_report/presentation/pdf_report_controller.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/utils/formatters.dart';
+import 'package:phr/core/widgets/section_header.dart';
+import 'package:phr/core/widgets/status_banner.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:phr/features/pdf_report/presentation/pdf_report_controller.dart';
 
 class PdfReportScreen extends ConsumerStatefulWidget {
   const PdfReportScreen({

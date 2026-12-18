@@ -1,5 +1,5 @@
-import 'package:vitarca/core/normalization/specimen.dart';
-import 'package:vitarca/core/normalization/unit_preferences.dart';
+import 'package:phr/core/normalization/specimen.dart';
+import 'package:phr/core/normalization/unit_preferences.dart';
 
 typedef UnitConverter = double Function(double value);
 

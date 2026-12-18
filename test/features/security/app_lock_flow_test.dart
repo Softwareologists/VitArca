@@ -2,33 +2,34 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/app/vitarca_provider_scope.dart';
-import 'package:vitarca/app/app.dart';
-import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/fhir/fhir_resources.dart';
-import 'package:vitarca/core/fhir/fhir_types.dart';
-import 'package:vitarca/core/normalization/metric_normalizer.dart';
-import 'package:vitarca/core/security/biometric_auth_client.dart';
-import 'package:vitarca/core/security/pin_crypto.dart';
-import 'package:vitarca/core/security/secure_key_store.dart';
-import 'package:vitarca/core/security/vault_key_manager.dart';
-import 'package:vitarca/core/storage/attachment_blob_store.dart';
-import 'package:vitarca/core/storage/compressed_payload_codec.dart';
-import 'package:vitarca/core/storage/database/app_database.dart';
-import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
-import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
-import 'package:vitarca/features/parsing/presentation/learned_templates_controller.dart';
-import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
-import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/domain/profile_service.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
-import 'package:vitarca/features/security/data/secure_app_lock_repository.dart';
-import 'package:vitarca/features/security/domain/app_lock_models.dart';
-import 'package:vitarca/features/security/domain/app_lock_service.dart';
-import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
+import 'package:phr/app/phr_provider_scope.dart';
+import 'package:phr/app/app.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/fhir/drift_fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/fhir/fhir_resources.dart';
+import 'package:phr/core/fhir/fhir_types.dart';
+import 'package:phr/core/normalization/metric_normalizer.dart';
+import 'package:phr/core/security/biometric_auth_client.dart';
+import 'package:phr/core/security/pin_crypto.dart';
+import 'package:phr/core/security/secure_key_store.dart';
+import 'package:phr/core/security/vault_key_manager.dart';
+import 'package:phr/core/storage/attachment_blob_store.dart';
+import 'package:phr/core/storage/compressed_payload_codec.dart';
+import 'package:phr/core/storage/database/app_database.dart';
+import 'package:phr/core/storage/database/sqlcipher_loader.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/ingestion/data/drift_pdf_retention_settings_repository.dart';
+import 'package:phr/features/parsing/data/drift_layout_template_repository.dart';
+import 'package:phr/features/parsing/presentation/learned_templates_controller.dart';
+import 'package:phr/features/profiles/data/drift_profile_repository.dart';
+import 'package:phr/features/profiles/domain/profile_models.dart';
+import 'package:phr/features/profiles/domain/profile_service.dart';
+import 'package:phr/features/profiles/presentation/profiles_controller.dart';
+import 'package:phr/features/security/data/secure_app_lock_repository.dart';
+import 'package:phr/features/security/domain/app_lock_models.dart';
+import 'package:phr/features/security/domain/app_lock_service.dart';
+import 'package:phr/features/security/presentation/app_lock_controller.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -52,7 +53,7 @@ void main() {
   setUpAll(verifyHostSqlCipher);
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('vitarca_lock_flow_');
+    tempDir = await Directory.systemTemp.createTemp('phr_lock_flow_');
     dbFile = File(p.join(tempDir.path, 'records.db'));
     keyStore = _InMemorySecureKeyStore();
     biometricClient = _StubBiometricAuthClient();
@@ -133,7 +134,7 @@ void main() {
   });
 
   Widget buildApp() {
-    return VitArcaProviderScope(
+    return PhrProviderScope(
       overrides: [
         appLockServicePortProvider.overrideWithValue(lockService),
         appLockClockProvider.overrideWithValue(() => currentNow),
@@ -142,7 +143,7 @@ void main() {
         layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
         pdfRetentionRepositoryPortProvider.overrideWithValue(retentionRepo),
       ],
-      child: const VitArcaApp(),
+      child: const PhrApp(),
     );
   }
 
@@ -172,7 +173,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Locked state completely removes records from widget tree.
-      expect(find.text('VitArca Locked'), findsOneWidget);
+      expect(find.text('${Brand.name} Locked'), findsOneWidget);
       expect(find.text('Priya Sharma'), findsNothing);
       expect(find.text('Priya Thyroid Panel'), findsNothing);
 
@@ -196,7 +197,7 @@ void main() {
       // 3. Correct PIN unlocks and displays records.
       await enterPin(tester, '135790');
       await tester.pumpAndSettle();
-      expect(find.text('VitArca Locked'), findsNothing);
+      expect(find.text('${Brand.name} Locked'), findsNothing);
       expect(find.text('Priya Sharma'), findsOneWidget);
       expect(find.text('Priya Thyroid Panel'), findsOneWidget);
 
@@ -225,7 +226,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
 
-      expect(find.text('VitArca Locked'), findsOneWidget);
+      expect(find.text('${Brand.name} Locked'), findsOneWidget);
       expect(find.text('Priya Sharma'), findsNothing);
 
       // Authenticate via biometric button.
@@ -233,7 +234,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('pin_key_biometric')));
       await tester.pumpAndSettle();
 
-      expect(find.text('VitArca Locked'), findsNothing);
+      expect(find.text('${Brand.name} Locked'), findsNothing);
       expect(find.text('App Lock'), findsOneWidget);
 
       // 5. Rotate PIN via Settings -> App Lock -> Change PIN.
@@ -251,7 +252,7 @@ void main() {
       biometricClient.nextOutcome = BiometricAuthOutcome.cancelled;
       await tester.tap(find.byKey(const ValueKey('lock_now_tile')));
       await tester.pumpAndSettle();
-      expect(find.text('VitArca Locked'), findsOneWidget);
+      expect(find.text('${Brand.name} Locked'), findsOneWidget);
 
       await enterPin(tester, '135790');
       expect(find.text('Incorrect PIN.'), findsOneWidget);
@@ -259,7 +260,7 @@ void main() {
       await enterPin(tester, '246810');
       await tester.pumpAndSettle();
 
-      expect(find.text('VitArca Locked'), findsNothing);
+      expect(find.text('${Brand.name} Locked'), findsNothing);
       expect(find.text('App Lock'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();

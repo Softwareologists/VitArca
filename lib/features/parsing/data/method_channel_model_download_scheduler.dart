@@ -3,12 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/device_capability.dart';
-import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
-import 'package:vitarca/features/parsing/domain/local_model_models.dart';
-import 'package:vitarca/features/parsing/domain/model_download.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/device_capability.dart';
+import 'package:phr/features/parsing/domain/local_llm_log.dart';
+import 'package:phr/features/parsing/domain/local_model_models.dart';
+import 'package:phr/features/parsing/domain/model_download.dart';
 
 /// Talks to the native background downloaders (Android WorkManager, iOS
 /// background URLSession). The download URL goes to native code but never
@@ -20,11 +20,11 @@ class MethodChannelModelDownloadScheduler implements ModelDownloadScheduler {
     EventChannel? events,
   }) : _channel =
            channel ??
-           const MethodChannel('tech.softwareologists.vitarca/model_download'),
+           const MethodChannel('tech.softwareologists.phr/model_download'),
        _events =
            events ??
            const EventChannel(
-             'tech.softwareologists.vitarca/model_download/events',
+             'tech.softwareologists.phr/model_download/events',
            );
 
   final DeviceCapabilityService _capabilityService;

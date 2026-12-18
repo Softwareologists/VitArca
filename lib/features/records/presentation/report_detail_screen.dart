@@ -1,17 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vitarca/core/theme/design_tokens.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/core/utils/date_formatters.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/core/widgets/clinical_status_badge.dart';
-import 'package:vitarca/features/records/domain/records_models.dart';
-import 'package:vitarca/features/records/domain/report_deletion_service.dart';
-import 'package:vitarca/features/records/presentation/records_controller.dart';
-import 'package:vitarca/features/records/presentation/retained_pdf_viewer_sheet.dart';
-import 'package:vitarca/features/records/presentation/widgets/report_detail_panel_card.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/theme/design_tokens.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/core/utils/date_formatters.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/core/widgets/clinical_status_badge.dart';
+import 'package:phr/features/records/domain/records_models.dart';
+import 'package:phr/features/records/domain/report_deletion_service.dart';
+import 'package:phr/features/records/presentation/records_controller.dart';
+import 'package:phr/features/records/presentation/retained_pdf_viewer_sheet.dart';
+import 'package:phr/features/records/presentation/widgets/report_detail_panel_card.dart';
 
 class ReportDetailScreen extends ConsumerStatefulWidget {
   const ReportDetailScreen({
@@ -86,7 +87,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
           'Permanently delete ${preview.title} from '
           '${formatShortDate(preview.reportDate)} and its $results? '
           'This cannot be undone.'
-          '${preview.platformCopies > 0 ? ' VitArca will also remove the copies it saved to ${preview.platformName}.' : ''}',
+          '${preview.platformCopies > 0 ? ' ${Brand.name} will also remove the copies it saved to ${preview.platformName}.' : ''}',
         ),
         actions: [
           TextButton(
@@ -125,7 +126,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
         SnackBar(
           content: Text(
             outcome.platformCopiesQueued > 0
-                ? 'Report deleted. VitArca will remove its '
+                ? 'Report deleted. ${Brand.name} will remove its '
                       '${preview.platformName} copies at the next sync.'
                 : 'Report deleted.',
           ),

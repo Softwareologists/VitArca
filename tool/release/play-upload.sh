@@ -6,7 +6,7 @@ set -euo pipefail
 bundle=${1:?Usage: play-upload.sh <bundle.aab> <release tag>}
 tag=${2:?Usage: play-upload.sh <bundle.aab> <release tag>}
 : "${PLAY_ACCESS_TOKEN:?Missing PLAY_ACCESS_TOKEN}"
-package=${PLAY_PACKAGE_NAME:-tech.softwareologists.vitarca}
+package=${PLAY_PACKAGE_NAME:-tech.softwareologists.phr}
 track=${PLAY_TRACK:-alpha}
 status=${PLAY_RELEASE_STATUS:-draft}
 api=${PLAY_API_ROOT:-https://androidpublisher.googleapis.com}

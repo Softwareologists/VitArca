@@ -1,15 +1,13 @@
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/errors/app_failure.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/parsing/domain/device_capability.dart';
+import 'package:phr/core/errors/app_failure.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/parsing/domain/device_capability.dart';
 
 class MethodChannelDeviceCapabilityService implements DeviceCapabilityService {
   MethodChannelDeviceCapabilityService({MethodChannel? channel})
     : _channel =
           channel ??
-          const MethodChannel(
-            'tech.softwareologists.vitarca/device_capability',
-          );
+          const MethodChannel('tech.softwareologists.phr/device_capability');
 
   final MethodChannel _channel;
 

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:vitarca/core/normalization/ucum_converter.dart';
-import 'package:vitarca/core/utils/result.dart';
+import 'package:phr/core/normalization/ucum_converter.dart';
+import 'package:phr/core/utils/result.dart';
 
 void main() {
   const converter = UcumConverter();

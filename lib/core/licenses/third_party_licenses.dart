@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:vitarca/core/normalization/loinc_providers.dart';
+import 'package:phr/core/normalization/loinc_providers.dart';
 
 const thirdPartyLicenseIndexAsset = 'assets/licenses/index.json';
 

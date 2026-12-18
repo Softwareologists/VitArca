@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:phr/core/fhir/fhir_record_repository.dart';
 
 class TimeRange extends Equatable {
   const TimeRange({required this.start, required this.end});

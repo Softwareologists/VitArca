@@ -1,11 +1,12 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:vitarca/core/fhir/fhir_provenance.dart';
-import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
-import 'package:vitarca/core/utils/result.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_report_service.dart';
-import 'package:vitarca/features/pdf_report/domain/pdf_share_port.dart';
+import 'package:phr/core/brand.dart';
+import 'package:phr/core/fhir/fhir_provenance.dart';
+import 'package:phr/core/normalization/unit_preferences_providers.dart';
+import 'package:phr/core/utils/result.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_models.dart';
+import 'package:phr/features/pdf_report/domain/pdf_report_service.dart';
+import 'package:phr/features/pdf_report/domain/pdf_share_port.dart';
 
 final pdfReportServicePortProvider = Provider<PdfReportService?>((ref) => null);
 
@@ -347,7 +348,8 @@ class PdfReportController extends AsyncNotifier<PdfReportUiState> {
     final result = await sharePort.sharePdf(
       fileName: report.fileName,
       bytes: report.bytes,
-      subject: 'VitArca ${report.data.mode.label} - ${report.data.profileName}',
+      subject:
+          '${Brand.name} ${report.data.mode.label} - ${report.data.profileName}',
     );
     if (_disposed) return;
     final latest = state.value ?? current;
