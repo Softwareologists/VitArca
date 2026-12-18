@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:vitarca/core/feature_flags.dart';
 import 'package:vitarca/features/parsing/domain/device_capability.dart';
 import 'package:vitarca/features/parsing/domain/local_model_models.dart';
 
@@ -166,7 +167,8 @@ class ModelCompatibilityEvaluator {
       return DeviceProfileRecommendation(
         profile: DeviceExtractionProfile.byokOnly,
         assessments: assessments,
-        summaryMessage: 'On-device AI requires >= 4 GB RAM and sufficient free memory/storage. Configure a BYOK provider for AI extraction.',
+        summaryMessage:
+            'On-device AI requires >= 4 GB RAM and sufficient free memory/storage.$_byokExtractionAdvice',
       );
     }
 
@@ -180,7 +182,9 @@ class ModelCompatibilityEvaluator {
 
     final summaryMessage = switch (profile) {
       DeviceExtractionProfile.byokOnly =>
-        'Configure a BYOK provider for AI extraction on this device.',
+        kCloudAiEnabled
+            ? 'Configure a BYOK provider for AI extraction on this device.'
+            : 'On-device AI is not available on this device.',
       DeviceExtractionProfile.lightweight =>
         'Lightweight 4 GB profile: ${recommended.displayName} with spatial-causal-hybrid pipeline.',
       DeviceExtractionProfile.balanced =>
@@ -208,7 +212,7 @@ class ModelCompatibilityEvaluator {
         status: ModelCompatibilityStatus.unsupported,
         reason: ModelIncompatibilityReason.insufficientTotalRam,
         reasonMessage:
-            'On-device AI requires at least 4 GB RAM (device has ${_formatGb(capability.totalRamMb)}). Configure a BYOK provider instead.',
+            'On-device AI requires at least 4 GB RAM (device has ${_formatGb(capability.totalRamMb)}).$_byokInsteadAdvice',
       );
     }
 
@@ -217,7 +221,8 @@ class ModelCompatibilityEvaluator {
         spec: spec,
         status: ModelCompatibilityStatus.unsupported,
         reason: ModelIncompatibilityReason.lowRamDeviceRestriction,
-        reasonMessage: 'On-device AI is disabled on low-RAM devices. Configure a BYOK provider instead.',
+        reasonMessage:
+            'On-device AI is disabled on low-RAM devices.$_byokInsteadAdvice',
       );
     }
 
@@ -269,6 +274,14 @@ class ModelCompatibilityEvaluator {
     });
     return selectable.first.spec.id;
   }
+
+  static const String _byokExtractionAdvice = kCloudAiEnabled
+      ? ' Configure a BYOK provider for AI extraction.'
+      : '';
+
+  static const String _byokInsteadAdvice = kCloudAiEnabled
+      ? ' Configure a BYOK provider instead.'
+      : '';
 
   static String _formatGb(int mb) {
     final gb = mb / 1024.0;

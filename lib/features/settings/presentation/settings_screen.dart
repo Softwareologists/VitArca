@@ -28,6 +28,7 @@ class SettingsScreen extends StatelessWidget {
     this.loincVersion,
     this.onOpenLoincNotice,
     this.onOpenMatchRules,
+    this.onOpenOnDeviceAi,
     this.onOpenLicenses,
   });
 
@@ -50,6 +51,7 @@ class SettingsScreen extends StatelessWidget {
   final String? loincVersion;
   final VoidCallback? onOpenLoincNotice;
   final VoidCallback? onOpenMatchRules;
+  final VoidCallback? onOpenOnDeviceAi;
   final VoidCallback? onOpenLicenses;
 
   @override
@@ -127,6 +129,17 @@ class SettingsScreen extends StatelessWidget {
                   subtitle: 'Saved lab report layouts for faster imports',
                   onTap: onOpenLearnedTemplates,
                 ),
+                if (onOpenOnDeviceAi != null) ...[
+                  Divider(height: 1, color: colors.outlineVariant),
+                  _SettingsRow(
+                    key: const ValueKey('settings_on_device_ai_row'),
+                    icon: Icons.memory_outlined,
+                    title: 'On-device AI',
+                    subtitle:
+                        'Download and manage the model that reads reports',
+                    onTap: onOpenOnDeviceAi!,
+                  ),
+                ],
                 Divider(height: 1, color: colors.outlineVariant),
                 SwitchListTile.adaptive(
                   contentPadding: const EdgeInsets.symmetric(

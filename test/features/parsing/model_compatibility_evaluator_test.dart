@@ -33,7 +33,10 @@ void main() {
         expect(profile.supportsLocalProcessing, isFalse);
         expect(profile.requiresByok, isTrue);
         expect(profile.recommendedModel, isNull);
-        expect(profile.summaryMessage, contains('BYOK'));
+        expect(profile.summaryMessage, isNot(contains('BYOK')));
+        for (final a in assessments) {
+          expect(a.reasonMessage, isNot(contains('BYOK')));
+        }
       }
     });
 
@@ -59,9 +62,13 @@ void main() {
       final profile = evaluator.evaluateProfile(capability: lowRamFlagged);
       expect(profile.profile, equals(DeviceExtractionProfile.byokOnly));
       expect(profile.requiresByok, isTrue);
+      expect(profile.summaryMessage, isNot(contains('BYOK')));
+      for (final a in assessments) {
+        expect(a.reasonMessage, isNot(contains('BYOK')));
+      }
     });
 
-    test('4 GB lightweight profile recommends Qwen 2.5 1.5B, supports SmolDocling, and blocks 6 GB+ models', () {
+    test('4 GB lightweight profile recommends Qwen 2.5 1.5B and blocks 6 GB+ models', () {
       const fourGb = DeviceCapability(
         totalRamMb: 4096,
         availableRamMb: 2000,
@@ -76,10 +83,7 @@ void main() {
         byId['qwen2_5_1_5b_q4']?.status,
         equals(ModelCompatibilityStatus.recommended),
       );
-      expect(
-        byId['smoldocling_256m_q4']?.status,
-        equals(ModelCompatibilityStatus.supported),
-      );
+      expect(byId.containsKey('smoldocling_256m_q4'), isFalse);
       expect(
         byId['qwen2_5_3b_q4']?.reason,
         equals(ModelIncompatibilityReason.insufficientTotalRam),
@@ -279,7 +283,7 @@ void main() {
 
   test('LocalModelCatalog.builtIn satisfies hardware-adaptive tier and integrity invariants', () {
     final models = LocalModelCatalog.builtIn;
-    expect(models, hasLength(4));
+    expect(models, hasLength(3));
 
     final ids = models.map((m) => m.id).toSet();
     expect(ids.length, equals(models.length));

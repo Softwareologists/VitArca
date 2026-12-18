@@ -35,4 +35,9 @@ class UnsupportedHealthPlatformAdapter implements HealthPlatformAdapter {
   @override
   Future<Result<HealthWriteResult>> write(HealthWriteRequest request) async =>
       const Success(HealthWriteResult());
+
+  @override
+  Future<Result<HealthDeleteResult>> delete(
+    HealthDeleteRequest request,
+  ) async => const Success(HealthDeleteResult());
 }

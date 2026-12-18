@@ -13,8 +13,12 @@ import os
   private let secureStorageChannelName = "tech.softwareologists.vitarca/secure_storage"
   private let biometricAuthChannelName = "tech.softwareologists.vitarca/biometric_auth"
   private let healthKitChannelName = "tech.softwareologists.vitarca/health_kit"
+  private let localLlmChannelName = "tech.softwareologists.vitarca/local_llm"
+  private let modelDownloadChannelName = "tech.softwareologists.vitarca/model_download"
   private let keychainServiceName = "tech.softwareologists.vitarca.secure_storage"
   private lazy var healthStore = HKHealthStore()
+  private let localLlm = LocalLlmBridge()
+  private let modelDownload = ModelDownloadBridge()
   private var pendingPdfPickerResult: FlutterResult?
 
   override func application(
@@ -105,6 +109,50 @@ import os
       }
       self.handleHealthKitCall(method: call.method, arguments: call.arguments, result: result)
     }
+
+    let localLlmChannel = FlutterMethodChannel(
+      name: localLlmChannelName,
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    localLlmChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self.localLlm.handle(call, result: result)
+    }
+
+    let modelDownloadChannel = FlutterMethodChannel(
+      name: modelDownloadChannelName,
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    modelDownloadChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self.modelDownload.handle(call, result: result)
+    }
+    FlutterEventChannel(
+      name: modelDownloadChannelName + "/events",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setStreamHandler(modelDownload)
+  }
+
+  override func application(
+    _ application: UIApplication,
+    handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    guard identifier == ModelDownloadBridge.sessionIdentifier else {
+      completionHandler()
+      return
+    }
+    modelDownload.attachSession(completionHandler: completionHandler)
+  }
+
+  func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+    localLlm.unloadForMemoryWarning()
   }
 
   private func handleSecureStorageCall(
@@ -388,6 +436,8 @@ import os
       readHealthKitSamples(arguments: arguments, result: result)
     case "write":
       writeHealthKitSamples(arguments: arguments, result: result)
+    case "delete":
+      deleteHealthKitSamples(arguments: arguments, result: result)
     case "readClinical":
       result(["observations": [[String: Any]](), "nextCheckpoint": NSNull()])
     default:
@@ -444,6 +494,20 @@ import os
       return [HKQuantityType.quantityType(forIdentifier: .oxygenSaturation)].compactMap { $0 }
     case "RespiratoryRate":
       return [HKQuantityType.quantityType(forIdentifier: .respiratoryRate)].compactMap { $0 }
+    case "RestingHeartRate":
+      return [HKQuantityType.quantityType(forIdentifier: .restingHeartRate)].compactMap { $0 }
+    case "HeartRateVariability":
+      return [HKQuantityType.quantityType(forIdentifier: .heartRateVariabilitySDNN)].compactMap { $0 }
+    case "Sleep":
+      return [HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)].compactMap { $0 }
+    case "Exercise":
+      return [HKQuantityType.quantityType(forIdentifier: .appleExerciseTime)].compactMap { $0 }
+    case "Height":
+      return [HKQuantityType.quantityType(forIdentifier: .height)].compactMap { $0 }
+    case "BodyFat":
+      return [HKQuantityType.quantityType(forIdentifier: .bodyFatPercentage)].compactMap { $0 }
+    case "Menstruation":
+      return [HKCategoryType.categoryType(forIdentifier: .menstrualFlow)].compactMap { $0 }
     default:
       return []
     }
@@ -507,6 +571,13 @@ import os
         if let samples = addedObjects as? [HKQuantitySample] {
           for sample in samples {
             if let mapped = self.mapQuantitySample(sample, formatter: formatter) {
+              collectedRecords.append(mapped)
+            }
+          }
+        }
+        if let samples = addedObjects as? [HKCategorySample] {
+          for sample in samples {
+            if let mapped = self.mapCategorySample(sample, formatter: formatter) {
               collectedRecords.append(mapped)
             }
           }
@@ -582,6 +653,27 @@ import os
       typeId = "respiratory_rate"
       unit = HKUnit.count().unitDivided(by: .minute())
       unitString = "/min"
+    case HKQuantityTypeIdentifier.restingHeartRate.rawValue:
+      typeId = "resting_heart_rate"
+      unit = HKUnit.count().unitDivided(by: .minute())
+      unitString = "/min"
+    case HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue:
+      typeId = "hrv_sdnn"
+      unit = HKUnit.secondUnit(with: .milli)
+      unitString = "ms"
+    case HKQuantityTypeIdentifier.appleExerciseTime.rawValue:
+      typeId = "exercise_minutes"
+      unit = HKUnit.minute()
+      unitString = "min"
+    case HKQuantityTypeIdentifier.height.rawValue:
+      typeId = "body_height"
+      unit = HKUnit.meterUnit(with: .centi)
+      unitString = "cm"
+    case HKQuantityTypeIdentifier.bodyFatPercentage.rawValue:
+      typeId = "body_fat"
+      unit = HKUnit.percent()
+      unitString = "%"
+      scale = 100.0
     default:
       return nil
     }
@@ -592,6 +684,56 @@ import os
       "time": formatter.string(from: sample.startDate),
       "endTime": formatter.string(from: sample.endDate),
       "value": sample.quantity.doubleValue(for: unit) * scale,
+      "unit": unitString,
+      "sourceApp": sample.sourceRevision.source.name,
+    ]
+    if let externalId = sample.metadata?[HKMetadataKeyExternalUUID] as? String {
+      dict["clientRecordId"] = externalId
+    }
+    return dict
+  }
+
+  private func isAsleep(_ value: Int) -> Bool {
+    if #available(iOS 16.0, *) {
+      return [
+        HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue,
+        HKCategoryValueSleepAnalysis.asleepCore.rawValue,
+        HKCategoryValueSleepAnalysis.asleepDeep.rawValue,
+        HKCategoryValueSleepAnalysis.asleepREM.rawValue,
+      ].contains(value)
+    }
+    return value == HKCategoryValueSleepAnalysis.asleep.rawValue
+  }
+
+  private func mapCategorySample(
+    _ sample: HKCategorySample,
+    formatter: ISO8601DateFormatter
+  ) -> [String: Any]? {
+    let typeId: String
+    let value: Double
+    let unitString: String
+
+    switch sample.categoryType.identifier {
+    case HKCategoryTypeIdentifier.sleepAnalysis.rawValue:
+      guard isAsleep(sample.value) else { return nil }
+      typeId = "sleep_duration"
+      value = sample.endDate.timeIntervalSince(sample.startDate) / 60.0
+      unitString = "min"
+    case HKCategoryTypeIdentifier.menstrualFlow.rawValue:
+      guard sample.value != HKCategoryValueMenstrualFlow.none.rawValue else { return nil }
+      typeId = "menstrual_period"
+      value = 1
+      unitString = "1"
+    default:
+      return nil
+    }
+
+    var dict: [String: Any] = [
+      "typeId": typeId,
+      "platformRecordId": sample.uuid.uuidString,
+      "time": formatter.string(from: sample.startDate),
+      "endTime": formatter.string(from: sample.endDate),
+      "value": value,
       "unit": unitString,
       "sourceApp": sample.sourceRevision.source.name,
     ]
@@ -656,6 +798,58 @@ import os
         }
         result(["writtenClientRecordIds": success ? writtenIds : [String]()])
       }
+    }
+  }
+
+  /// Deletes the samples VitArca wrote for the given records, matched by the external UUID metadata
+  /// the write stored. Answers the client ids of every type whose deletion succeeded or found
+  /// nothing left to delete.
+  private func deleteHealthKitSamples(arguments: Any?, result: @escaping FlutterResult) {
+    guard HKHealthStore.isHealthDataAvailable() else {
+      result(FlutterError(code: "UNAVAILABLE", message: "Apple Health is unavailable on this device.", details: nil))
+      return
+    }
+    guard let args = arguments as? [String: Any],
+          let records = args["records"] as? [[String: Any]] else {
+      result(FlutterError(code: "INVALID_ARGUMENTS", message: "records list is required.", details: nil))
+      return
+    }
+
+    var idsByType = [HKQuantityType: [String]]()
+    for record in records {
+      guard let typeId = record["typeId"] as? String,
+            let value = (record["value"] as? NSNumber)?.doubleValue,
+            let clientId = record["clientRecordId"] as? String,
+            let (quantityType, _) = buildQuantity(typeId: typeId, value: value) else {
+        continue
+      }
+      idsByType[quantityType, default: []].append(clientId)
+    }
+
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var deletedIds = [String]()
+    var lastError: Error?
+    for (quantityType, ids) in idsByType {
+      group.enter()
+      let predicate = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID, allowedValues: ids)
+      healthStore.deleteObjects(of: quantityType, predicate: predicate) { success, _, error in
+        lock.lock()
+        if success || (error as? HKError)?.code == .errorNoData {
+          deletedIds.append(contentsOf: ids)
+        } else {
+          lastError = error
+        }
+        lock.unlock()
+        group.leave()
+      }
+    }
+    group.notify(queue: .main) {
+      if deletedIds.isEmpty, let error = lastError {
+        result(FlutterError(code: "HEALTHKIT_DELETE_ERROR", message: error.localizedDescription, details: nil))
+        return
+      }
+      result(["deletedClientRecordIds": deletedIds])
     }
   }
 

@@ -47,7 +47,7 @@ class HealthRecordMapper {
       code: FhirCodeableConcept(
         coding: [
           FhirCoding(
-            system: MetricNormalizer.loincSystem,
+            system: type.codeSystem,
             code: type.loincCode,
             display: type.metricName,
           ),

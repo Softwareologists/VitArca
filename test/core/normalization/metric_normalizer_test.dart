@@ -110,6 +110,28 @@ void main() {
     expect((weight as Success<double>).value, closeTo(70.0, 0.05));
   });
 
+  test(
+    'a local catalog code is enriched with the local system, never LOINC',
+    () {
+      final normalized = normalizer.normalizeObservation(
+        FhirObservation(
+          id: 'o-hrv',
+          patientId: 'p1',
+          code: const FhirCodeableConcept(text: 'HRV RMSSD'),
+          effectiveDateTime: DateTime.utc(2026, 1, 10),
+          valueQuantity: const FhirQuantity(value: 42, unit: 'ms'),
+          provenance: provenance,
+        ),
+      );
+
+      expect(normalized.canonicalCode, 'hrv-rmssd');
+      expect(
+        normalized.observation.code.coding.map((c) => (c.system, c.code)),
+        [(MetricNormalizer.localMetricSystem, 'hrv-rmssd')],
+      );
+    },
+  );
+
   test('rejects unsupported unit conversions with ValidationFailure', () {
     final invalid = normalizer.convertValue(
       loincCode: '718-7',

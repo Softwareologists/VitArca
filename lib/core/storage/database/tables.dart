@@ -117,3 +117,21 @@ class MetricMatchRules extends Table {
     {normalizedLabel, specimen},
   ];
 }
+
+@DataClassName('VisitPrepRow')
+class VisitPreps extends Table {
+  TextColumn get id => text()();
+  TextColumn get profileId => text().customConstraint(
+    'NOT NULL REFERENCES profiles(id) ON DELETE CASCADE',
+  )();
+  IntColumn get visitDate => integer()();
+  IntColumn get periodStart => integer()();
+  IntColumn get periodEnd => integer()();
+  TextColumn get questionsJson => text()();
+  TextColumn get notes => text()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}

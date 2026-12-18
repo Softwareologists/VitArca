@@ -1,6 +1,9 @@
+import 'dart:async';
+import 'dart:math';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:vitarca/core/feature_flags.dart';
 import 'package:vitarca/core/fhir/fhir_providers.dart';
 import 'package:vitarca/core/security/security_providers.dart';
 import 'package:vitarca/core/storage/storage_providers.dart';
@@ -10,6 +13,8 @@ import 'package:vitarca/features/parsing/data/file_local_model_manager.dart';
 import 'package:vitarca/features/parsing/data/http_byok_llm_client.dart';
 import 'package:vitarca/features/parsing/data/method_channel_device_capability_service.dart';
 import 'package:vitarca/features/parsing/data/method_channel_local_llm_runtime.dart';
+import 'package:vitarca/features/parsing/data/method_channel_model_download_scheduler.dart';
+import 'package:vitarca/features/parsing/data/model_download_reconcile.dart';
 import 'package:vitarca/features/parsing/data/ocr_engine_factory.dart';
 import 'package:vitarca/features/parsing/data/secure_byok_settings_repository.dart';
 import 'package:vitarca/features/parsing/domain/byok_config_service.dart';
@@ -25,7 +30,9 @@ import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
 import 'package:vitarca/features/parsing/domain/learned_template_extractor.dart';
 import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
+import 'package:vitarca/features/parsing/domain/local_llm_log.dart';
 import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:vitarca/features/parsing/domain/model_download.dart';
 import 'package:vitarca/features/parsing/domain/model_compatibility_evaluator.dart';
 import 'package:vitarca/features/parsing/domain/ocr_engine.dart';
 import 'package:vitarca/features/parsing/domain/parsing_pipeline.dart';
@@ -55,8 +62,49 @@ final localModelManagerProvider = FutureProvider<LocalModelManager>((
     capabilityService: ref.watch(deviceCapabilityServiceProvider),
     compatibilityEvaluator: ref.watch(modelCompatibilityEvaluatorProvider),
   );
-  ref.onDispose(manager.dispose);
   return manager;
+});
+
+final modelDownloadSchedulerProvider = Provider<ModelDownloadScheduler>(
+  (ref) => MethodChannelModelDownloadScheduler(
+    capabilityService: ref.watch(deviceCapabilityServiceProvider),
+  ),
+);
+
+final modelDownloadReconcilerServiceProvider =
+    FutureProvider<ModelDownloadReconciler>((ref) async {
+      return ModelDownloadReconciler(
+        await ref.watch(localModelManagerProvider.future),
+        ref.watch(modelDownloadSchedulerProvider),
+        ref.watch(localLlmRuntimeProvider),
+      );
+    });
+
+/// Verifies finished background downloads at startup and on every completed
+/// update. Read once from the app shell to start it.
+final modelDownloadReconcilerProvider = Provider<void>((ref) {
+  var disposed = false;
+  StreamSubscription<ModelDownloadStatus>? subscription;
+  ref.onDispose(() {
+    disposed = true;
+    subscription?.cancel();
+  });
+  Future(() async {
+    try {
+      final reconciler = await ref.read(
+        modelDownloadReconcilerServiceProvider.future,
+      );
+      if (disposed) return;
+      subscription = watchModelDownloads(
+        reconciler,
+        ref.read(modelDownloadSchedulerProvider),
+      );
+    } catch (error) {
+      logLocalLlm('download_reconcile_failed', {
+        'error': error.runtimeType.toString(),
+      });
+    }
+  });
 });
 
 final modelCompatibilityProvider =
@@ -102,9 +150,43 @@ final llmExtractionJsonParserProvider = Provider<LlmExtractionJsonParser>(
   (ref) => LlmExtractionJsonParser(ref.watch(metricNormalizerProvider)),
 );
 
-final localLlmRuntimeProvider = Provider<LocalLlmRuntime>(
-  (ref) => MethodChannelLocalLlmRuntime(),
-);
+final localLlmRuntimeProvider = Provider<MethodChannelLocalLlmRuntime>((ref) {
+  final runtime = MethodChannelLocalLlmRuntime();
+  ref.onDispose(runtime.dispose);
+  runtime.ready = _restoreActiveModel(ref, runtime);
+  return runtime;
+});
+
+Future<void> _restoreActiveModel(
+  Ref ref,
+  MethodChannelLocalLlmRuntime runtime,
+) async {
+  try {
+    final capability = await ref.read(deviceCapabilityProvider.future);
+    if (capability is Success<DeviceCapability>) {
+      runtime.threads = min(4, capability.value.cpuCores);
+    }
+    final manager = await ref.read(localModelManagerProvider.future);
+    final activeResult = await manager.getActiveModelId();
+    final activeId = activeResult is Success<String?>
+        ? activeResult.value
+        : null;
+    if (activeId == null) return;
+    final spec = manager.catalog.where((s) => s.id == activeId).firstOrNull;
+    final pathResult = await manager.getInstalledModelPath(activeId);
+    final path = pathResult is Success<String?> ? pathResult.value : null;
+    if (spec == null || path == null) {
+      await manager.setActiveModelId(null);
+      logLocalLlm('active_model_missing', {'model': activeId});
+      return;
+    }
+    await runtime.setActiveModel(spec, path);
+  } catch (error) {
+    logLocalLlm('active_model_restore_failed', {
+      'error': error.runtimeType.toString(),
+    });
+  }
+}
 
 final heuristicReportExtractorProvider = Provider<HeuristicReportExtractor>(
   (ref) => HeuristicReportExtractor(ref.watch(metricNormalizerProvider)),
@@ -185,7 +267,7 @@ final parsingPipelineProvider = Provider<ParsingPipeline>(
     extractors: [
       ref.watch(learnedTemplateExtractorProvider),
       ref.watch(localLlmExtractorProvider),
-      ref.watch(byokLlmExtractorProvider),
+      if (kCloudAiEnabled) ref.watch(byokLlmExtractorProvider),
       ref.watch(heuristicReportExtractorProvider),
     ],
   ),

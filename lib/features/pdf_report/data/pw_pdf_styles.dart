@@ -1,16 +1,16 @@
 part of 'pw_pdf_report_renderer.dart';
 
-const PdfColor _primary = PdfColor.fromInt(0xFF1B4D89);
+const PdfColor _primary = PdfStyle.primary;
 const PdfColor _primaryLight = PdfColor.fromInt(0xFFF0F4F9);
-const PdfColor _text = PdfColor.fromInt(0xFF111827);
-const PdfColor _muted = PdfColor.fromInt(0xFF4A5568);
-const PdfColor _border = PdfColor.fromInt(0xFFCBD5E1);
+const PdfColor _text = PdfStyle.text;
+const PdfColor _muted = PdfStyle.muted;
+const PdfColor _border = PdfStyle.border;
 const PdfColor _borderStrong = PdfColor.fromInt(0xFF1F2937);
-const PdfColor _surfaceAlt = PdfColor.fromInt(0xFFF8FAFC);
+const PdfColor _surfaceAlt = PdfStyle.surfaceAlt;
 const PdfColor _normalFg = PdfColor.fromInt(0xFF145A38);
 const PdfColor _normalBg = PdfColor.fromInt(0xFFEAF6F0);
 const PdfColor _bandFill = PdfColor.fromInt(0xFFE6F3EC);
-const PdfColor _alertFg = PdfColor.fromInt(0xFF991B1B);
+const PdfColor _alertFg = PdfStyle.alertFg;
 const PdfColor _alertBg = PdfColor.fromInt(0xFFFEECEC);
 
 extension _PwPdfStyles on PwPdfReportRenderer {
@@ -19,23 +19,12 @@ extension _PwPdfStyles on PwPdfReportRenderer {
     double fontSize = 8,
     double verticalPadding = 4.5,
     pw.TextAlign align = pw.TextAlign.left,
-  }) {
-    return pw.Padding(
-      padding: pw.EdgeInsets.symmetric(
-        horizontal: 6,
-        vertical: verticalPadding,
-      ),
-      child: pw.Text(
-        _safe(text),
-        textAlign: align,
-        style: pw.TextStyle(
-          fontSize: fontSize,
-          fontWeight: pw.FontWeight.bold,
-          color: _text,
-        ),
-      ),
-    );
-  }
+  }) => PdfStyle.headerCell(
+    text,
+    fontSize: fontSize,
+    verticalPadding: verticalPadding,
+    align: align,
+  );
 
   pw.Widget _tableCell(
     String text, {
@@ -43,23 +32,13 @@ extension _PwPdfStyles on PwPdfReportRenderer {
     bool bold = false,
     double verticalPadding = 4.5,
     pw.TextAlign align = pw.TextAlign.left,
-  }) {
-    return pw.Padding(
-      padding: pw.EdgeInsets.symmetric(
-        horizontal: 6,
-        vertical: verticalPadding,
-      ),
-      child: pw.Text(
-        _safe(text),
-        textAlign: align,
-        style: pw.TextStyle(
-          fontSize: fontSize,
-          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-          color: _text,
-        ),
-      ),
-    );
-  }
+  }) => PdfStyle.cell(
+    text,
+    fontSize: fontSize,
+    bold: bold,
+    verticalPadding: verticalPadding,
+    align: align,
+  );
 
   pw.Widget _statusBadgeOrDash(PdfReportPoint point, {double fontSize = 7.0}) {
     if (_statusLabel(point).isEmpty) {
@@ -185,35 +164,6 @@ String _humanizeDateRange(String label) {
 
 String _formatHumanDate(DateTime dt) => formatHumanUtcDate(dt);
 
-String _humanizeUnits(String raw) {
-  return raw
-      .replaceAll(' %', '%')
-      .replaceAll('mm[Hg]', 'mmHg')
-      .replaceAllMapped(
-        RegExp(r'(^|[\s(])/min(?=$|[\s)])'),
-        (m) => '${m[1]}bpm',
-      );
-}
+String _humanizeUnits(String raw) => PdfStyle.humanizeUnits(raw);
 
-// Standard PDF Type1 Helvetica supports WinAnsi/Latin-1 only; normalize common Unicode symbols.
-String _safe(String raw) {
-  return raw
-      .replaceAll('\r\n', ' ')
-      .replaceAll('\n', ' ')
-      .replaceAll('\r', ' ')
-      .replaceAll('\t', ' ')
-      .replaceAll('\u2018', "'")
-      .replaceAll('\u2019', "'")
-      .replaceAll('\u201C', '"')
-      .replaceAll('\u201D', '"')
-      .replaceAll('\u2264', '<=')
-      .replaceAll('\u2265', '>=')
-      .replaceAll('\u2014', '-')
-      .replaceAll('\u2013', '-')
-      .replaceAll('\u00B7', '|')
-      .replaceAll('\u2022', '*')
-      .replaceAll('\u00B5', 'u')
-      .replaceAll('\u03BC', 'u')
-      .replaceAll('\u2192', '->')
-      .replaceAll(RegExp(r'[^\x20-\x7E\xA0-\xFF]'), '?');
-}
+String _safe(String raw) => PdfStyle.safe(raw);

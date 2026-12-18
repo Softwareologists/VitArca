@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:vitarca/core/health_sync/health_platform.dart';
+import 'package:vitarca/core/normalization/metric_normalizer.dart';
 
 enum HealthAggregation { none, dailySum, dailyAverage }
 
@@ -24,6 +25,7 @@ class HealthDataType extends Equatable {
     required this.loincCode,
     required this.metricName,
     required this.unit,
+    this.codeSystem = MetricNormalizer.loincSystem,
     this.groupLabel,
     this.category = 'vital-signs',
     this.aggregation = HealthAggregation.none,
@@ -44,6 +46,10 @@ class HealthDataType extends Equatable {
   final String loincCode;
   final String metricName;
   final String unit;
+
+  /// The system [loincCode] belongs to; a local system marks a metric with
+  /// no published LOINC code.
+  final String codeSystem;
   final String? groupLabel;
   final String category;
   final HealthAggregation aggregation;
@@ -61,6 +67,7 @@ class HealthDataType extends Equatable {
     loincCode,
     metricName,
     unit,
+    codeSystem,
     groupLabel,
     category,
     aggregation,

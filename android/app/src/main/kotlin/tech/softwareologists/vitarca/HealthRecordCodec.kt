@@ -7,6 +7,7 @@ import androidx.health.connect.client.units.BloodGlucose
 import androidx.health.connect.client.units.Mass
 import androidx.health.connect.client.units.Percentage
 import androidx.health.connect.client.units.Pressure
+import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import kotlin.reflect.KClass
@@ -20,6 +21,13 @@ internal object HealthRecordCodec {
         "BloodGlucose" to BloodGlucoseRecord::class,
         "OxygenSaturation" to OxygenSaturationRecord::class,
         "RespiratoryRate" to RespiratoryRateRecord::class,
+        "RestingHeartRate" to RestingHeartRateRecord::class,
+        "HeartRateVariability" to HeartRateVariabilityRmssdRecord::class,
+        "Sleep" to SleepSessionRecord::class,
+        "Exercise" to ExerciseSessionRecord::class,
+        "Height" to HeightRecord::class,
+        "BodyFat" to BodyFatRecord::class,
+        "Menstruation" to MenstruationPeriodRecord::class,
     )
 
     fun recordType(key: String): KClass<out Record> =
@@ -43,6 +51,8 @@ internal object HealthRecordCodec {
             "sourceApp" to record.metadata.dataOrigin.packageName,
             "clientRecordId" to clientId,
         )
+        fun sessionEntry(type: String, start: Instant, end: Instant) =
+            entry(type, start, Duration.between(start, end).toMinutes(), "min", end)
         return when (record) {
             is HeartRateRecord -> if (record.samples.isEmpty()) emptyList() else listOf(
                 entry("heart_rate", record.startTime,
@@ -64,11 +74,45 @@ internal object HealthRecordCodec {
             is OxygenSaturationRecord -> listOf(entry("oxygen_saturation", record.time,
                 record.percentage.value, "%"))
             is RespiratoryRateRecord -> listOf(entry("respiratory_rate", record.time, record.rate, "/min"))
+            is RestingHeartRateRecord -> listOf(entry("resting_heart_rate", record.time,
+                record.beatsPerMinute, "/min"))
+            is HeartRateVariabilityRmssdRecord -> listOf(entry("hrv_rmssd", record.time,
+                record.heartRateVariabilityMillis, "ms"))
+            is SleepSessionRecord -> listOf(sessionEntry("sleep_duration", record.startTime, record.endTime))
+            is ExerciseSessionRecord -> listOf(sessionEntry("exercise_minutes", record.startTime, record.endTime))
+            is HeightRecord -> listOf(entry("body_height", record.time, record.height.inMeters * 100.0, "cm"))
+            is BodyFatRecord -> listOf(entry("body_fat", record.time, record.percentage.value, "%"))
+            is MenstruationPeriodRecord -> listOf(entry("menstrual_period", record.startTime, 1, "1", record.endTime))
             else -> throw IllegalArgumentException("Unsupported Health Connect record.")
         }
     }
 
     data class WriteBatch(val records: List<Record>, val clientIds: List<String>)
+
+    /** The single Health Connect client id of a systolic/diastolic pair written as one record. */
+    private fun bloodPressureClientId(ids: List<String>): String = "vitarca-bp:" + ids.joinToString(":") {
+        Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * Maps the Health Connect client id of each record [decode] wrote for [input] to the row ids it
+     * holds: the pair id for blood pressure, each row's own id for every other key. A blood pressure
+     * time without exactly one systolic and one diastolic value is left out, so it stays pending.
+     */
+    fun deleteTargets(key: String, input: List<Map<*, *>>): Map<String, List<String>> {
+        recordType(key)
+        fun id(row: Map<*, *>): String = requireNotNull((row["clientRecordId"] as? String)?.takeIf { it.isNotBlank() }) {
+            "Every delete requires a clientRecordId."
+        }
+        if (key != "BloodPressure") return input.associate { id(it) to listOf(id(it)) }
+        return input.groupBy { it["time"] }.values.mapNotNull { rows ->
+            val systolic = rows.singleOrNull { it["typeId"] == "blood_pressure_systolic" }
+            val diastolic = rows.singleOrNull { it["typeId"] == "blood_pressure_diastolic" }
+            if (rows.size != 2 || systolic == null || diastolic == null) return@mapNotNull null
+            val ids = listOf(id(systolic), id(diastolic))
+            bloodPressureClientId(ids) to ids
+        }.toMap()
+    }
 
     fun decode(key: String, input: List<Map<*, *>>): WriteBatch {
         recordType(key)
@@ -103,9 +147,7 @@ internal object HealthRecordCodec {
                     time = instant, zoneOffset = null,
                     systolic = Pressure.millimetersOfMercury(value(systolic, "blood_pressure_systolic", "mm[Hg]")),
                     diastolic = Pressure.millimetersOfMercury(value(diastolic, "blood_pressure_diastolic", "mm[Hg]")),
-                    metadata = Metadata.manualEntry(clientRecordId = "vitarca-bp:" + ids.joinToString(":") {
-                        Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray(Charsets.UTF_8))
-                    }, clientRecordVersion = 1),
+                    metadata = Metadata.manualEntry(clientRecordId = bloodPressureClientId(ids), clientRecordVersion = 1),
                 )
             }
         } else input.map { row ->

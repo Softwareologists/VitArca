@@ -12,13 +12,14 @@ part 'app_database.g.dart';
     LayoutTemplates,
     SyncState,
     MetricMatchRules,
+    VisitPreps,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -61,6 +62,9 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(metricMatchRules);
       } else if (from < 5) {
         await m.addColumn(metricMatchRules, metricMatchRules.printedLabel);
+      }
+      if (from < 6) {
+        await m.createTable(visitPreps);
       }
     },
     beforeOpen: (details) async {

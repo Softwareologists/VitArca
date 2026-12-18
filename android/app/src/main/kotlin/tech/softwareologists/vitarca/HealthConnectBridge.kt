@@ -43,7 +43,7 @@ internal class HealthConnectBridge(private val activity: FlutterFragmentActivity
             result.error("UNSUPPORTED", "Health Connect medical records are not supported.", null)
             return
         }
-        if (call.method !in setOf("grantedPermissions", "requestPermissions", "read", "write")) {
+        if (call.method !in setOf("grantedPermissions", "requestPermissions", "read", "write", "delete")) {
             result.notImplemented()
             return
         }
@@ -70,11 +70,11 @@ internal class HealthConnectBridge(private val activity: FlutterFragmentActivity
                             rationale = AlertDialog.Builder(activity)
                                 .setTitle("Allow health sync?")
                                 .setMessage("VitArca will read ${read.joinToString().ifEmpty { "no types" }} " +
-                                    "into the selected profile's encrypted record and write " +
+                                    "into the selected profile and write " +
                                     "${write.joinToString().ifEmpty { "no types" }} to Health Connect. " +
-                                    "Health Connect holds the device owner's data. Select that owner's " +
-                                    "profile before syncing. Choose permissions on the next screen; " +
-                                    "you can revoke them in Health Connect at any time.")
+                                    "Health Connect holds the phone owner's data, so pick that owner's " +
+                                    "profile before syncing. You choose the permissions on the next " +
+                                    "screen and can revoke them in Health Connect at any time.")
                                 .setPositiveButton("Choose permissions") { _, _ ->
                                     try { permissionLauncher.launch(permissions) } catch (error: Exception) {
                                         pending = null
@@ -104,6 +104,20 @@ internal class HealthConnectBridge(private val activity: FlutterFragmentActivity
                         // Validate the entire batch before performing any external write.
                         if (batch.records.isNotEmpty()) client.insertRecords(batch.records)
                         result.success(mapOf("writtenClientRecordIds" to batch.clientIds))
+                    }
+                    "delete" -> {
+                        val key = args["platformKey"] as? String
+                            ?: throw IllegalArgumentException("Missing platformKey.")
+                        requirePermission(key, true)
+                        val rows = (args["records"] as? List<*>
+                            ?: throw IllegalArgumentException("records must be a list.")).map {
+                            it as? Map<*, *> ?: throw IllegalArgumentException("Record must be a map.")
+                        }
+                        val targets = HealthRecordCodec.deleteTargets(key, rows)
+                        if (targets.isNotEmpty()) {
+                            client.deleteRecords(HealthRecordCodec.recordType(key), emptyList(), targets.keys.toList())
+                        }
+                        result.success(mapOf("deletedClientRecordIds" to targets.values.flatten()))
                     }
                 }
             } catch (error: CancellationException) {

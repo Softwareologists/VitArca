@@ -3,6 +3,7 @@ import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/health_sync/health_data_type_registry.dart';
 import 'package:vitarca/core/normalization/clinical_panel_order.dart';
 import 'package:vitarca/core/normalization/custom_unit_alignment.dart';
 import 'package:vitarca/core/normalization/metric_catalog.dart';
@@ -61,7 +62,10 @@ class UnifiedReportAggregator {
     if (obsResult is Failure<List<IndexedObservation>>) {
       return Failure(obsResult.error);
     }
-    final observations = (obsResult as Success<List<IndexedObservation>>).value;
+    final observations = [
+      for (final obs in (obsResult as Success<List<IndexedObservation>>).value)
+        if (!nonTrendMetricCodes.contains(obs.canonicalCode)) obs,
+    ];
 
     final sourceTypes = <RecordSourceType>{};
     final byCode = <String, List<IndexedObservation>>{};
@@ -128,7 +132,10 @@ class UnifiedReportAggregator {
     if (obsResult is Failure<List<IndexedObservation>>) {
       return Failure(obsResult.error);
     }
-    final allObs = (obsResult as Success<List<IndexedObservation>>).value;
+    final allObs = [
+      for (final obs in (obsResult as Success<List<IndexedObservation>>).value)
+        if (!nonTrendMetricCodes.contains(obs.canonicalCode)) obs,
+    ];
 
     final nowUtc = _nowProvider().toUtc();
     final bounds = _resolveDateBounds(filter, nowUtc);

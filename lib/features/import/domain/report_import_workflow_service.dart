@@ -38,7 +38,6 @@ class ReportImportWorkflowService {
     this.ocrDocumentEnricher,
     this.knowledgeBase,
     this.matchAdvisor,
-    this.customMetrics,
   });
 
   final PdfIngestionService pdfIngestionService;
@@ -50,10 +49,6 @@ class ReportImportWorkflowService {
   final OcrDocumentEnricher? ocrDocumentEnricher;
   final Future<LoincKnowledgeBase> Function()? knowledgeBase;
   final MetricMatchAiAdvisor? matchAdvisor;
-
-  /// The active profile's tests outside the catalog, for similar-name
-  /// suggestions.
-  final Future<List<MatchCandidate>> Function()? customMetrics;
 
   static const specimenUnclearReason = 'Specimen unclear';
 
@@ -227,10 +222,18 @@ class ReportImportWorkflowService {
         unit: obs.unit,
         isStatus: isStatus,
       );
+      final unclearSpecimen = obs.reviewReasons.contains(specimenUnclearReason);
       updated.add(switch (outcome) {
+        AutoMatchedOutcome(:final candidates) when unclearSpecimen =>
+          obs.copyWith(matchSuggestions: candidates),
         MatchedOutcome(:final candidate) => obs.copyWith(
           canonicalCode: candidate.code,
           canonicalName: candidate.name,
+        ),
+        AutoMatchedOutcome(:final candidates) => obs.copyWith(
+          canonicalCode: candidates.first.code,
+          canonicalName: candidates.first.name,
+          automaticMatch: candidates,
         ),
         SuggestedOutcome(:final candidates) => obs.copyWith(
           matchSuggestions: candidates,
@@ -291,20 +294,7 @@ class ReportImportWorkflowService {
   }
 
   Future<MetricResolver> _resolver(LoincKnowledgeBase? kb) async {
-    var custom = const <MatchCandidate>[];
-    final load = customMetrics;
-    if (load != null) {
-      try {
-        custom = await load();
-      } on Object {
-        custom = const [];
-      }
-    }
-    return MetricResolver(
-      normalizer: metricNormalizer,
-      knowledgeBase: kb,
-      customMetrics: custom,
-    );
+    return MetricResolver(normalizer: metricNormalizer, knowledgeBase: kb);
   }
 
   Future<LoincKnowledgeBase?> _loadKnowledgeBase() async {
@@ -510,23 +500,30 @@ class ReportImportWorkflowService {
       matchedName: sameLabel ? existing.canonicalName : null,
     );
     return sameLabel
-        ? edited.copyWith(matchSuggestions: existing.matchSuggestions)
+        ? edited.copyWith(
+            matchSuggestions: existing.matchSuggestions,
+            automaticMatch: existing.automaticMatch,
+          )
         : edited;
   }
 
   /// The draft a layout template learns from: codes that a saved test name
-  /// match supplies are left out, so removing the match also stops future
+  /// match or an automatic match supplies are left out, so removing the match also stops future
   /// reports from that lab joining it.
   ParsedReportDraft _withoutRuleCodes(ParsedReportDraft draft) {
     return draft.copyWith(
       observations: [
         for (final obs in draft.observations)
-          _ruleSuppliesCode(obs)
+          _ruleSuppliesCode(obs) || _isAutomatic(obs)
               ? obs.copyWith(clearCanonicalCode: true, clearCanonicalName: true)
               : obs,
       ],
     );
   }
+
+  bool _isAutomatic(ExtractedObservationDraft obs) =>
+      obs.automaticMatch.isNotEmpty &&
+      obs.automaticMatch.first.code == obs.canonicalCode;
 
   bool _ruleSuppliesCode(ExtractedObservationDraft obs) {
     final rule = metricNormalizer.matchRules.lookup(obs.rawLabel, obs.specimen);
@@ -696,7 +693,7 @@ class ReportImportWorkflowService {
           printedFlag: obs.printedFlag,
           matchedCode: obs.canonicalCode,
           matchedName: obs.canonicalName,
-        ),
+        ).copyWith(automaticMatch: obs.automaticMatch),
       );
     }
 

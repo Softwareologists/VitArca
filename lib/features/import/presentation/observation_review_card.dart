@@ -37,6 +37,7 @@ class ObservationReviewCard extends StatefulWidget {
 
 class _ObservationReviewCardState extends State<ObservationReviewCard> {
   var _selectedMatch = 0;
+  var _changingMatch = false;
 
   ExtractedObservationDraft get observation => widget.observation;
   ObservationInterpretation? get interpretation => widget.interpretation;
@@ -50,12 +51,18 @@ class _ObservationReviewCardState extends State<ObservationReviewCard> {
     final layout = context.layoutTokens;
 
     final needsAttention = observationNeedsAttention(observation);
+    final automatic = observation.automaticMatch;
     final hasNormalizedAlias =
+        automatic.isEmpty &&
         observation.canonicalName != null &&
         observation.canonicalName!.trim().toLowerCase() !=
             observation.rawLabel.trim().toLowerCase();
 
-    final suggestions = observation.matchSuggestions;
+    final suggestions = observation.matchSuggestions.isNotEmpty
+        ? observation.matchSuggestions
+        : _changingMatch
+        ? automatic
+        : const <MatchCandidate>[];
     final selectedMatch = suggestions.isEmpty
         ? null
         : suggestions[_selectedMatch.clamp(0, suggestions.length - 1)];
@@ -145,6 +152,13 @@ class _ObservationReviewCardState extends State<ObservationReviewCard> {
                 candidates: suggestions,
                 selected: suggestions.indexOf(selectedMatch),
                 onSelected: (index) => setState(() => _selectedMatch = index),
+              ),
+            ] else if (automatic.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              AutomaticMatchLine(
+                name: automatic.first.name,
+                testName: displayLabel ?? observation.rawLabel,
+                onChange: () => setState(() => _changingMatch = true),
               ),
             ] else if (observation.matchPending) ...[
               const SizedBox(height: 8),
@@ -387,6 +401,41 @@ class MatchSuggestionLine extends StatelessWidget {
             selected: i == selected,
             onSelected: (_) => onSelected(i),
           ),
+      ],
+    );
+  }
+}
+
+/// Shows the metric an automatic match applied, with a button to change it.
+class AutomaticMatchLine extends StatelessWidget {
+  const AutomaticMatchLine({
+    super.key,
+    required this.name,
+    required this.testName,
+    required this.onChange,
+  });
+
+  final String name;
+
+  /// The printed test name, so a screen reader can tell the rows apart.
+  final String testName;
+  final VoidCallback? onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      children: [
+        Text('Matched to $name', style: Theme.of(context).textTheme.bodyMedium),
+        Semantics(
+          button: true,
+          enabled: onChange != null,
+          label: 'Change match for $testName',
+          excludeSemantics: true,
+          onTap: onChange,
+          child: TextButton(onPressed: onChange, child: const Text('Change')),
+        ),
       ],
     );
   }

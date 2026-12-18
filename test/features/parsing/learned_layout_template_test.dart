@@ -1379,7 +1379,7 @@ class _CountingLocalLlmRuntime implements LocalLlmRuntime {
   String Function(String userPrompt)? responseBuilder;
 
   @override
-  bool get isModelLoaded => true;
+  bool get isAvailable => true;
 
   @override
   Future<Result<String>> generateStructuredJson({
@@ -1409,4 +1409,7 @@ class _CountingLocalLlmRuntime implements LocalLlmRuntime {
       }),
     );
   }
+
+  @override
+  Future<void> unload(LlmUnloadReason reason) async {}
 }

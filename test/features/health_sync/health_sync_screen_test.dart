@@ -129,7 +129,14 @@ void main() {
       expect(find.text('Blood pressure'), findsOneWidget);
       expect(find.text('Body weight'), findsOneWidget);
       expect(find.text('Steps'), findsOneWidget);
-      expect(find.text('Import only'), findsNWidgets(2));
+      expect(find.text('Import only'), findsNWidgets(9));
+      expect(
+        find.text(
+          'Used only to show the cycle day next to hormone and iron results. '
+          'Stays on this device.',
+        ),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('health_sync_export_BloodPressure')),
         findsOneWidget,

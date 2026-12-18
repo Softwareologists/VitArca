@@ -414,4 +414,116 @@ void main() {
     expect(badItem.originalValue, equals(104));
     expect(badItem.originalUnit, equals('mg%'));
   });
+
+  group('deleteReport', () {
+    const provenance = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'Delete Lab',
+    );
+
+    Future<void> saveProfile(String id) => repository.savePatient(
+      FhirPatient(id: id, displayName: id, provenance: provenance),
+    );
+
+    Future<void> saveReport(String profileId, String reportId) async {
+      final date = DateTime.utc(2026, 5, 2);
+      final ids = ['$reportId-obs-0', '$reportId-obs-1'];
+      final saved = await repository.saveDiagnosticReport(
+        report: FhirDiagnosticReport(
+          id: reportId,
+          patientId: profileId,
+          title: 'Metabolic Panel',
+          effectiveDateTime: date,
+          observationIds: ids,
+          provenance: provenance,
+        ),
+        observations: [
+          for (final (index, id) in ids.indexed)
+            FhirObservation(
+              id: id,
+              patientId: profileId,
+              code: FhirCodeableConcept(
+                text: index == 0 ? 'Glucose' : 'Hemoglobin',
+              ),
+              effectiveDateTime: date,
+              valueQuantity: FhirQuantity(
+                value: index == 0 ? 90 : 14,
+                unit: index == 0 ? 'mg/dL' : 'g/dL',
+              ),
+              provenance: provenance,
+            ),
+        ],
+      );
+      expect(saved, isA<Success<void>>());
+    }
+
+    Future<List<String>> observationIdsOf(String profileId) async => [
+      for (final row in await (db.select(
+        db.observationsIndex,
+      )..where((o) => o.profileId.equals(profileId))).get())
+        row.id,
+    ];
+
+    test('removes the report and its results and leaves the profile\'s other report', () async {
+      await saveProfile('pa');
+      await saveReport('pa', 'rep-1');
+      await saveReport('pa', 'rep-2');
+
+      final result = await repository.deleteReport(
+        profileId: 'pa',
+        reportId: 'rep-1',
+      );
+
+      expect(result, isA<Success<DeletedReport>>());
+      final deleted = (result as Success<DeletedReport>).value;
+      expect(
+        deleted.observations.map((o) => o.id),
+        unorderedEquals(['rep-1-obs-0', 'rep-1-obs-1']),
+      );
+      final gone = await repository.getReportWithObservations('rep-1');
+      expect((gone as Success<ReportWithObservations?>).value, isNull);
+      expect(
+        await observationIdsOf('pa'),
+        unorderedEquals(['rep-2-obs-0', 'rep-2-obs-1']),
+      );
+    });
+
+    test('leaves another profile\'s matching report', () async {
+      await saveProfile('pa');
+      await saveProfile('pb');
+      await saveReport('pa', 'rep-a');
+      await saveReport('pb', 'rep-b');
+
+      await repository.deleteReport(profileId: 'pa', reportId: 'rep-a');
+
+      final kept = await repository.getReportWithObservations('rep-b');
+      expect((kept as Success<ReportWithObservations?>).value, isNotNull);
+      expect(
+        await observationIdsOf('pb'),
+        unorderedEquals(['rep-b-obs-0', 'rep-b-obs-1']),
+      );
+    });
+
+    test('deletes nothing for a missing or other-profile report', () async {
+      await saveProfile('pa');
+      await saveProfile('pb');
+      await saveReport('pa', 'rep-a');
+
+      final missing = await repository.deleteReport(
+        profileId: 'pa',
+        reportId: 'nope',
+      );
+      final wrongProfile = await repository.deleteReport(
+        profileId: 'pb',
+        reportId: 'rep-a',
+      );
+
+      expect((missing as Failure<DeletedReport>).error, isA<StorageFailure>());
+      expect(
+        (wrongProfile as Failure<DeletedReport>).error,
+        isA<StorageFailure>(),
+      );
+      expect(await observationIdsOf('pa'), hasLength(2));
+    });
+  });
 }

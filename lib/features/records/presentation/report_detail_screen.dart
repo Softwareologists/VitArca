@@ -2,10 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/core/utils/date_formatters.dart';
+import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/core/widgets/clinical_status_badge.dart';
 import 'package:vitarca/features/records/domain/records_models.dart';
+import 'package:vitarca/features/records/domain/report_deletion_service.dart';
 import 'package:vitarca/features/records/presentation/records_controller.dart';
 import 'package:vitarca/features/records/presentation/retained_pdf_viewer_sheet.dart';
 import 'package:vitarca/features/records/presentation/widgets/report_detail_panel_card.dart';
@@ -16,11 +19,20 @@ class ReportDetailScreen extends ConsumerStatefulWidget {
     required this.profileId,
     required this.reportId,
     this.profileDisplayName,
+    this.explanationSection,
+    this.contextCards,
+    this.onOpenResult,
+    this.onReportDeleted,
   });
 
   final String profileId;
   final String reportId;
   final String? profileDisplayName;
+  final Widget? explanationSection;
+  final Widget Function(ReportDetailData detail)? contextCards;
+  final void Function(BuildContext context, IndexedObservation item)?
+  onOpenResult;
+  final Future<void> Function()? onReportDeleted;
 
   @override
   ConsumerState<ReportDetailScreen> createState() => _ReportDetailScreenState();
@@ -30,6 +42,97 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
   ReportDetailFilter _filter = ReportDetailFilter.all;
   final Set<String> _collapsedPanels = <String>{};
   final Set<String> _expandedObservationIds = <String>{};
+  bool _busy = false;
+  bool _deleting = false;
+
+  /// Runs one delete flow at a time; a second tap while one runs is ignored.
+  Future<void> _confirmAndDelete() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _runDelete();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Confirms with the user, deletes the report, refreshes the screens that
+  /// show records, and returns to the previous screen.
+  Future<void> _runDelete() async {
+    final service = ref.read(reportDeletionServiceProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final previewResult = await service.preview(
+      profileId: widget.profileId,
+      reportId: widget.reportId,
+    );
+    if (!mounted) return;
+    if (previewResult is Failure<ReportDeletionPreview>) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(previewResult.error.message)),
+      );
+      return;
+    }
+    final preview = (previewResult as Success<ReportDeletionPreview>).value;
+    final results = preview.resultCount == 1
+        ? '1 result'
+        : '${preview.resultCount} results';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete report?'),
+        content: Text(
+          'Permanently delete ${preview.title} from '
+          '${formatShortDate(preview.reportDate)} and its $results? '
+          'This cannot be undone.'
+          '${preview.platformCopies > 0 ? ' VitArca will also remove the copies it saved to ${preview.platformName}.' : ''}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: context.clinicalColors.alertFg,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deleting = true);
+    final deleted = await service.delete(
+      profileId: widget.profileId,
+      reportId: widget.reportId,
+    );
+    if (deleted is Failure<ReportDeletionOutcome>) {
+      if (mounted) setState(() => _deleting = false);
+      messenger.showSnackBar(SnackBar(content: Text(deleted.error.message)));
+      return;
+    }
+    final outcome = (deleted as Success<ReportDeletionOutcome>).value;
+    try {
+      await widget.onReportDeleted?.call();
+    } finally {
+      if (mounted) navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            outcome.platformCopiesQueued > 0
+                ? 'Report deleted. VitArca will remove its '
+                      '${preview.platformName} copies at the next sync.'
+                : 'Report deleted.',
+          ),
+        ),
+      );
+    }
+  }
 
   void _togglePanel(String panelName) {
     setState(() {
@@ -60,158 +163,189 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     final unitPreferences = ref.watch(effectiveUnitPreferencesProvider);
     final formatter = ref.watch(metricDisplayFormatterProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Report Detail'),
-            if (widget.profileDisplayName != null)
-              Text(
-                widget.profileDisplayName!,
-                style: theme.textTheme.bodySmall,
+    return PopScope(
+      canPop: !_deleting,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Report Detail'),
+              if (widget.profileDisplayName != null)
+                Text(
+                  widget.profileDisplayName!,
+                  style: theme.textTheme.bodySmall,
+                ),
+            ],
+          ),
+          actions: [
+            if (!_busy && detailAsync.value != null)
+              PopupMenuButton<void>(
+                key: const ValueKey('report_detail_menu'),
+                itemBuilder: (context) => [
+                  PopupMenuItem<void>(
+                    key: const ValueKey('report_detail_delete'),
+                    onTap: _confirmAndDelete,
+                    child: const Text('Delete report'),
+                  ),
+                ],
               ),
           ],
         ),
-      ),
-      body: detailAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) {
-          final message = error is AppFailure
-              ? error.message
-              : 'Unable to load report: $error';
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(message, textAlign: TextAlign.center),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () => ref.invalidate(reportDetailProvider(args)),
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-        data: (detail) {
-          if (detail == null) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.assignment_late_outlined,
-                      size: 44,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Report not found',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton(
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      child: const Text('Back'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-
-          final filteredPanels = service.filterPanels(detail.panels, _filter);
-
-          return ListView(
-            padding: EdgeInsets.fromLTRB(
-              layout.pageHorizontalPadding,
-              8,
-              layout.pageHorizontalPadding,
-              32,
-            ),
-            children: [
-              _ReportSummaryHeaderCard(detail: detail),
-              if (detail.hasRetainedPdf || detail.isDiscardedLabPdf) ...[
-                SizedBox(height: layout.sectionSpacing),
-                _AttachmentBanner(
-                  detail: detail,
-                  onViewPdf: () => showRetainedPdfViewerSheet(
-                    context,
-                    report: detail.report,
-                    recordsService: service,
-                  ),
-                ),
-              ],
-              SizedBox(height: layout.sectionSpacing),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _DetailFilterChip(
-                      label: 'All (${detail.observations.length})',
-                      selected: _filter == ReportDetailFilter.all,
-                      onSelected: () =>
-                          setState(() => _filter = ReportDetailFilter.all),
-                    ),
-                    const SizedBox(width: 8),
-                    _DetailFilterChip(
-                      label: 'Out of Range (${detail.abnormalCount})',
-                      selected: _filter == ReportDetailFilter.outOfRange,
-                      onSelected: () => setState(
-                        () => _filter = ReportDetailFilter.outOfRange,
+        body: _deleting
+            ? const Center(child: CircularProgressIndicator())
+            : detailAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, _) {
+                  final message = error is AppFailure
+                      ? error.message
+                      : 'Unable to load report: $error';
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(message, textAlign: TextAlign.center),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: () =>
+                                ref.invalidate(reportDetailProvider(args)),
+                            child: const Text('Retry'),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    _DetailFilterChip(
-                      label: 'Normal (${detail.normalCount})',
-                      selected: _filter == ReportDetailFilter.normal,
-                      onSelected: () =>
-                          setState(() => _filter = ReportDetailFilter.normal),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(height: layout.sectionSpacing),
-              if (filteredPanels.isEmpty)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      'No results match the selected filter.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
+                  );
+                },
+                data: (detail) {
+                  if (detail == null) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.assignment_late_outlined,
+                              size: 44,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Report not found',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton(
+                              onPressed: () => Navigator.of(context).maybePop(),
+                              child: const Text('Back'),
+                            ),
+                          ],
+                        ),
                       ),
-                      textAlign: TextAlign.center,
+                    );
+                  }
+
+                  final filteredPanels = service.filterPanels(
+                    detail.panels,
+                    _filter,
+                  );
+
+                  return ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      layout.pageHorizontalPadding,
+                      8,
+                      layout.pageHorizontalPadding,
+                      32,
                     ),
-                  ),
-                )
-              else
-                for (var i = 0; i < filteredPanels.length; i++) ...[
-                  if (i > 0) SizedBox(height: layout.sectionSpacing),
-                  ReportDetailPanelCard(
-                    panel: filteredPanels[i],
-                    detail: detail,
-                    collapsed: _collapsedPanels.contains(
-                      filteredPanels[i].panelName,
-                    ),
-                    expandedObservationIds: _expandedObservationIds,
-                    clinical: clinical,
-                    unitPreferences: unitPreferences,
-                    formatter: formatter,
-                    onTogglePanel: () =>
-                        _togglePanel(filteredPanels[i].panelName),
-                    onToggleObservation: _toggleObservation,
-                  ),
-                ],
-            ],
-          );
-        },
+                    children: [
+                      _ReportSummaryHeaderCard(detail: detail),
+                      SizedBox(height: layout.sectionSpacing),
+                      ?widget.explanationSection,
+                      if (detail.hasRetainedPdf ||
+                          detail.isDiscardedLabPdf) ...[
+                        SizedBox(height: layout.sectionSpacing),
+                        _AttachmentBanner(
+                          detail: detail,
+                          onViewPdf: () => showRetainedPdfViewerSheet(
+                            context,
+                            report: detail.report,
+                            recordsService: service,
+                          ),
+                        ),
+                      ],
+                      ?widget.contextCards?.call(detail),
+                      SizedBox(height: layout.sectionSpacing),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _DetailFilterChip(
+                              label: 'All (${detail.observations.length})',
+                              selected: _filter == ReportDetailFilter.all,
+                              onSelected: () => setState(
+                                () => _filter = ReportDetailFilter.all,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _DetailFilterChip(
+                              label: 'Out of Range (${detail.abnormalCount})',
+                              selected:
+                                  _filter == ReportDetailFilter.outOfRange,
+                              onSelected: () => setState(
+                                () => _filter = ReportDetailFilter.outOfRange,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _DetailFilterChip(
+                              label: 'Normal (${detail.normalCount})',
+                              selected: _filter == ReportDetailFilter.normal,
+                              onSelected: () => setState(
+                                () => _filter = ReportDetailFilter.normal,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(height: layout.sectionSpacing),
+                      if (filteredPanels.isEmpty)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Text(
+                              'No results match the selected filter.',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        )
+                      else
+                        for (var i = 0; i < filteredPanels.length; i++) ...[
+                          if (i > 0) SizedBox(height: layout.sectionSpacing),
+                          ReportDetailPanelCard(
+                            panel: filteredPanels[i],
+                            detail: detail,
+                            collapsed: _collapsedPanels.contains(
+                              filteredPanels[i].panelName,
+                            ),
+                            expandedObservationIds: _expandedObservationIds,
+                            clinical: clinical,
+                            unitPreferences: unitPreferences,
+                            formatter: formatter,
+                            onTogglePanel: () =>
+                                _togglePanel(filteredPanels[i].panelName),
+                            onToggleObservation: _toggleObservation,
+                            onOpenResult: (item) =>
+                                widget.onOpenResult?.call(context, item),
+                          ),
+                        ],
+                    ],
+                  );
+                },
+              ),
       ),
     );
   }

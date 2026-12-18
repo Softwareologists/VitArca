@@ -596,6 +596,92 @@ void main() {
       expect(retried.exported, 1);
     });
 
+    test('imports a sleep session and shows it on the sleep trend', () async {
+      adapter.grantAll(['Sleep']);
+      await enable('Sleep', HealthSyncDirection.import);
+      adapter.addRecord(
+        'Sleep',
+        reading(
+          'sleep_duration',
+          'sl1',
+          DateTime.utc(2026, 12, 13, 23),
+          450,
+          'min',
+        ),
+      );
+
+      await sync();
+
+      final overviews = ((await repository.listMetricSeriesOverviews(
+        'p1',
+      )) as Success<List<ProfileMetricOverview>>).value;
+      final sleep = overviews.singleWhere((o) => o.canonicalCode == '93832-4');
+      expect(sleep.latestValue, 450);
+      expect(sleep.unit, 'min');
+    });
+
+    test('contiguous one-minute exercise samples are all imported', () async {
+      adapter.grantAll(['Exercise']);
+      await enable('Exercise', HealthSyncDirection.import);
+      for (var i = 0; i < 30; i++) {
+        adapter.addRecord(
+          'Exercise',
+          reading(
+            'exercise_minutes',
+            'ex$i',
+            DateTime.utc(2026, 12, 14, 7, i),
+            1,
+            'min',
+          ),
+        );
+      }
+
+      await sync();
+
+      expect(await summaries('55411-3'), hasLength(30));
+    });
+
+    test('RMSSD readings carry the local code system, not LOINC', () async {
+      adapter.grantAll(['HeartRateVariability']);
+      await enable('HeartRateVariability', HealthSyncDirection.import);
+      adapter.addRecord(
+        'HeartRateVariability',
+        reading('hrv_rmssd', 'h1', yesterday, 42, 'ms'),
+      );
+
+      await sync();
+
+      final stored = ((await repository.listObservationsForProfile(
+        'p1',
+      )) as Success<List<IndexedObservation>>).value.single;
+      expect(stored.canonicalCode, 'hrv-rmssd');
+      expect(stored.observation.code.coding.first.system, 'urn:vitarca:metric');
+      expect(
+        stored.observation.code.coding.where(
+          (c) => c.system == 'http://loinc.org',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('menstrual readings have no trend card', () async {
+      adapter.grantAll(['Menstruation', 'Sleep']);
+      await enable('Menstruation', HealthSyncDirection.import);
+      adapter.addRecord(
+        'Menstruation',
+        reading('menstrual_period', 'm1', yesterday, 1, '1'),
+      );
+
+      final report = await sync();
+
+      expect(report.imported, 1);
+      final overviews = ((await repository.listMetricSeriesOverviews(
+        'p1',
+      )) as Success<List<ProfileMetricOverview>>).value;
+      expect(overviews.where((o) => o.canonicalCode == '8665-2'), isEmpty);
+      expect(await summaries('8665-2'), hasLength(1));
+    });
+
     test('derived daily aggregates are import-only', () async {
       await saveManual(
         's-1',
@@ -781,6 +867,7 @@ void main() {
       () {
         final normalizer = MetricNormalizer();
         for (final type in HealthDataTypeRegistry.standardTypes) {
+          if (nonTrendMetricCodes.contains(type.loincCode)) continue;
           final definition = normalizer.definitionForCode(type.loincCode);
           expect(definition, isNotNull, reason: type.id);
           expect(definition!.canonicalUnit, type.unit, reason: type.id);

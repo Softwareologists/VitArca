@@ -1,3 +1,4 @@
+import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/domain/extraction_hybrid_auditor.dart';
@@ -6,14 +7,23 @@ import 'package:vitarca/features/parsing/domain/llm_page_extraction_runner.dart'
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 import 'package:vitarca/features/parsing/domain/report_extractor.dart';
 
+enum LlmUnloadReason { idle, background, deleted, switched }
+
 abstract class LocalLlmRuntime {
-  bool get isModelLoaded;
+  bool get isAvailable;
 
   Future<Result<String>> generateStructuredJson({
     required String systemPrompt,
     required String userPrompt,
     required String jsonSchema,
   });
+
+  Future<void> unload(LlmUnloadReason reason);
+}
+
+/// Implemented by runtimes that restore their active model asynchronously.
+abstract interface class LocalLlmReadiness {
+  Future<void> get ready;
 }
 
 class LocalLlmExtractor implements ReportExtractor {
@@ -34,7 +44,12 @@ class LocalLlmExtractor implements ReportExtractor {
   ExtractionStrategy get strategy => ExtractionStrategy.localLlm;
 
   @override
-  bool get isAvailable => runtime.isModelLoaded;
+  bool get isAvailable => runtime.isAvailable;
+
+  Future<void> ensureReady() async {
+    final r = runtime;
+    if (r is LocalLlmReadiness) await (r as LocalLlmReadiness).ready;
+  }
 
   @override
   Future<Result<ParsedReportDraft>> extract(IngestedPdfDocument document) {
@@ -52,6 +67,7 @@ class LocalLlmExtractor implements ReportExtractor {
               ),
       zeroObservationsMessage:
           'Local LLM extracted zero valid observations across all pages.',
+      isFatalFailure: (failure) => failure is CancelledFailure,
     );
   }
 }

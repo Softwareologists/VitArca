@@ -4,9 +4,43 @@ import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
 import 'package:vitarca/features/trends/domain/trend_models.dart';
+import 'package:vitarca/features/trends/presentation/trend_line_chart.dart';
 import 'package:vitarca/features/trends/presentation/trends_controller.dart';
 import 'package:vitarca/features/trends/presentation/widgets/metric_reading_inspect_sheet.dart';
 import 'package:vitarca/features/trends/presentation/widgets/metric_trend_cards.dart';
+
+typedef TrendOverlayBuild = Widget Function(
+  ChartOverlay? overlay,
+  Widget? compareChips,
+);
+
+/// What the app layer needs to offer a comparison overlay for the open
+/// metric: the chart's time range, the current selection and a callback to
+/// change it. It calls [build] with the overlay and the chips to show.
+class TrendOverlaySlotArgs {
+  const TrendOverlaySlotArgs({
+    required this.profileId,
+    required this.canonicalCode,
+    required this.startMs,
+    required this.endMs,
+    required this.selectedMetricId,
+    required this.onSelected,
+    required this.build,
+  });
+
+  final String profileId;
+  final String canonicalCode;
+  final int startMs;
+  final int endMs;
+  final String? selectedMetricId;
+  final ValueChanged<String?> onSelected;
+  final TrendOverlayBuild build;
+}
+
+typedef TrendOverlaySlotBuilder = Widget Function(
+  BuildContext context,
+  TrendOverlaySlotArgs args,
+);
 
 class MetricTrendDetailScreen extends ConsumerStatefulWidget {
   const MetricTrendDetailScreen({
@@ -15,12 +49,18 @@ class MetricTrendDetailScreen extends ConsumerStatefulWidget {
     required this.canonicalCode,
     required this.onOpenReport,
     this.profileDisplayName,
+    this.overlayBuilder,
+    this.labChangeSection,
+    this.hba1cSection,
   });
 
   final String profileId;
   final String canonicalCode;
   final ValueChanged<String> onOpenReport;
   final String? profileDisplayName;
+  final TrendOverlaySlotBuilder? overlayBuilder;
+  final Widget? labChangeSection;
+  final Widget? hba1cSection;
 
   @override
   ConsumerState<MetricTrendDetailScreen> createState() =>
@@ -31,6 +71,7 @@ class _MetricTrendDetailScreenState
     extends ConsumerState<MetricTrendDetailScreen> {
   TrendTimeRange _range = TrendTimeRange.all;
   int? _selectedPointIndex;
+  String? _overlayMetricId;
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +156,48 @@ class _MetricTrendDetailScreenState
             );
           }
 
+          final startMs = detail.minX.round();
+          final endMs = detail.maxX.round();
+          final canCompare =
+              detail.kind == TrendMetricKind.numeric &&
+              detail.visiblePoints.isNotEmpty;
+
+          Widget buildChart(ChartOverlay? overlay, Widget? compareChips) {
+            return MetricChartSectionCard(
+              overlay: overlay,
+              compareChips: compareChips,
+              detail: detail,
+              range: _range,
+              selectedIndex: _selectedPointIndex,
+              clinical: clinical,
+              onRangeChanged: (nextRange) {
+                setState(() {
+                  _range = nextRange;
+                  _selectedPointIndex = null;
+                });
+              },
+              onUnitChanged: (unit) {
+                setState(() {
+                  _selectedPointIndex = null;
+                });
+                ref
+                    .read(unitPreferencesControllerProvider.notifier)
+                    .setMetricUnit(detail.canonicalCode, unit);
+              },
+              onSelectPoint: (index) {
+                setState(() {
+                  _selectedPointIndex = index;
+                });
+                final point = detail.visiblePoints[index];
+                _showNumericInspectSheet(context, point);
+              },
+              onTapQualitative: (reading) =>
+                  _showQualitativeInspectSheet(context, detail, reading),
+            );
+          }
+
+          final overlaySlot = widget.overlayBuilder;
+
           return ListView(
             padding: EdgeInsets.fromLTRB(
               layout.pageHorizontalPadding,
@@ -125,35 +208,23 @@ class _MetricTrendDetailScreenState
             children: [
               MetricLatestSummaryCard(detail: detail, clinical: clinical),
               SizedBox(height: layout.sectionSpacing),
-              MetricChartSectionCard(
-                detail: detail,
-                range: _range,
-                selectedIndex: _selectedPointIndex,
-                clinical: clinical,
-                onRangeChanged: (nextRange) {
-                  setState(() {
-                    _range = nextRange;
-                    _selectedPointIndex = null;
-                  });
-                },
-                onUnitChanged: (unit) {
-                  setState(() {
-                    _selectedPointIndex = null;
-                  });
-                  ref
-                      .read(unitPreferencesControllerProvider.notifier)
-                      .setMetricUnit(detail.canonicalCode, unit);
-                },
-                onSelectPoint: (index) {
-                  setState(() {
-                    _selectedPointIndex = index;
-                  });
-                  final point = detail.visiblePoints[index];
-                  _showNumericInspectSheet(context, point);
-                },
-                onTapQualitative: (reading) =>
-                    _showQualitativeInspectSheet(context, detail, reading),
-              ),
+              if (overlaySlot == null || !canCompare)
+                buildChart(null, null)
+              else
+                overlaySlot(
+                  context,
+                  TrendOverlaySlotArgs(
+                    profileId: widget.profileId,
+                    canonicalCode: widget.canonicalCode,
+                    startMs: startMs,
+                    endMs: endMs,
+                    selectedMetricId: _overlayMetricId,
+                    onSelected: (id) => setState(() => _overlayMetricId = id),
+                    build: buildChart,
+                  ),
+                ),
+              ?widget.labChangeSection,
+              ?widget.hba1cSection,
               if (detail.allPoints.isNotEmpty) ...[
                 SizedBox(height: layout.sectionSpacing),
                 MetricReadingsListCard(

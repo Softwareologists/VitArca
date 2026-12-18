@@ -35,6 +35,7 @@ class ExtractedObservationDraft extends Equatable {
     this.specimen = Specimen.unknown,
     this.printedFlag,
     this.matchSuggestions = const [],
+    this.automaticMatch = const [],
     this.matchPending = false,
   });
 
@@ -63,6 +64,10 @@ class ExtractedObservationDraft extends Equatable {
   /// Metrics this row may belong to, awaiting the user's Accept or Keep
   /// separate.
   final List<MatchCandidate> matchSuggestions;
+
+  /// The metrics of an automatic match, the applied one first and then the
+  /// alternatives. Empty when the row was not matched automatically.
+  final List<MatchCandidate> automaticMatch;
 
   /// True while the AI tier is still looking for a match for this row.
   final bool matchPending;
@@ -99,6 +104,7 @@ class ExtractedObservationDraft extends Equatable {
     Specimen? specimen,
     String? printedFlag,
     List<MatchCandidate>? matchSuggestions,
+    List<MatchCandidate>? automaticMatch,
     bool? matchPending,
   }) {
     return ExtractedObservationDraft(
@@ -130,6 +136,7 @@ class ExtractedObservationDraft extends Equatable {
       specimen: specimen ?? this.specimen,
       printedFlag: printedFlag ?? this.printedFlag,
       matchSuggestions: matchSuggestions ?? this.matchSuggestions,
+      automaticMatch: automaticMatch ?? this.automaticMatch,
       matchPending: matchPending ?? this.matchPending,
     );
   }
@@ -156,6 +163,7 @@ class ExtractedObservationDraft extends Equatable {
     specimen,
     printedFlag,
     matchSuggestions,
+    automaticMatch,
     matchPending,
   ];
 }

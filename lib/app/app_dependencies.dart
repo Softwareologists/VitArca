@@ -1,12 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
+import 'package:vitarca/core/feature_flags.dart';
 import 'package:vitarca/core/normalization/loinc_providers.dart';
 import 'package:vitarca/core/normalization/match_rule_providers.dart';
 import 'package:vitarca/core/fhir/fhir_providers.dart';
-import 'package:vitarca/core/fhir/fhir_record_repository.dart';
-import 'package:vitarca/core/normalization/metric_resolver.dart';
 import 'package:vitarca/features/parsing/domain/byok_models.dart';
 import 'package:vitarca/features/parsing/domain/llm_page_extraction_runner.dart';
 import 'package:vitarca/core/normalization/drift_unit_preferences_repository.dart';
@@ -25,6 +25,8 @@ import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
 import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
 import 'package:vitarca/features/backup/presentation/backup_controller.dart';
 import 'package:vitarca/features/backup/presentation/cloud_backup_controller.dart';
+import 'package:vitarca/features/explanations/data/explanations_providers.dart';
+import 'package:vitarca/features/explanations/presentation/explanations_controller.dart';
 import 'package:vitarca/features/health_sync/data/health_sync_providers.dart';
 import 'package:vitarca/features/health_sync/presentation/health_sync_controller.dart';
 import 'package:vitarca/features/import/domain/metric_match_ai.dart';
@@ -46,6 +48,14 @@ import 'package:vitarca/features/qr_transfer/presentation/qr_transfer_controller
 import 'package:vitarca/features/records/presentation/records_controller.dart';
 import 'package:vitarca/features/security/data/security_feature_providers.dart';
 import 'package:vitarca/features/security/presentation/app_lock_controller.dart';
+import 'package:vitarca/features/parsing/data/method_channel_local_llm_runtime.dart';
+import 'package:vitarca/features/parsing/domain/local_llm_extractor.dart';
+import 'package:vitarca/features/parsing/domain/local_model_models.dart';
+import 'package:vitarca/features/parsing/data/drift_ai_model_decision_store.dart';
+import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
+import 'package:vitarca/features/parsing/presentation/on_device_ai_controller.dart';
+import 'package:vitarca/features/visit_prep/data/visit_prep_providers.dart';
+import 'package:vitarca/features/visit_prep/presentation/visit_prep_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -86,6 +96,51 @@ Future<List<Override>> createAppOverrides() async {
     layoutTemplateRepositoryPortProvider.overrideWith(
       (ref) => ref.watch(layoutTemplateRepositoryProvider),
     ),
+    onDeviceAiRecommendationPortProvider.overrideWith(
+      (ref) => () {
+        ref.invalidate(deviceProfileRecommendationProvider);
+        return ref.read(deviceProfileRecommendationProvider.future);
+      },
+    ),
+    onDeviceAiModelManagerPortProvider.overrideWith(
+      (ref) => ref.watch(localModelManagerProvider.future),
+    ),
+    onDeviceAiSchedulerPortProvider.overrideWith(
+      (ref) => ref.watch(modelDownloadSchedulerProvider),
+    ),
+    onDeviceAiReconcilePortProvider.overrideWith(
+      (ref) =>
+          () async =>
+              (await ref.read(modelDownloadReconcilerServiceProvider.future))
+                  .reconcile(),
+    ),
+    aiModelDecisionStorePortProvider.overrideWith(
+      (ref) => DriftAiModelDecisionStore(ref.watch(appDatabaseProvider)),
+    ),
+    aiModelPromptSupportedPortProvider.overrideWith(
+      (ref) => ref.watch(localLlmRuntimeProvider).isSupported,
+    ),
+    onDeviceAiRuntimePortProvider.overrideWith(
+      (ref) => _RuntimeAdapter(ref.watch(localLlmRuntimeProvider)),
+    ),
+    labTestKnowledgePortProvider.overrideWith(
+      (ref) => ref.watch(labTestKnowledgeRepositoryProvider.future),
+    ),
+    factsDocumentBuilderPortProvider.overrideWith(
+      (ref) => ref.watch(factsDocumentBuilderProvider.future),
+    ),
+    visitPrepRepositoryPortProvider.overrideWith(
+      (ref) => ref.watch(visitPrepRepositoryProvider),
+    ),
+    visitFactsBuilderPortProvider.overrideWith(
+      (ref) => ref.watch(factsDocumentBuilderProvider.future),
+    ),
+    visitPdfSharePortProvider.overrideWith(
+      (ref) => ref.watch(pdfSharePortProvider),
+    ),
+    visitPdfRendererPortProvider.overrideWith(
+      (ref) => ref.watch(visitPdfRendererProvider),
+    ),
     pdfRetentionRepositoryPortProvider.overrideWith(
       (ref) => ref.watch(pdfRetentionSettingsRepositoryProvider),
     ),
@@ -102,6 +157,12 @@ Future<List<Override>> createAppOverrides() async {
       (ref) => ref.watch(attachmentBlobStoreProvider),
     ),
     pdfEnginePortProvider.overrideWith((ref) => ref.watch(pdfEngineProvider)),
+    reportPlatformCopiesPortProvider.overrideWith(
+      (ref) => (
+        orchestrator: ref.watch(healthSyncOrchestratorProvider),
+        adapter: ref.watch(healthPlatformAdapterProvider),
+      ),
+    ),
     backupFilePortProvider.overrideWith(
       (ref) => ref.watch(backupFilePortConcreteProvider),
     ),
@@ -119,6 +180,7 @@ Future<List<Override>> createAppOverrides() async {
         attachmentStore: ref.watch(attachmentBlobStoreProvider),
         compressionCodec: ref.watch(compressionCodecProvider),
         matchRules: ref.watch(matchRuleServiceProvider),
+        visits: ref.watch(visitPrepRepositoryProvider),
       ),
     ),
     cloudBackupServicePortProvider.overrideWith((ref) {
@@ -179,16 +241,13 @@ Future<List<Override>> createAppOverrides() async {
           ocrEngine: ref.watch(ocrEngineProvider),
         ),
         knowledgeBase: () => ref.read(loincKnowledgeBaseProvider.future),
-        matchAdvisor: MetricMatchAiAdvisor(generator: () => _matchModel(ref)),
-        customMetrics: () => _customMetricCandidates(ref),
+        matchAdvisor: MetricMatchAiAdvisor(generator: () => matchModel(ref)),
       ),
     ),
   ];
 }
 
-/// The model for test name suggestions: BYOK whenever it is set up and
-/// consented to, otherwise the on-device model when it is loaded.
-Future<LlmStructuredJsonGenerator?> _matchModel(Ref ref) async {
+Future<LlmStructuredJsonGenerator?> _byokMatchModel(Ref ref) async {
   final settings = ref.read(byokSettingsRepositoryProvider);
   final config = await settings.loadConfig();
   if (config is Success<ByokConfig> &&
@@ -211,27 +270,30 @@ Future<LlmStructuredJsonGenerator?> _matchModel(Ref ref) async {
       );
     }
   }
-  final local = ref.read(localLlmRuntimeProvider);
-  if (local.isModelLoaded) return local.generateStructuredJson;
   return null;
 }
 
-/// The active profile's tests outside the catalog, as match candidates.
-Future<List<MatchCandidate>> _customMetricCandidates(Ref ref) async {
-  final profileId = ref.read(activeProfileProvider)?.id;
-  if (profileId == null) return const [];
-  final overviews = await ref
-      .read(fhirRecordRepositoryProvider)
-      .listMetricSeriesOverviews(profileId);
-  if (overviews is! Success<List<ProfileMetricOverview>>) return const [];
-  final normalizer = ref.read(metricNormalizerProvider);
-  return [
-    for (final overview in overviews.value)
-      if (normalizer.definitionForCode(overview.canonicalCode) == null)
-        MatchCandidate(
-          code: overview.canonicalCode,
-          name: overview.displayName,
-          tier: MatchTier.fuzzy,
-        ),
-  ];
+/// The model for test name suggestions: BYOK whenever cloud AI is on and it is
+/// set up and consented to, otherwise the on-device model when it is loaded.
+@visibleForTesting
+Future<LlmStructuredJsonGenerator?> matchModel(Ref ref) async {
+  final byok = kCloudAiEnabled ? await _byokMatchModel(ref) : null;
+  if (byok != null) return byok;
+  final local = ref.read(localLlmRuntimeProvider);
+  await local.ready;
+  if (local.isAvailable) return local.generateStructuredJson;
+  return null;
+}
+
+class _RuntimeAdapter implements OnDeviceAiRuntime {
+  _RuntimeAdapter(this._runtime);
+
+  final MethodChannelLocalLlmRuntime _runtime;
+
+  @override
+  Future<void> setActiveModel(LocalModelSpec? spec, String? path) =>
+      _runtime.setActiveModel(spec, path);
+
+  @override
+  Future<void> unload(LlmUnloadReason reason) => _runtime.unload(reason);
 }

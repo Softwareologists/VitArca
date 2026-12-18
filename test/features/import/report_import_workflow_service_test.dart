@@ -4,12 +4,23 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:vitarca/app/insight_slots.dart';
+import 'package:vitarca/core/normalization/metric_display_formatter.dart';
+import 'package:vitarca/core/normalization/unit_preferences.dart';
+import 'package:vitarca/features/insights/domain/health_insights_service.dart';
+import 'package:vitarca/features/insights/presentation/insights_controller.dart';
+import 'package:vitarca/features/records/domain/records_models.dart';
+
+import '../../support/explanation_overrides.dart';
+
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/drift_fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
+import 'package:vitarca/core/normalization/loinc_knowledge_base.dart';
 import 'package:vitarca/core/normalization/match_rule_providers.dart';
 import 'package:vitarca/core/normalization/match_rule_repository.dart';
 import 'package:vitarca/core/normalization/match_rule_service.dart';
@@ -32,6 +43,7 @@ import 'package:vitarca/features/ingestion/domain/pdf_ingestion_service.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
 import 'package:vitarca/features/parsing/data/drift_layout_template_repository.dart';
 import 'package:vitarca/features/parsing/domain/draft_to_fhir_mapper.dart';
+import 'package:vitarca/features/parsing/domain/layout_template_models.dart';
 import 'package:vitarca/features/parsing/domain/heuristic_report_extractor.dart';
 import 'package:vitarca/features/parsing/domain/layout_fingerprinter.dart';
 import 'package:vitarca/features/parsing/domain/layout_template_learner.dart';
@@ -59,6 +71,8 @@ void main() {
   late ReportImportWorkflowService workflow;
   late ReportImportWorkflowService Function(MetricMatchAiAdvisor advisor)
   withAdvisor;
+  late ReportImportWorkflowService Function(LoincKnowledgeBase kb)
+  withKnowledgeBase;
 
   setUpAll(verifyHostSqlCipher);
 
@@ -100,23 +114,27 @@ void main() {
     );
     final heuristicExtractor = HeuristicReportExtractor(normalizer);
 
-    ReportImportWorkflowService build({MetricMatchAiAdvisor? advisor}) =>
-        ReportImportWorkflowService(
-          pdfIngestionService: ingestionService,
-          parsingPipeline: ParsingPipeline(
-            extractors: [learnedExtractor, heuristicExtractor],
-          ),
-          draftToFhirMapper: DraftToFhirMapper(normalizer),
-          layoutTemplateLearner: LayoutTemplateLearner(
-            fingerprinter: fingerprinter,
-            repository: templateRepo,
-          ),
-          retentionSettingsRepository: retentionRepo,
-          metricNormalizer: normalizer,
-          matchAdvisor: advisor,
-        );
+    ReportImportWorkflowService build({
+      MetricMatchAiAdvisor? advisor,
+      LoincKnowledgeBase? kb,
+    }) => ReportImportWorkflowService(
+      pdfIngestionService: ingestionService,
+      parsingPipeline: ParsingPipeline(
+        extractors: [learnedExtractor, heuristicExtractor],
+      ),
+      draftToFhirMapper: DraftToFhirMapper(normalizer),
+      layoutTemplateLearner: LayoutTemplateLearner(
+        fingerprinter: fingerprinter,
+        repository: templateRepo,
+      ),
+      retentionSettingsRepository: retentionRepo,
+      metricNormalizer: normalizer,
+      matchAdvisor: advisor,
+      knowledgeBase: kb == null ? null : () async => kb,
+    );
     workflow = build();
     withAdvisor = (advisor) => build(advisor: advisor);
+    withKnowledgeBase = (kb) => build(kb: kb);
 
     await fhirRepo.savePatient(
       const FhirPatient(
@@ -663,6 +681,250 @@ void main() {
     });
   });
 
+  testWidgets(
+    'a confident Ferritin match is stored as 2276-4 without a rule and the report shows the cycle day',
+    (tester) async {
+      final kb = _ferritinKb();
+      final matching = withKnowledgeBase(kb);
+      final report = await tester.runAsync(() async {
+        final pdfBytes = await _buildPagedLabPdf([
+          const [
+            'City Diagnostics',
+            'Date: 2026-09-12',
+            'Test | Result | Unit | Reference Range',
+            'Ferritin | 20 | ng/mL | 15 - 150',
+          ],
+        ]);
+        final prepared = await matching.extractFromPdf(
+          file: PickedPdfFile(fileName: 'ferritin.pdf', bytes: pdfBytes),
+        );
+        final import = (prepared as Success<PreparedPdfImport>).value;
+        final row = import.initialDraft.observations.single;
+        expect(row.automaticMatch.map((c) => c.code), ['2276-4', '20567-4']);
+        expect(row.canonicalName, 'Ferritin [Mass/volume] in Serum or Plasma');
+        expect(observationNeedsAttention(row), isFalse);
+        final committed = await matching.commitReviewedImport(
+          patientId: 'p1',
+          pdfBytes: import.pdfBytes,
+          document: import.document,
+          reviewedDraft: import.initialDraft,
+          retainPdf: false,
+          learnLayoutTemplate: false,
+        );
+        expect(
+          [
+            for (final r in await db.select(db.observationsIndex).get())
+              r.canonicalCode,
+          ],
+          ['2276-4'],
+        );
+        await saveHomeReading(
+          fhirRepo,
+          'p1',
+          'menstrual_period',
+          DateTime(2026, 9, 11, 9),
+          1,
+        );
+        expect(await db.select(db.metricMatchRules).get(), isEmpty);
+        final stored = (await fhirRepo.listObservationsForProfile(
+          'p1',
+        ) as Success<List<IndexedObservation>>).value;
+        return (
+          (committed as Success<CommittedReportImport>).value.report,
+          stored.where((o) => o.canonicalCode == '2276-4').toList(),
+        );
+      });
+      final (diagnosticReport, labs) = report!;
+      expect(labs.single.canonicalDisplayName, 'Ferritin');
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            healthInsightsServicePortProvider.overrideWithValue(
+              HealthInsightsService(
+                recordRepository: fhirRepo,
+                formatter: MetricDisplayFormatter(normalizer),
+                preferences: const UnitPreferences(
+                  defaultSystem: UnitSystem.si,
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: buildReportContextCards(
+                'p1',
+                ReportDetailData(
+                  report: diagnosticReport,
+                  observations: labs,
+                  panels: const [],
+                  normalCount: 1,
+                  abnormalCount: 0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Around this test'), findsOneWidget);
+      expect(find.text('Day 2'), findsOneWidget);
+    },
+  );
+
+  test('a layout template never learns an automatic code', () async {
+    final matching = withKnowledgeBase(_ferritinKb());
+    final pdfBytes = await _buildPagedLabPdf([_ferritinPdfLines]);
+    final prepared = await matching.extractFromPdf(
+      file: PickedPdfFile(fileName: 'ferritin.pdf', bytes: pdfBytes),
+    );
+    final import = (prepared as Success<PreparedPdfImport>).value;
+    expect(import.initialDraft.observations.single.automaticMatch, isNotEmpty);
+
+    await matching.commitReviewedImport(
+      patientId: 'p1',
+      pdfBytes: import.pdfBytes,
+      document: import.document,
+      reviewedDraft: import.initialDraft,
+      retainPdf: false,
+      learnLayoutTemplate: true,
+    );
+
+    final vendors =
+        (await templateRepo.listAllVendors()
+                as Success<List<VendorLayoutTemplates>>)
+            .value;
+    final rule = vendors.single.labelRules.values.single;
+    expect(rule.canonicalCode, isNull);
+  });
+
+  test('a row with an unclear specimen gets a suggestion, not a pick', () async {
+    final kb = LoincKnowledgeBase.parseTsv(
+      '#LOINC\t2.83\n'
+      'LOINC_NUM\tCOMPONENT\tSYSTEM\tSCALE_TYP\tCLASS\tSHORTNAME\t'
+      'LONG_COMMON_NAME\tRELATEDNAMES2\tEXAMPLE_UCUM_UNITS\tCOMMON_TEST_RANK\n'
+      '2885-2\tProtein\tSer/Plas\tQn\tCHEM\tProt SerPl-mCnc\t'
+      'Protein [Mass/volume] in Serum or Plasma\tTotal protein\tg/dL\t30\n'
+      '2884-5\tProtein\tSer/Plas\tQn\tCHEM\tProt Fr SerPl\t'
+      'Protein fractions in Serum or Plasma\t\tg/dL\t900\n'
+      '2888-6\tProtein\tUrine\tQn\tUA\tProt Ur-mCnc\t'
+      'Protein [Mass/volume] in Urine\t\tmg/dL\t60\n',
+    );
+    final pdfBytes = await _buildPagedLabPdf([
+      const [
+        'City Diagnostics',
+        'Date: 2026-09-12',
+        'Test | Result | Unit | Reference Range',
+        'Protein | 6.5 | g/dL | 6 - 8',
+        'URINE EXAMINATION',
+        'Glucose | 5 | mg/dL | 0 - 15',
+      ],
+    ]);
+    final prepared = await withKnowledgeBase(kb).extractFromPdf(
+      file: PickedPdfFile(fileName: 'protein.pdf', bytes: pdfBytes),
+    );
+    final row = (prepared as Success<PreparedPdfImport>)
+        .value
+        .initialDraft
+        .observations
+        .firstWhere((o) => o.rawLabel == 'Protein');
+
+    expect(row.reviewReasons, contains('Specimen unclear'));
+    expect(row.automaticMatch, isEmpty);
+    expect(row.canonicalCode, isNull);
+    expect(row.matchSuggestions.map((c) => c.code), ['2885-2', '2884-5']);
+  });
+
+  group('import review with an automatic match', () {
+    late ProviderContainer container;
+    late PdfImportController controller;
+
+    Future<void> open({LabelReindexer? reindex}) async {
+      final pdfBytes = await _buildPagedLabPdf([_ferritinPdfLines]);
+      container = ProviderContainer(
+        overrides: [
+          reportImportWorkflowServicePortProvider.overrideWithValue(
+            withKnowledgeBase(_ferritinKb()),
+          ),
+          pdfFilePickerPortProvider.overrideWithValue(
+            _FixedPdfFilePicker(pdfBytes),
+          ),
+          matchRuleServiceProvider.overrideWithValue(
+            MatchRuleService(
+              repository: MatchRuleRepository(db),
+              normalizer: normalizer,
+              reindex: reindex ?? fhirRepo.reindexObservationsFromFhirBlobs,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final keepAlive = container.listen(
+        pdfImportControllerProvider,
+        (_, _) {},
+      );
+      addTearDown(keepAlive.close);
+      controller = container.read(pdfImportControllerProvider.notifier);
+      await controller.pickAndExtract();
+      await pumpEventQueue();
+    }
+
+    ExtractedObservationDraft row() =>
+        container.read(pdfImportControllerProvider).draft!.observations.single;
+
+    Future<List<(String, String?)>> rules() async => [
+      for (final r in await db.select(db.metricMatchRules).get())
+        (r.decision, r.targetCode),
+    ];
+
+    test('starts automatic with no rule saved', () async {
+      await open();
+
+      expect(row().canonicalCode, '2276-4');
+      expect(row().automaticMatch.map((c) => c.code), ['2276-4', '20567-4']);
+      expect(await rules(), isEmpty);
+    });
+
+    test('Keep separate clears the code and saves a separate rule', () async {
+      await open();
+
+      expect(await controller.keepSeparate(row().id), isTrue);
+
+      expect(row().canonicalCode, isNull);
+      expect(row().automaticMatch, isEmpty);
+      expect(await rules(), [('separate', null)]);
+    });
+
+    test('Accept of an alternative sets its code and saves a rule', () async {
+      await open();
+      final alternative = row().automaticMatch.last;
+
+      expect(await controller.acceptMatch(row().id, alternative), isTrue);
+
+      expect(row().canonicalCode, '20567-4');
+      expect(row().automaticMatch, isEmpty);
+      expect(await rules(), [('accept', '20567-4')]);
+    });
+
+    test('a rule that fails to save restores the automatic row', () async {
+      await open(
+        reindex: ({normalizedLabel}) async =>
+            const Failure(StorageFailure('disk full')),
+      );
+      final before = row();
+
+      expect(
+        await controller.acceptMatch(before.id, before.automaticMatch.last),
+        isFalse,
+      );
+
+      expect(row(), before);
+      expect(row().canonicalCode, '2276-4');
+    });
+  });
+
   test('AI suggestions never block review and send no values', () async {
     final pdfBytes = await _buildPagedLabPdf([
       const [
@@ -839,3 +1101,21 @@ class _FixedPdfFilePicker implements PdfFilePicker {
   Future<Result<PickedPdfFile?>> pickPdf() async =>
       Success(PickedPdfFile(fileName: 'pp.pdf', bytes: bytes));
 }
+
+LoincKnowledgeBase _ferritinKb() => LoincKnowledgeBase.parseTsv(
+  '#LOINC\t2.83\n'
+  'LOINC_NUM\tCOMPONENT\tSYSTEM\tSCALE_TYP\tCLASS\tSHORTNAME\t'
+  'LONG_COMMON_NAME\tRELATEDNAMES2\tEXAMPLE_UCUM_UNITS\tCOMMON_TEST_RANK\n'
+  '20567-4\tFerritin\tSer/Plas\tQn\tCHEM\tFerritin SerPl IA-mCnc\t'
+  'Ferritin [Mass/volume] in Serum or Plasma by Immunoassay\t'
+  'Ferr\tng/mL\t772\n'
+  '2276-4\tFerritin\tSer/Plas\tQn\tCHEM\tFerritin SerPl-mCnc\t'
+  'Ferritin [Mass/volume] in Serum or Plasma\tFerr\tng/mL\t151\n',
+);
+
+const _ferritinPdfLines = [
+  'City Diagnostics',
+  'Date: 2026-09-12',
+  'Test | Result | Unit | Reference Range',
+  'Ferritin | 20 | ng/mL | 15 - 150',
+];

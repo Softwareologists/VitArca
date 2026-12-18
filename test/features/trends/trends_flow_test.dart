@@ -23,11 +23,13 @@ import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/domain/profile_service.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:vitarca/features/records/presentation/metrics_to_watch_card.dart';
 import 'package:vitarca/features/trends/presentation/trend_line_chart.dart';
 import 'package:vitarca/features/trends/presentation/trends_controller.dart';
 import 'package:path/path.dart' as p;
 
+import '../../support/explanation_overrides.dart';
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
 
@@ -271,6 +273,7 @@ void main() {
   Widget buildApp() {
     return VitArcaProviderScope(
       overrides: [
+        ...explanationOverrides(recordRepository: fhirRepo),
         profileRepositoryPortProvider.overrideWithValue(profileRepo),
         fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
         layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
@@ -630,6 +633,152 @@ void main() {
         ),
         findsNothing,
       );
+    },
+  );
+
+  Future<void> seedLdl() async {
+    const lab = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'City Lab',
+    );
+    for (final (id, date, value) in [
+      ('ldl-1', DateTime.utc(2026, 9, 23), 150.0),
+      ('ldl-2', DateTime.utc(2026, 12, 10), 130.0),
+    ]) {
+      await fhirRepo.saveStandaloneObservation(
+        FhirObservation(
+          id: id,
+          patientId: profileId,
+          code: const FhirCodeableConcept(
+            coding: [
+              FhirCoding(
+                system: MetricNormalizer.loincSystem,
+                code: '13457-7',
+                display: 'LDL Cholesterol',
+              ),
+            ],
+            text: 'LDL-C Direct',
+          ),
+          effectiveDateTime: date,
+          valueQuantity: FhirQuantity(value: value, unit: 'mg/dL'),
+          provenance: lab,
+        ),
+      );
+    }
+  }
+
+  Future<void> openLdlTrend(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trends').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('trend_metric_card_13457-7')));
+    await tester.pumpAndSettle();
+  }
+
+  int chartSeries(WidgetTester tester) =>
+      tester.widget<LineChart>(find.byType(LineChart)).data.lineBarsData.length;
+
+  testWidgets('compare with adds the weight line to the LDL chart', (
+    tester,
+  ) async {
+    await seedLdl();
+    for (final (day, kg) in [
+      (DateTime.utc(2026, 9, 20), 84.0),
+      (DateTime.utc(2026, 10, 15), 82.0),
+      (DateTime.utc(2026, 12, 8), 80.0),
+    ]) {
+      await saveHomeReading(fhirRepo, profileId, 'body_weight', day, kg);
+    }
+    await openLdlTrend(tester);
+
+    expect(find.text('Compare with'), findsOneWidget);
+    final seriesBefore = chartSeries(tester);
+    expect(find.text('Between your last two tests'), findsOneWidget);
+    expect(find.text('84 kg to 80 kg'), findsNothing);
+    expect(find.text('185.2 lb to 176.4 lb'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('compare_chip_body_weight')));
+    await tester.pumpAndSettle();
+    expect(chartSeries(tester), seriesBefore + 1);
+    expect(find.textContaining('right axis'), findsOneWidget);
+  });
+
+  testWidgets('a lab-only profile shows no chips and no lifestyle section', (
+    tester,
+  ) async {
+    await seedLdl();
+    await openLdlTrend(tester);
+
+    expect(find.text('LDL Cholesterol'), findsWidgets);
+    expect(find.text('Compare with'), findsNothing);
+    expect(find.text('Between your last two tests'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'the second line disappears when a range change drops its metric',
+    (tester) async {
+      const lab = SourceProvenance(
+        sourceType: RecordSourceType.labPdf,
+        sourceName: 'City Lab',
+      );
+      for (final (id, date) in [
+        ('ldl-a', DateTime.utc(2025, 6, 20)),
+        ('ldl-b', DateTime.utc(2026, 12, 10)),
+      ]) {
+        await fhirRepo.saveStandaloneObservation(
+          FhirObservation(
+            id: id,
+            patientId: profileId,
+            code: const FhirCodeableConcept(
+              coding: [
+                FhirCoding(
+                  system: MetricNormalizer.loincSystem,
+                  code: '13457-7',
+                  display: 'LDL Cholesterol',
+                ),
+              ],
+              text: 'LDL-C Direct',
+            ),
+            effectiveDateTime: date,
+            valueQuantity: const FhirQuantity(value: 130, unit: 'mg/dL'),
+            provenance: lab,
+          ),
+        );
+      }
+      await saveHomeReading(
+        fhirRepo,
+        profileId,
+        'body_weight',
+        DateTime.utc(2025, 7, 1),
+        80,
+      );
+      await openLdlTrend(tester);
+
+      await tester.tap(find.byKey(const ValueKey('compare_chip_body_weight')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('right axis'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('trend_range_6M')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('compare_chip_body_weight')),
+        findsNothing,
+      );
+      expect(find.textContaining('right axis'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('trend_range_All')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('compare_chip_body_weight')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('right axis'), findsNothing);
     },
   );
 }

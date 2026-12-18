@@ -33,3 +33,7 @@ final class ValidationFailure extends AppFailure {
 final class PlatformFailure extends AppFailure {
   const PlatformFailure(super.message, {super.cause});
 }
+
+final class CancelledFailure extends AppFailure {
+  const CancelledFailure(super.message, {super.cause});
+}

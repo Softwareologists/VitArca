@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:equatable/equatable.dart';
 import 'package:vitarca/core/errors/app_failure.dart';
 import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_record_repository.dart';
@@ -41,6 +43,7 @@ class HealthSyncOrchestrator {
   final DateTime Function() _clock;
   final Duration initialBackfill;
   final int maxPagesPerStep;
+  Future<void>? _running;
 
   Future<Result<HealthSyncSummary?>> lastSummary({
     required String profileId,
@@ -66,7 +69,14 @@ class HealthSyncOrchestrator {
     }
   }
 
+  /// Syncs every enabled type of [adapter]'s platform for [profileId]. Runs
+  /// after any sync or copy deletion already in progress.
   Future<Result<HealthSyncReport>> sync({
+    required HealthPlatformAdapter adapter,
+    required String profileId,
+  }) => _serialized(() => _sync(adapter: adapter, profileId: profileId));
+
+  Future<Result<HealthSyncReport>> _sync({
     required HealthPlatformAdapter adapter,
     required String profileId,
   }) async {
@@ -100,6 +110,11 @@ class HealthSyncOrchestrator {
     }
     final toggles =
         (prefsResult as Success<Map<String, HealthSyncToggle>>).value;
+
+    for (final key in _registry.platformKeysFor(platform)) {
+      final retried = await _retryPendingDeletes(adapter, profileId, key);
+      if (retried is Failure<void>) return Failure(retried.error);
+    }
 
     final importKeys = <String>[];
     final exportKeys = <String>[];
@@ -215,6 +230,17 @@ class HealthSyncOrchestrator {
     var restarted = false;
     var counts = const _IngestCounts();
 
+    final pendingLoaded = await _readPending(
+      HealthSyncKeys.pendingDeletes(profileId, platform, key),
+    );
+    if (pendingLoaded is Failure<List<HealthRecord>>) {
+      return _failed(key, HealthSyncDirection.import, pendingLoaded.error);
+    }
+    final pendingDeleteIds = {
+      for (final record in (pendingLoaded as Success<List<HealthRecord>>).value)
+        record.clientRecordId,
+    };
+
     for (var page = 0; page < maxPagesPerStep; page++) {
       final read = await adapter.read(
         HealthReadRequest(
@@ -255,6 +281,11 @@ class HealthSyncOrchestrator {
       for (final record in batch.records) {
         final type = typesById[record.typeId];
         if (type == null) continue;
+        if (record.clientRecordId != null &&
+            pendingDeleteIds.contains(record.clientRecordId)) {
+          counts = counts.plus(const _IngestCounts(echoes: 1));
+          continue;
+        }
         incoming.add(
           _Incoming(
             observation: _mapper.toObservation(
@@ -519,6 +550,199 @@ class HealthSyncOrchestrator {
     );
   }
 
+  /// Counts how many of [observationIds] VitArca has written to [platform]
+  /// for [profileId].
+  Future<Result<int>> exportedCopyCount({
+    required HealthPlatform platform,
+    required String profileId,
+    required Iterable<String> observationIds,
+  }) async {
+    final ids = observationIds.toSet();
+    var count = 0;
+    for (final key in _registry.platformKeysFor(platform)) {
+      final ledger = await _readLedger(
+        HealthSyncKeys.exportLedger(profileId, platform, key),
+      );
+      if (ledger is Failure<Set<String>>) return Failure(ledger.error);
+      count += (ledger as Success<Set<String>>).value.intersection(ids).length;
+    }
+    return Success(count);
+  }
+
+  /// Deletes the platform copies VitArca wrote for [observations], which the
+  /// caller has already removed locally. Copies the platform does not confirm
+  /// as deleted go to the key's pending list, which [sync] retries before it
+  /// imports.
+  Future<Result<HealthCopyDeletion>> deleteExportedCopies({
+    required HealthPlatformAdapter adapter,
+    required String profileId,
+    required List<ObservationSummary> observations,
+  }) => _serialized(
+    () => _deleteExportedCopies(
+      adapter: adapter,
+      profileId: profileId,
+      observations: observations,
+    ),
+  );
+
+  Future<Result<HealthCopyDeletion>> _deleteExportedCopies({
+    required HealthPlatformAdapter adapter,
+    required String profileId,
+    required List<ObservationSummary> observations,
+  }) async {
+    final platform = adapter.platform;
+    var deleted = 0;
+    var queued = 0;
+    for (final key in _registry.platformKeysFor(platform)) {
+      final ledgerKey = HealthSyncKeys.exportLedger(profileId, platform, key);
+      final loaded = await _readLedger(ledgerKey);
+      if (loaded is Failure<Set<String>>) return Failure(loaded.error);
+      final ledger = {...(loaded as Success<Set<String>>).value};
+      final records = <HealthRecord>[
+        for (final type in _registry.typesForKey(platform, key))
+          for (final observation in observations)
+            if (observation.canonicalCode == type.loincCode &&
+                ledger.contains(observation.id))
+              ?_mapper.toExportRecord(type: type, summary: observation),
+      ];
+      if (records.isEmpty) continue;
+
+      final removed = await _deleteOnPlatform(adapter, key, records);
+      final left = [
+        for (final record in records)
+          if (!removed.contains(record.clientRecordId)) record,
+      ];
+      if (left.isNotEmpty) {
+        final pendingKey = HealthSyncKeys.pendingDeletes(
+          profileId,
+          platform,
+          key,
+        );
+        final pending = await _readPending(pendingKey);
+        if (pending is Failure<List<HealthRecord>>) {
+          return Failure(pending.error);
+        }
+        final saved = await _writePending(pendingKey, [
+          ...(pending as Success<List<HealthRecord>>).value,
+          ...left,
+        ]);
+        if (saved is Failure<void>) return Failure(saved.error);
+      }
+      ledger.removeAll(records.map((record) => record.clientRecordId));
+      final savedLedger = await _store.write(
+        ledgerKey,
+        jsonEncode([...ledger]),
+      );
+      if (savedLedger is Failure<void>) return Failure(savedLedger.error);
+      deleted += records.length - left.length;
+      queued += left.length;
+    }
+    return Success(HealthCopyDeletion(deleted: deleted, queued: queued));
+  }
+
+  /// Runs [body] after every earlier sync or copy deletion has finished, so a
+  /// sync never exports or imports a result that is being deleted.
+  Future<T> _serialized<T>(Future<T> Function() body) async {
+    while (_running != null) {
+      await _running;
+    }
+    final done = Completer<void>();
+    _running = done.future;
+    try {
+      return await body();
+    } finally {
+      _running = null;
+      done.complete();
+    }
+  }
+
+  Future<Result<void>> _retryPendingDeletes(
+    HealthPlatformAdapter adapter,
+    String profileId,
+    String key,
+  ) async {
+    final pendingKey = HealthSyncKeys.pendingDeletes(
+      profileId,
+      adapter.platform,
+      key,
+    );
+    final pending = await _readPending(pendingKey);
+    if (pending is Failure<List<HealthRecord>>) return Failure(pending.error);
+    final records = (pending as Success<List<HealthRecord>>).value;
+    if (records.isEmpty) return const Success(null);
+    final removed = await _deleteOnPlatform(adapter, key, records);
+    if (removed.isEmpty) return const Success(null);
+    return _writePending(pendingKey, [
+      for (final record in records)
+        if (!removed.contains(record.clientRecordId)) record,
+    ]);
+  }
+
+  Future<Set<String>> _deleteOnPlatform(
+    HealthPlatformAdapter adapter,
+    String key,
+    List<HealthRecord> records,
+  ) async {
+    final result = await adapter.delete(
+      HealthDeleteRequest(platformKey: key, records: records),
+    );
+    return switch (result) {
+      Success(:final value) => value.deletedClientRecordIds.toSet(),
+      Failure() => const <String>{},
+    };
+  }
+
+  Future<Result<Set<String>>> _readLedger(String ledgerKey) async {
+    final stored = await _store.read(ledgerKey);
+    if (stored is Failure<String?>) return Failure(stored.error);
+    final raw = (stored as Success<String?>).value;
+    if (raw == null) return const Success(<String>{});
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return const Failure(
+          StorageFailure('Stored export ledger has invalid format.'),
+        );
+      }
+      return Success(decoded.whereType<String>().toSet());
+    } catch (error) {
+      return Failure(
+        StorageFailure('Stored export ledger is corrupted JSON.', cause: error),
+      );
+    }
+  }
+
+  Future<Result<List<HealthRecord>>> _readPending(String pendingKey) async {
+    final stored = await _store.read(pendingKey);
+    if (stored is Failure<String?>) return Failure(stored.error);
+    final raw = (stored as Success<String?>).value;
+    if (raw == null) return const Success([]);
+    try {
+      final decoded = jsonDecode(raw) as List<Object?>;
+      return Success([
+        for (final item in decoded)
+          HealthRecord.fromJson(Map<String, Object?>.from(item! as Map)),
+      ]);
+    } catch (error) {
+      return Failure(
+        StorageFailure(
+          'Stored pending health deletions are corrupted.',
+          cause: error,
+        ),
+      );
+    }
+  }
+
+  Future<Result<void>> _writePending(
+    String pendingKey,
+    List<HealthRecord> records,
+  ) => records.isEmpty
+      ? _store.delete(pendingKey)
+      : _store.write(
+          pendingKey,
+          jsonEncode([for (final record in records) record.toJson()]),
+        );
+
   Future<HealthSyncStepReport> _exportKey(
     HealthPlatformAdapter adapter,
     String profileId,
@@ -526,34 +750,11 @@ class HealthSyncOrchestrator {
   ) async {
     final platform = adapter.platform;
     final ledgerKey = HealthSyncKeys.exportLedger(profileId, platform, key);
-    final stored = await _store.read(ledgerKey);
-    if (stored is Failure<String?>) {
-      return _failed(key, HealthSyncDirection.export, stored.error);
+    final loaded = await _readLedger(ledgerKey);
+    if (loaded is Failure<Set<String>>) {
+      return _failed(key, HealthSyncDirection.export, loaded.error);
     }
-    final rawLedger = (stored as Success<String?>).value;
-    final ledger = <String>{};
-    if (rawLedger != null) {
-      try {
-        final decoded = jsonDecode(rawLedger);
-        if (decoded is! List) {
-          return _failed(
-            key,
-            HealthSyncDirection.export,
-            const StorageFailure('Stored export ledger has invalid format.'),
-          );
-        }
-        ledger.addAll(decoded.whereType<String>());
-      } catch (error) {
-        return _failed(
-          key,
-          HealthSyncDirection.export,
-          StorageFailure(
-            'Stored export ledger is corrupted JSON.',
-            cause: error,
-          ),
-        );
-      }
-    }
+    final ledger = {...(loaded as Success<Set<String>>).value};
 
     final now = _clock();
     final pending = <HealthRecord>[];
@@ -607,6 +808,18 @@ class HealthSyncOrchestrator {
   bool _isPlatformSourced(RecordSourceType type) =>
       type == RecordSourceType.healthConnect ||
       type == RecordSourceType.healthKit;
+}
+
+/// How many platform copies a report deletion removed now and how many wait
+/// for the next sync.
+class HealthCopyDeletion extends Equatable {
+  const HealthCopyDeletion({this.deleted = 0, this.queued = 0});
+
+  final int deleted;
+  final int queued;
+
+  @override
+  List<Object?> get props => [deleted, queued];
 }
 
 class _Incoming {

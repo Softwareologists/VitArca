@@ -2,7 +2,7 @@
 # Regenerates assets/licenses/ from upstream licence files: the native
 # libraries that build hooks compile or download, and the Android libraries
 # that Gradle resolves. Flutter lists the Dart packages and the engine itself.
-# Run it again whenever sqlite3, pdfium_dart or an Android dependency changes.
+# Run it again whenever sqlite3, pdfium_dart, llama.cpp or an Android dependency changes.
 #
 # Usage: tool/licenses/collect.sh <gradle-dependency-report>
 #   The report comes from, in android/:
@@ -32,8 +32,12 @@ sqlcipher_version=$(gh_file simolus3/sqlite3.dart tool/compile/download_sqlite.d
   | sed -n "s/^const sqlcipherVersion = '\(.*\)';$/\1/p")
 openssl_version=$(gh_file simolus3/sqlite3.dart tool/openssl_version "$sqlite3_tag" | tr -d '[:space:]')
 
+cp "$out/medlineplus.txt" "$work/medlineplus.txt"
 rm -rf "$out"
 mkdir -p "$out"
+cp "$work/medlineplus.txt" "$out/medlineplus.txt"
+cp "$repo_root/third_party/llama.cpp/LICENSE" "$out/llama_cpp.txt"
+cp "$repo_root/third_party/llama.cpp/licenses/LICENSE-jsonhpp" "$out/nlohmann_json.txt"
 gh_file sqlcipher/sqlcipher LICENSE.md "v$sqlcipher_version" > "$out/sqlcipher.txt"
 gh_file openssl/openssl LICENSE.txt "openssl-$openssl_version" > "$out/openssl.txt"
 
@@ -137,6 +141,8 @@ index = [
     {'package': 'SQLCipher', 'title': f'SQLCipher {sqlcipher_version}', 'file': 'sqlcipher.txt'},
     {'package': 'OpenSSL', 'title': f'OpenSSL {openssl_version}, built into SQLCipher', 'file': 'openssl.txt'},
     {'package': 'PDFium', 'title': f'PDFium binaries {pdfium_release}', 'file': 'pdfium-binaries.txt'},
+    {'package': 'llama.cpp', 'title': 'llama.cpp and ggml (on-device AI runtime)', 'file': 'llama_cpp.txt'},
+    {'package': 'nlohmann/json', 'title': 'nlohmann/json, built into llama.cpp', 'file': 'nlohmann_json.txt'},
 ] + [
     {'package': 'PDFium',
      'title': pdfium_titles.get(n, os.path.splitext(n[len('pdfium_'):])[0] + ', built into PDFium'),
@@ -146,6 +152,7 @@ index = [
     {'package': 'Android libraries', 'file': 'android.txt'},
     {'package': 'Android libraries', 'file': 'android_protobuf.txt'},
     {'package': 'Android libraries', 'file': 'android_checker_qual.txt'},
+    {'package': 'MedlinePlus', 'title': 'MedlinePlus medical test information (public domain)', 'file': 'medlineplus.txt'},
 ]
 with open(f'{out}/index.json', 'w') as f:
     json.dump(index, f, indent=2)

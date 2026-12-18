@@ -49,9 +49,16 @@ void main() {
 
     final ambiguous = resolver.resolve(label: 'Protein', unit: 'g/dL');
     expect(
-      [for (final c in (ambiguous as SuggestedOutcome).candidates) c.code],
+      [for (final c in (ambiguous as AutoMatchedOutcome).candidates) c.code],
       ['2885-2', '2884-5'],
     );
+
+    final urine = resolver.resolve(
+      label: 'Protein',
+      specimen: Specimen.urine,
+      unit: 'mg/dL',
+    );
+    expect((urine as MatchedOutcome).candidate.code, '2888-6');
 
     final fuzzy = resolver.resolve(label: 'Vit B12 level', unit: 'pg/mL');
     final suggested = (fuzzy as SuggestedOutcome).candidates.first;
@@ -105,13 +112,6 @@ void main() {
     final resolver = MetricResolver(
       normalizer: MetricNormalizer(),
       knowledgeBase: kb,
-      customMetrics: const [
-        MatchCandidate(
-          code: 'custom:urine:protein',
-          name: 'Protein',
-          tier: MatchTier.fuzzy,
-        ),
-      ],
     );
     List<String> suggested(MatchOutcome outcome) => switch (outcome) {
       SuggestedOutcome(:final candidates) => [
@@ -140,37 +140,118 @@ void main() {
     expect(suggested(resolver.resolve(label: 'Random Cortisol')), isEmpty);
   });
 
-  test('never suggests the trend a name already belongs to', () {
-    final resolver = MetricResolver(
-      normalizer: MetricNormalizer(),
-      customMetrics: const [
-        MatchCandidate(
-          code: 'custom:hemoglobin_total',
-          name: 'Hemoglobin Total',
-          tier: MatchTier.fuzzy,
-        ),
-        MatchCandidate(
-          code: 'custom:urine:protein',
-          name: 'Protein',
-          tier: MatchTier.fuzzy,
-        ),
-      ],
-    );
-    final hemoglobin = resolver.resolve(
-      label: 'Hemoglobin Total',
-      unit: 'g/dL',
-    );
-    expect(
-      [for (final c in (hemoglobin as SuggestedOutcome).candidates) c.code],
-      ['718-7'],
-    );
-    expect(
-      resolver.resolve(
-        label: 'Protein',
-        specimen: Specimen.urine,
-        isStatus: true,
-      ),
-      isA<NoMatchOutcome>(),
-    );
+  group('automatic matches', () {
+    const ferritinRows = [
+      '20567-4\tFerritin\tSer/Plas\tQn\tCHEM\tFerritin SerPl IA-mCnc\t'
+          'Ferritin [Mass/volume] in Serum or Plasma by Immunoassay\t'
+          'Ferr; Serum or plasma\tng/mL\t772',
+      '2276-4\tFerritin\tSer/Plas\tQn\tCHEM\tFerritin SerPl-mCnc\t'
+          'Ferritin [Mass/volume] in Serum or Plasma\t'
+          'Ferr; Serum or plasma\tng/mL\t151',
+    ];
+
+    test('Ferritin applies the better ranked term and keeps the other', () {
+      final kb = LoincKnowledgeBase.parseTsv(
+        '#LOINC\t2.83\n$_header\n${ferritinRows.join('\n')}\n',
+      );
+      final resolver = MetricResolver(
+        normalizer: MetricNormalizer(),
+        knowledgeBase: kb,
+      );
+
+      final outcome = resolver.resolve(label: 'Ferritin', unit: 'ng/mL');
+
+      expect(
+        [for (final c in (outcome as AutoMatchedOutcome).candidates) c.code],
+        ['2276-4', '20567-4'],
+      );
+    });
+
+    const ten = [
+      'alpha',
+      'bravo',
+      'charlie',
+      'delta',
+      'echo',
+      'foxtrot',
+      'golf',
+      'hotel',
+      'india',
+      'juliet',
+    ];
+
+    String term(String code, List<String> words) =>
+        '$code\t${words.join(' ')}\tSer/Plas\tQn\tCHEM\t${words.join(' ')}\t'
+        '${words.join(' ')}\t\tmg/dL\t';
+
+    MatchOutcome resolveAgainst(List<String> label, List<List<String>> terms) {
+      final kb = LoincKnowledgeBase.parseTsv(
+        '#LOINC\t2.83\n$_header\n'
+        '${[for (var i = 0; i < terms.length; i++) term('9${i}00-0', terms[i])].join('\n')}\n',
+      );
+      return MetricResolver(
+        normalizer: MetricNormalizer(),
+        knowledgeBase: kb,
+      ).resolve(label: label.join(' '));
+    }
+
+    test('a top score of 1.0 far ahead of the second is automatic', () {
+      final outcome = resolveAgainst(ten, [
+        [...ten, 'kilo'],
+        ten.take(7).toList(),
+      ]);
+
+      expect(outcome, isA<AutoMatchedOutcome>());
+    });
+
+    test('a margin under 0.1 over the second stays a suggestion', () {
+      final outcome = resolveAgainst(ten, [
+        [...ten, 'kilo'],
+        [...ten, 'lima'],
+      ]);
+
+      expect(outcome, isA<SuggestedOutcome>());
+    });
+
+    test('a top score of exactly 0.9 is automatic', () {
+      final nine = ten.take(9).toList();
+
+      expect(resolveAgainst(nine, [ten]), isA<AutoMatchedOutcome>());
+    });
+
+    test('a lead of exactly 0.1 is automatic', () {
+      final nine = ten.take(9).toList();
+      final outcome = resolveAgainst(nine, [
+        ten,
+        [...ten.take(8), 'kilo', 'lima'],
+      ]);
+
+      expect(outcome, isA<AutoMatchedOutcome>());
+    });
+
+    test('exact terms with no common-test rank stay a suggestion', () {
+      final kb = LoincKnowledgeBase.parseTsv(
+        '#LOINC\t2.83\n$_header\n'
+        '1111-1\tZinc\tSer/Plas\tQn\tCHEM\tZn A\tZinc A\t\tug/dL\t\n'
+        '2222-2\tZinc\tSer/Plas\tQn\tCHEM\tZn B\tZinc B\t\tug/dL\t\n',
+      );
+      final outcome = MetricResolver(
+        normalizer: MetricNormalizer(),
+        knowledgeBase: kb,
+      ).resolve(label: 'Zinc', unit: 'ug/dL');
+
+      expect(outcome, isA<SuggestedOutcome>());
+    });
+
+    test('a top score of 0.857 stays a suggestion', () {
+      final six = ten.take(6).toList();
+
+      expect(
+        resolveAgainst(six, [
+          [...six, 'kilo'],
+        ]),
+        isA<SuggestedOutcome>(),
+      );
+    });
   });
 }

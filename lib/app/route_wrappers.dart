@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/app/app_version.dart';
+import 'package:vitarca/app/insight_slots.dart';
 import 'package:vitarca/core/licenses/third_party_licenses.dart';
 import 'package:vitarca/core/normalization/loinc_providers.dart';
 import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
@@ -22,6 +23,10 @@ import 'package:vitarca/features/pdf_report/domain/pdf_report_models.dart';
 import 'package:vitarca/features/pdf_report/presentation/pdf_report_screen.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/presentation/export_share_sheet.dart';
+import 'package:vitarca/features/explanations/presentation/result_explanation_sheet.dart';
+import 'package:vitarca/features/insights/presentation/insights_controller.dart';
+import 'package:vitarca/features/visit_prep/presentation/visit_prep_card.dart';
+import 'package:vitarca/features/visit_prep/presentation/visit_prep_screen.dart';
 import 'package:vitarca/features/profiles/presentation/profile_switcher_sheet.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 import 'package:vitarca/features/qr_transfer/presentation/qr_receive_screen.dart';
@@ -46,6 +51,12 @@ Future<void> refreshAfterHealthDataImport(WidgetRef ref) async {
   ref.invalidate(activeProfileMetricOverviewsProvider);
   ref.invalidate(trendsOverviewProvider);
   ref.invalidate(metricTrendDetailProvider);
+  ref.invalidate(aroundThisTestProvider);
+  ref.invalidate(reportHba1cComparisonProvider);
+  ref.invalidate(latestHba1cComparisonProvider);
+  ref.invalidate(labChangeContextProvider);
+  ref.invalidate(overlayMetricIdsProvider);
+  ref.invalidate(overlaySeriesProvider);
   ref.invalidate(learnedTemplatesControllerProvider);
 }
 
@@ -59,15 +70,9 @@ void openExportShareSheetForProfile(
     profile: activeProfile,
     filePort: ref.read(backupFilePortProvider),
     onExportScopedBundle: (scope) async {
-      try {
-        return await ref
-            .read(fhirBundleServicePortProvider)
-            .exportProfileBundle(profileId: activeProfile.id, scope: scope);
-      } on UnimplementedError {
-        return ref
-            .read(fhirRecordRepositoryPortProvider)
-            .exportProfileBundle(activeProfile.id);
-      }
+      return ref
+          .read(fhirBundleServicePortProvider)
+          .exportProfileBundle(profileId: activeProfile.id, scope: scope);
     },
     onShareViaDynamicQr: (scope) => context.push(
       '/qr/send',
@@ -216,6 +221,7 @@ class OverviewTab extends ConsumerWidget {
       onOpenMetric: (code) =>
           context.push('/trends/metric/${Uri.encodeComponent(code)}'),
       onImportPdf: () => unawaited(launchPdfImport(context, ref)),
+      visitPrepCard: VisitPrepCard(onTap: () => context.push('/visit')),
     );
   }
 }
@@ -291,6 +297,34 @@ class ReportDetailRoute extends ConsumerWidget {
       profileId: activeProfile.id,
       reportId: reportId,
       profileDisplayName: activeProfile.displayName,
+      explanationSection: buildReportExplanationSection(
+        activeProfile.id,
+        reportId,
+      ),
+      contextCards: (detail) =>
+          buildReportContextCards(activeProfile.id, detail),
+      onOpenResult: (context, item) =>
+          showResultExplanationSheet(context, item),
+      onReportDeleted: () => refreshAfterHealthDataImport(ref),
+    );
+  }
+}
+
+class VisitPrepRoute extends ConsumerWidget {
+  const VisitPrepRoute({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeProfile = ref.watch(activeProfileProvider);
+    if (activeProfile == null) {
+      return const _MissingProfileScaffold(
+        title: 'Prepare for a visit',
+        message: 'Select a profile to prepare a visit.',
+      );
+    }
+    return VisitPrepScreen(
+      profileId: activeProfile.id,
+      profileName: activeProfile.displayName,
     );
   }
 }
@@ -355,6 +389,12 @@ class MetricTrendDetailRoute extends ConsumerWidget {
       canonicalCode: canonicalCode,
       profileDisplayName: activeProfile.displayName,
       onOpenReport: (reportId) => context.push('/records/$reportId'),
+      overlayBuilder: (context, args) => TrendOverlaySlot(args: args),
+      labChangeSection: buildTrendLabChangeSection(
+        activeProfile.id,
+        canonicalCode,
+      ),
+      hba1cSection: buildTrendHba1cSection(activeProfile.id, canonicalCode),
     );
   }
 }
@@ -403,6 +443,7 @@ class SettingsTab extends ConsumerWidget {
       onManageProfiles: () => context.push('/profiles'),
       onOpenCloudBackup: () => context.push('/settings/cloud-backup'),
       onOpenLearnedTemplates: () => context.push('/templates'),
+      onOpenOnDeviceAi: () => context.push('/settings/on-device-ai'),
       onToggleKeepPdfs: (keep) async {
         final messenger = ScaffoldMessenger.of(context);
         final result = await ref

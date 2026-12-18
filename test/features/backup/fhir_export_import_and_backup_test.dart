@@ -25,7 +25,10 @@ import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
 import 'package:vitarca/features/backup/domain/encrypted_backup_service.dart';
 import 'package:vitarca/features/backup/domain/fhir_bundle_service.dart';
+import 'package:vitarca/features/explanations/domain/question_templates.dart';
 import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
+import 'package:vitarca/features/visit_prep/data/drift_visit_prep_repository.dart';
+import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/host_sqlcipher.dart';
@@ -42,6 +45,7 @@ class _VaultHarness {
     required this.bundleService,
     required this.backupService,
     required this.matchRules,
+    required this.visits,
   });
 
   final Directory tempDir;
@@ -53,6 +57,7 @@ class _VaultHarness {
   final FhirBundleService bundleService;
   final EncryptedBackupService backupService;
   final MatchRuleService matchRules;
+  final DriftVisitPrepRepository visits;
 
   static Future<_VaultHarness> open({DateTime Function()? nowProvider}) async {
     final tempDir = await Directory.systemTemp.createTemp('vitarca_t14_');
@@ -88,16 +93,19 @@ class _VaultHarness {
       attachmentStore: attachmentStore,
       nowProvider: nowProvider,
     );
+    final visits = DriftVisitPrepRepository(db);
     final backupService = EncryptedBackupService(
       fhirBundleService: bundleService,
       profileRepository: profileRepo,
       attachmentStore: attachmentStore,
       compressionCodec: codec,
       matchRules: matchRules,
+      visits: visits,
       pbkdf2Iterations: 500,
       nowProvider: nowProvider,
     );
     return _VaultHarness(
+      visits: visits,
       tempDir: tempDir,
       db: db,
       codec: codec,
@@ -321,6 +329,65 @@ void main() {
       );
     });
 
+    test('menstrual readings stay out of FHIR exports but survive an encrypted backup restore', () async {
+      final vault = await _VaultHarness.open();
+      addTearDown(vault.dispose);
+      await _seedSampleVault(vault);
+      await vault.fhirRepo.saveStandaloneObservation(
+        FhirObservation(
+          id: 'obs-period',
+          patientId: 'patient-priya',
+          code: const FhirCodeableConcept(
+            coding: [FhirCoding(system: 'http://loinc.org', code: '8665-2')],
+            text: 'Menstrual period',
+          ),
+          effectiveDateTime: DateTime.utc(2026, 10, 3),
+          valueQuantity: const FhirQuantity(value: 1, unit: '{1}'),
+          provenance: const SourceProvenance(
+            sourceType: RecordSourceType.healthConnect,
+            sourceName: 'Health Connect',
+          ),
+        ),
+      );
+
+      final exported = await vault.bundleService.exportProfileBundle(
+        profileId: 'patient-priya',
+        scope: ExportScope.allRecords,
+      );
+      final ids = (exported as Success<FhirBundle>).value.entries
+          .whereType<FhirObservation>()
+          .map((o) => o.id);
+      expect(ids, isNot(contains('obs-period')));
+      expect(ids, hasLength(3));
+
+      final backup = await vault.backupService.createEncryptedBackup(
+        passphrase: 'correct-horse-battery',
+        includeAttachments: false,
+      );
+      final created = (backup as Success<BackupCreationResult>).value;
+      expect(created.observationCount, 5);
+
+      final target = await _VaultHarness.open();
+      addTearDown(target.dispose);
+      final restored = await target.backupService.restoreEncryptedBackup(
+        archiveBytes: created.bytes,
+        passphrase: 'correct-horse-battery',
+        mode: BackupRestoreMode.replaceAll,
+      );
+      expect(restored, isA<Success<BackupRestoreSummary>>());
+      final back = await target.bundleService.exportProfileBundle(
+        profileId: 'patient-priya',
+        scope: ExportScope.allRecords,
+        includeNonTrend: true,
+      );
+      expect(
+        (back as Success<FhirBundle>).value.entries
+            .whereType<FhirObservation>()
+            .map((o) => o.id),
+        contains('obs-period'),
+      );
+    });
+
     test('imports external FHIR R4 Bundle without VitArca meta and skips duplicates in mergeKeepExisting', () async {
       final vault = await _VaultHarness.open();
       addTearDown(vault.dispose);
@@ -464,6 +531,83 @@ void main() {
       expect(priyaObs, hasLength(3));
       expect(aaravObs, hasLength(1));
     });
+
+    test(
+      'visits survive backup and restore but not QR or FHIR export',
+      () async {
+        final source = await _VaultHarness.open();
+        addTearDown(source.dispose);
+        await _seedSampleVault(source);
+        final visit = VisitPrep(
+          id: 'visit-1',
+          profileId: 'patient-priya',
+          visitDate: DateTime(2026, 6, 14),
+          periodStart: DateTime(2025, 12, 14),
+          periodEnd: DateTime(2026, 6, 14),
+          questions: const [
+            VisitQuestion(
+              id: 'labChange:718-7:12 Nov 2026',
+              kind: QuestionKind.labChange,
+              text: 'My hemoglobin went from 12.4 g/dL to 11.2 g/dL.',
+            ),
+            VisitQuestion(
+              id: 'own:1',
+              text: 'Is my knee fine?',
+              selected: false,
+            ),
+          ],
+          notes: 'Private note about my knee',
+        );
+        await source.visits.save(visit);
+
+        final created = (await source.backupService.createEncryptedBackup(
+          passphrase: 'correct-horse-battery',
+        ) as Success<BackupCreationResult>).value;
+        final target = await _VaultHarness.open();
+        addTearDown(target.dispose);
+        await target.backupService.restoreEncryptedBackup(
+          archiveBytes: created.bytes,
+          passphrase: 'correct-horse-battery',
+          mode: BackupRestoreMode.replaceAll,
+        );
+
+        expect(
+          (await target.visits.listForProfile(
+            'patient-priya',
+          ) as Success<List<VisitPrep>>).value,
+          [visit],
+        );
+
+        final bundle = (await source.bundleService.exportProfileBundle(
+          profileId: 'patient-priya',
+        ) as Success<FhirBundle>).value;
+        expect(jsonEncode(bundle.toJson()), isNot(contains('knee')));
+
+        final olderBackup =
+            (await EncryptedBackupService(
+                      fhirBundleService: source.bundleService,
+                      profileRepository: source.profileRepo,
+                      attachmentStore: source.attachmentStore,
+                      compressionCodec: source.codec,
+                      pbkdf2Iterations: 500,
+                    ).createEncryptedBackup(passphrase: 'older')
+                    as Success<BackupCreationResult>)
+                .value;
+        final fresh = await _VaultHarness.open();
+        addTearDown(fresh.dispose);
+        await fresh.backupService.restoreEncryptedBackup(
+          archiveBytes: olderBackup.bytes,
+          passphrase: 'older',
+          mode: BackupRestoreMode.replaceAll,
+        );
+        expect(
+          (await fresh.visits.listForProfile(
+            'patient-priya',
+          ) as Success<List<VisitPrep>>).value,
+          isEmpty,
+        );
+      },
+    );
 
     test('backup carries test name matches', () async {
       final source = await _VaultHarness.open();

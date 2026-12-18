@@ -718,4 +718,42 @@ void main() {
     expect(split['2160-0'], 1);
     expect(split.keys.where((c) => c.startsWith('custom:')), hasLength(1));
   });
+
+  test('menstrual readings never become a trend card', () async {
+    const prov = SourceProvenance(
+      sourceType: RecordSourceType.healthConnect,
+      sourceName: 'Health Connect',
+    );
+    for (final (id, loinc, name, value, unit) in [
+      ('m1', '8665-2', 'Menstrual Period Start', 1.0, '1'),
+      ('w1', '29463-7', 'Body Weight', 70.0, 'kg'),
+    ]) {
+      await fhirRepo.saveStandaloneObservation(
+        FhirObservation(
+          id: id,
+          patientId: 'p1',
+          code: FhirCodeableConcept(
+            coding: [
+              FhirCoding(
+                system: 'http://loinc.org',
+                code: loinc,
+                display: name,
+              ),
+            ],
+            text: name,
+          ),
+          effectiveDateTime: DateTime.utc(2026, 12, 10),
+          valueQuantity: FhirQuantity(value: value, unit: unit),
+          provenance: prov,
+        ),
+      );
+    }
+
+    final overview = await service.loadTrendsOverview(
+      profileId: 'p1',
+      preferences: siPrefs,
+    );
+
+    expect((overview as Success<TrendsOverviewData>).value.totalMetricCount, 1);
+  });
 }

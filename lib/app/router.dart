@@ -3,7 +3,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/app/app_shell.dart';
 import 'package:vitarca/app/route_wrappers.dart';
+import 'package:vitarca/features/parsing/presentation/ai_model_prompt_controller.dart';
+import 'package:vitarca/features/parsing/presentation/ai_model_prompt_screen.dart';
 import 'package:vitarca/features/parsing/presentation/learned_templates_screen.dart';
+import 'package:vitarca/features/parsing/presentation/on_device_ai_screen.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/presentation/manage_profiles_screen.dart';
 import 'package:vitarca/features/profiles/presentation/onboarding_profile_screen.dart';
@@ -15,6 +18,23 @@ class _RouterRefreshNotifier extends ChangeNotifier {
   void trigger() => notifyListeners();
 }
 
+/// Shows the prompt only once the profiles have loaded and exist, so a fresh
+/// install never flashes it before the redirect to profile creation.
+class _AiModelPromptGate extends ConsumerWidget {
+  const _AiModelPromptGate();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasProfiles =
+        ref.watch(profilesControllerProvider).value?.profiles.isNotEmpty ??
+        false;
+    if (!hasProfiles) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return const AiModelPromptScreen();
+  }
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
   ref.listen<AsyncValue<ProfilesSnapshot>>(profilesControllerProvider, (
@@ -23,9 +43,16 @@ final routerProvider = Provider<GoRouter>((ref) {
   ) {
     final prevHas = previous?.value?.profiles.isNotEmpty;
     final nextHas = next.value?.profiles.isNotEmpty;
-    if (prevHas != nextHas) {
+    if (prevHas != nextHas || next.hasError) {
       refreshNotifier.trigger();
     }
+  });
+
+  var promptResolvedOnce = false;
+  ref.listen<AsyncValue<bool>>(aiModelPromptNeededProvider, (previous, next) {
+    if (next.isLoading) return;
+    promptResolvedOnce = true;
+    refreshNotifier.trigger();
   });
 
   final router = GoRouter(
@@ -33,9 +60,16 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
       final profilesState = ref.read(profilesControllerProvider);
-      if (profilesState.isLoading || profilesState.hasError) {
-        return null;
+      if (profilesState.isLoading && !promptResolvedOnce) {
+        final held = state.matchedLocation.startsWith('/onboarding');
+        return held ? null : '/onboarding/ai-model';
       }
+      if (profilesState.hasError) {
+        return state.matchedLocation == '/onboarding/ai-model'
+            ? '/overview'
+            : null;
+      }
+      if (profilesState.isLoading) return null;
       final snapshot = profilesState.value;
       if (snapshot == null) return null;
 
@@ -45,15 +79,30 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (!hasProfiles && location != '/onboarding') {
         return '/onboarding';
       }
-      if (hasProfiles && location == '/onboarding') {
+      if (!hasProfiles) return null;
+
+      final prompt = ref.read(aiModelPromptNeededProvider);
+      final inOnboarding =
+          location == '/onboarding' || location == '/onboarding/ai-model';
+      if (prompt.isLoading && !promptResolvedOnce && !inOnboarding) {
+        return '/onboarding/ai-model';
+      }
+      final promptNeeded = !prompt.isLoading && (prompt.value ?? false);
+      if (promptNeeded && !inOnboarding) return '/onboarding/ai-model';
+      if (inOnboarding && !promptNeeded && !prompt.isLoading) {
         return '/overview';
       }
+      if (location == '/onboarding') return '/onboarding/ai-model';
       return null;
     },
     routes: [
       GoRoute(
         path: '/onboarding',
         builder: (context, state) => const OnboardingProfileScreen(),
+      ),
+      GoRoute(
+        path: '/onboarding/ai-model',
+        builder: (context, state) => const _AiModelPromptGate(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -95,12 +144,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(
+        path: '/visit',
+        builder: (context, state) => const VisitPrepRoute(),
+      ),
+      GoRoute(
         path: '/profiles',
         builder: (context, state) => const ManageProfilesScreen(),
       ),
       GoRoute(
         path: '/templates',
         builder: (context, state) => const LearnedTemplatesScreen(),
+      ),
+      GoRoute(
+        path: '/settings/on-device-ai',
+        builder: (context, state) => const OnDeviceAiScreen(),
       ),
       GoRoute(
         path: '/settings/security',

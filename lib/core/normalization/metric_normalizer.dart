@@ -175,7 +175,11 @@ class MetricNormalizer {
     }
   }
 
+  static final RegExp _loincCodePattern = RegExp(r'^\d+-\d$');
   static const String loincSystem = 'http://loinc.org';
+
+  /// Code system for catalog metrics that have no published LOINC code.
+  static const String localMetricSystem = 'urn:vitarca:metric';
 
   /// The user's test name match rules; they win over every built-in match.
   final MatchRuleBook matchRules;
@@ -250,7 +254,7 @@ class MetricNormalizer {
     Specimen specimen = Specimen.unknown,
   }) {
     for (final coding in concept.coding) {
-      if (coding.system == loincSystem) {
+      if (coding.system == loincSystem || coding.system == localMetricSystem) {
         final match = _byLoinc[coding.code.toLowerCase()];
         if (match != null) return match;
       }
@@ -394,11 +398,7 @@ class MetricNormalizer {
         ruleTarget ??
         outsideCatalog?.code ??
         customCodeForLabel(fallbackLabel, specimen);
-    final canonicalName =
-        definition?.canonicalName ??
-        (ruleTarget != null ? rule!.targetName : null) ??
-        outsideCatalog?.display ??
-        fallbackLabel;
+    final canonicalName = definition?.canonicalName ?? fallbackLabel;
 
     final quantity = observation.valueQuantity;
     final double? originalValue = quantity?.value;
@@ -518,13 +518,17 @@ class MetricNormalizer {
     if (definition != null &&
         ruleTarget == null &&
         !observation.code.coding.any(
-          (c) => c.system == loincSystem && c.code == definition!.loincCode,
+          (c) =>
+              (c.system == loincSystem || c.system == localMetricSystem) &&
+              c.code == definition!.loincCode,
         )) {
       enrichedCode = FhirCodeableConcept(
         coding: [
           ...observation.code.coding,
           FhirCoding(
-            system: loincSystem,
+            system: _loincCodePattern.hasMatch(definition.loincCode)
+                ? loincSystem
+                : localMetricSystem,
             code: definition.loincCode,
             display: definition.canonicalName,
           ),

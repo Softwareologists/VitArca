@@ -4,6 +4,7 @@ import 'package:vitarca/features/ingestion/domain/pdf_document_models.dart';
 import 'package:vitarca/features/parsing/domain/extraction_hybrid_auditor.dart';
 import 'package:vitarca/features/parsing/domain/llm_extraction_json_parser.dart';
 import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
+import 'package:vitarca/features/parsing/domain/report_text_utils.dart';
 import 'package:vitarca/features/parsing/domain/spatial_page_text_formatter.dart';
 
 typedef LlmStructuredJsonGenerator = Future<Result<String>> Function({
@@ -189,12 +190,22 @@ class LlmPageExtractionRunner {
       ParsedReportDraft(
         reportTitle: reportTitle ?? fallbackTitle,
         vendorName: vendorName ?? 'Unknown Lab',
-        reportDate: reportDate,
+        reportDate: reportDate ?? _printedReportDate(document),
         observations: mergedObservations,
         strategyUsed: strategy,
         overallConfidence: double.parse(avgConfidence.toStringAsFixed(3)),
         warnings: warnings,
       ),
     );
+  }
+
+  /// Finds the printed report date in the document text with the same finder
+  /// the heuristic extractor uses, for when the model returns no date.
+  static DateTime? _printedReportDate(IngestedPdfDocument document) {
+    final lines = [
+      for (final page in document.pages)
+        ...SpatialPageTextFormatter.formatPageLines(page),
+    ];
+    return ReportTextUtils.extractReportDate(lines);
   }
 }

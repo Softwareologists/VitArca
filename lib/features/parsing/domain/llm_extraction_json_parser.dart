@@ -18,7 +18,7 @@ class LlmExtractionJsonParser {
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["vendorName", "reportTitle", "observations"],
+  "required": ["vendorName", "reportTitle", "reportDate", "observations"],
   "properties": {
     "vendorName": { "type": "string" },
     "reportTitle": { "type": "string" },
@@ -61,6 +61,8 @@ class LlmExtractionJsonParser {
       '"textValue": string|null, "unit": string|null, "rawReferenceText": string|null, '
       '"refLow": number|null, "refHigh": number|null, "sourcePage": integer, '
       '"section": string|null, "flag": string|null}]}. '
+      'Set reportDate to the report or collection date printed in the header, '
+      'as YYYY-MM-DD, or null if none is printed. '
       'Set flag to the abnormal flag printed next to the result (H, L, *), '
       'or null. '
       'Set section to the printed heading the row sits under (for example, '
@@ -194,16 +196,21 @@ class LlmExtractionJsonParser {
         _nonEmptyString(row['label']) ?? _nonEmptyString(row['name']);
     if (rawLabel == null) return null;
 
+    final rawUnit = _nonEmptyString(row['unit']);
+    final unitText = _parseNumberWithRowUnit(row['textValue'], rawUnit);
+    final unitTextNumber = unitText?.value;
     final numericValue =
         _parseNumber(row['numericValue'] ?? row['value']) ??
+        unitTextNumber ??
         (row['textValue'] is String ? _parseNumber(row['textValue']) : null);
     final textValue = numericValue == null
         ? _nonEmptyString(row['textValue'] ?? row['value'])
+        : unitTextNumber != null && unitTextNumber == numericValue
+        ? null
         : _nonEmptyString(row['textValue']);
 
     if (numericValue == null && textValue == null) return null;
 
-    final rawUnit = _nonEmptyString(row['unit']);
     final normalizedUnit = rawUnit != null
         ? UnitNormalizer.canonicalize(rawUnit)
         : null;
@@ -216,6 +223,15 @@ class LlmExtractionJsonParser {
         refLow = parsedRange.low;
         refHigh = parsedRange.high;
       }
+    }
+    var referenceText = rawRefText == null
+        ? null
+        : _bracketRangeEchoingValue(rawRefText, numericValue, rawUnit) ??
+              rawRefText;
+    if (refLow == null && refHigh == null && rawRefText == null) {
+      refLow = unitText?.range?.low;
+      refHigh = unitText?.range?.high;
+      referenceText = unitText?.rangeText;
     }
 
     final rawPage = row['sourcePage'];
@@ -240,7 +256,7 @@ class LlmExtractionJsonParser {
       unit: normalizedUnit,
       refLow: refLow,
       refHigh: refHigh,
-      rawReferenceText: rawRefText,
+      rawReferenceText: referenceText,
       confidence: confidence,
       sourcePage: sourcePage,
       sectionHeading: _nonEmptyString(row['section']),
@@ -293,6 +309,57 @@ class LlmExtractionJsonParser {
 
   static ({double? low, double? high})? parseReferenceRange(String raw) =>
       ReportTextUtils.parseReferenceRange(raw);
+
+  /// Reads text such as "22 ng/mL" as 22 when the text after the number is the row's unit.
+  /// A trailing parenthesised reference range, as in "14 U (5-40)", is stripped first and returned as the range and its bracket text.
+  ({double value, ({double? low, double? high})? range, String? rangeText})?
+  _parseNumberWithRowUnit(Object? textValue, String? rawUnit) {
+    if (textValue is! String || rawUnit == null) return null;
+    var text = textValue.trim();
+    ({double? low, double? high})? range;
+    String? rangeText;
+    final parenthesised = RegExp(r'^(.*?)\s*\(([^()]*)\)$').firstMatch(text);
+    if (parenthesised != null) {
+      range = parseReferenceRange(parenthesised.group(2)!);
+      if (range != null) {
+        text = parenthesised.group(1)!;
+        rangeText = parenthesised.group(2)!.trim();
+      }
+    }
+    final match = RegExp(r'^(\d+(?:\.\d+)?)\s*(.+)$').firstMatch(text);
+    if (match == null) return null;
+    final suffix = match.group(2)!.trim();
+    final value = double.tryParse(match.group(1)!);
+    return _matchesRowUnit(suffix, rawUnit) && value != null
+        ? (value: value, range: range, rangeText: rangeText)
+        : null;
+  }
+
+  bool _matchesRowUnit(String suffix, String rawUnit) =>
+      suffix.toLowerCase() == rawUnit.trim().toLowerCase() ||
+      UnitNormalizer.canonicalize(suffix) ==
+          UnitNormalizer.canonicalize(rawUnit);
+
+  /// Returns the bracket content of "25 ng/mL (15-150)" as "15-150" when the number equals [numericValue]
+  /// and the unit, if present, matches [rawUnit]. Returns null for any other text.
+  String? _bracketRangeEchoingValue(
+    String rawReferenceText,
+    double? numericValue,
+    String? rawUnit,
+  ) {
+    if (numericValue == null) return null;
+    final match = RegExp(r'^(\d+(?:\.\d+)?)\s*([^()]*?)\s*\(([^()]*)\)$')
+        .firstMatch(rawReferenceText.trim());
+    if (match == null) return null;
+    if (double.tryParse(match.group(1)!) != numericValue) return null;
+    final echoedUnit = match.group(2)!;
+    if (echoedUnit.isNotEmpty &&
+        (rawUnit == null || !_matchesRowUnit(echoedUnit, rawUnit))) {
+      return null;
+    }
+    final bracket = match.group(3)!.trim();
+    return parseReferenceRange(bracket) == null ? null : bracket;
+  }
 
   double? _parseNumber(Object? value) {
     if (value is num) return value.toDouble();

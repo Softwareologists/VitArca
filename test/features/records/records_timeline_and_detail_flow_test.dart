@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -10,6 +11,10 @@ import 'package:vitarca/core/fhir/fhir_provenance.dart';
 import 'package:vitarca/core/fhir/fhir_resources.dart';
 import 'package:vitarca/core/fhir/fhir_types.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
+import 'package:vitarca/core/normalization/unit_preferences.dart';
+import 'package:vitarca/core/normalization/unit_preferences_providers.dart';
+import 'package:vitarca/features/explanations/domain/lab_test_knowledge.dart';
+import 'package:vitarca/features/explanations/domain/template_summary.dart';
 import 'package:vitarca/core/storage/attachment_blob_store.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
@@ -23,11 +28,14 @@ import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/domain/profile_service.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/features/records/domain/report_deletion_service.dart';
 import 'package:vitarca/features/records/presentation/records_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdf/pdf.dart' as pw_pdf;
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../support/explanation_overrides.dart';
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
 import '../../support/test_pdf_engine.dart';
@@ -242,9 +250,17 @@ void main() {
     );
   }
 
-  Widget buildApp() {
+  Widget buildApp({
+    UnitPreferences? preferences,
+    ReportDeletionService? deletionService,
+  }) {
     return VitArcaProviderScope(
       overrides: [
+        if (deletionService != null)
+          reportDeletionServiceProvider.overrideWithValue(deletionService),
+        ...explanationOverrides(recordRepository: fhirRepo),
+        if (preferences != null)
+          effectiveUnitPreferencesProvider.overrideWithValue(preferences),
         profileRepositoryPortProvider.overrideWithValue(profileRepo),
         fhirRecordRepositoryPortProvider.overrideWithValue(fhirRepo),
         layoutTemplateRepositoryPortProvider.overrideWithValue(templateRepo),
@@ -340,7 +356,9 @@ void main() {
       expect(find.text('Normal'), findsOneWidget);
       expect(find.byKey(const ValueKey('range_bar_obs-fbs')), findsOneWidget);
 
-      await tester.tap(find.text('Fasting Glucose'));
+      await tester.tap(
+        find.byKey(const ValueKey('observation_details_obs-fbs')),
+      );
       await tester.pumpAndSettle();
       expect(find.text('LOINC Code'), findsOneWidget);
       expect(find.text('2345-7'), findsOneWidget);
@@ -420,6 +438,331 @@ void main() {
       );
     },
   );
+
+  testWidgets('deletes a report from its detail screen', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await seedReports();
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Records').last);
+    await tester.pumpAndSettle();
+    final thyrocare = find.byKey(const ValueKey('report_card_rep-thyrocare'));
+    final lal = find.byKey(const ValueKey('report_card_rep-lal'));
+    expect(lal, findsOneWidget);
+
+    Future<void> chooseDelete() async {
+      await tester.tap(find.byKey(const ValueKey('report_detail_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('report_detail_delete')));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(thyrocare);
+    await tester.pumpAndSettle();
+    await chooseDelete();
+    expect(find.text('Delete report?'), findsOneWidget);
+    expect(
+      find.text(
+        'Permanently delete Metabolic & Lipid Panel from 12 Dec 2026 and its '
+        '4 results? This cannot be undone.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Report Detail'), findsOneWidget);
+
+    await chooseDelete();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Report Detail'), findsNothing);
+    expect(find.text('Report deleted.'), findsOneWidget);
+    expect(thyrocare, findsNothing);
+    expect(lal, findsOneWidget);
+  });
+
+  testWidgets('a running report delete ignores a second delete and Back', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await seedReports();
+    final service = _GatedDeletionService(fhirRepo);
+    await tester.pumpWidget(buildApp(deletionService: service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Records').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report_card_rep-thyrocare')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('report_detail_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report_detail_delete')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('report_detail_menu')), findsNothing);
+
+    service.previewGate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Delete report?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pump();
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Report Detail'), findsOneWidget);
+
+    service.deleteGate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Report Detail'), findsNothing);
+    expect(find.text('Report deleted.'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('report_card_rep-thyrocare')),
+      findsNothing,
+    );
+  });
+
+  Future<void> seedIronReport() async {
+    const lab = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'City Lab',
+    );
+    final date = DateTime.utc(2026, 12, 12);
+    await fhirRepo.saveDiagnosticReport(
+      report: FhirDiagnosticReport(
+        id: 'rep-iron',
+        patientId: aaravId,
+        title: 'Iron Panel',
+        effectiveDateTime: date,
+        observationIds: const ['obs-ferritin', 'obs-custom'],
+        provenance: lab,
+      ),
+      observations: [
+        FhirObservation(
+          id: 'obs-ferritin',
+          patientId: aaravId,
+          code: const FhirCodeableConcept(
+            coding: [
+              FhirCoding(
+                system: MetricNormalizer.loincSystem,
+                code: '2276-4',
+                display: 'Ferritin',
+              ),
+            ],
+            text: 'Ferritin',
+          ),
+          effectiveDateTime: date,
+          valueQuantity: const FhirQuantity(value: 8, unit: 'ng/mL'),
+          referenceRange: const [
+            FhirReferenceRange(
+              low: FhirQuantity(value: 15, unit: 'ng/mL'),
+              high: FhirQuantity(value: 150, unit: 'ng/mL'),
+            ),
+          ],
+          provenance: lab,
+        ),
+        FhirObservation(
+          id: 'obs-custom',
+          patientId: aaravId,
+          code: const FhirCodeableConcept(text: 'Custom Marker'),
+          effectiveDateTime: date,
+          valueQuantity: const FhirQuantity(value: 185, unit: 'U/L'),
+          provenance: lab,
+        ),
+      ],
+    );
+  }
+
+  Future<void> openIronReport(WidgetTester tester) async {
+    await tester.tap(find.text('Records').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report_card_rep-iron')));
+    await tester.pumpAndSettle();
+  }
+
+  void useTallPhone(WidgetTester tester) {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  testWidgets(
+    'explain this report shows a summary, the disclaimer and attributed MedlinePlus text',
+    (tester) async {
+      useTallPhone(tester);
+      await seedIronReport();
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+      await openIronReport(tester);
+
+      await tester.tap(find.text('Explain this report'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('This report has 2 results.'), findsOneWidget);
+      expect(
+        find.textContaining('outside the range: Ferritin (low)'),
+        findsOneWidget,
+      );
+      expect(find.text(explanationDisclaimer), findsOneWidget);
+
+      await tester.tap(find.text('Ferritin'));
+      await tester.pumpAndSettle();
+      expect(find.text('What this test measures'), findsOneWidget);
+      expect(
+        find.text(
+          'Your result is 8 ng/mL, below the reference range of '
+          '15 - 150 ng/mL.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('What results can mean'), findsOneWidget);
+      expect(find.text(medlinePlusAttribution), findsOneWidget);
+      expect(
+        find.text('https://medlineplus.gov/lab-tests/ferritin-blood-test/'),
+        findsOneWidget,
+      );
+
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('result_explanation_sheet'))),
+      ).pop();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Custom Marker'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Custom Marker'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your result'), findsOneWidget);
+      expect(find.text('What this test measures'), findsNothing);
+      expect(find.text(medlinePlusAttribution), findsNothing);
+    },
+  );
+
+  testWidgets('a report without health data shows no Around this test card', (
+    tester,
+  ) async {
+    useTallPhone(tester);
+    await seedIronReport();
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+    await openIronReport(tester);
+
+    expect(find.text('Iron Panel'), findsOneWidget);
+    expect(find.text('Around this test'), findsNothing);
+    expect(find.textContaining('Unable'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'around this test shows weight in pounds when the profile prefers pounds',
+    (tester) async {
+      useTallPhone(tester);
+      await seedIronReport();
+      await saveHomeReading(
+        fhirRepo,
+        aaravId,
+        'body_weight',
+        DateTime.utc(2026, 12, 10, 8),
+        80,
+      );
+      await tester.pumpWidget(
+        buildApp(
+          preferences: const UnitPreferences(
+            defaultSystem: UnitSystem.si,
+            metricUnitOverrides: {'29463-7': 'lb'},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openIronReport(tester);
+
+      expect(find.text('Around this test'), findsOneWidget);
+      expect(find.text('176.4 lb'), findsOneWidget);
+      expect(find.textContaining('80 kg'), findsNothing);
+    },
+  );
+
+  Future<void> seedHba1cReport(int glucoseDays) async {
+    const lab = SourceProvenance(
+      sourceType: RecordSourceType.labPdf,
+      sourceName: 'City Lab',
+    );
+    final date = DateTime.utc(2026, 12, 12);
+    await fhirRepo.saveDiagnosticReport(
+      report: FhirDiagnosticReport(
+        id: 'rep-iron',
+        patientId: aaravId,
+        title: 'Diabetes Panel',
+        effectiveDateTime: date,
+        observationIds: const ['obs-a1c'],
+        provenance: lab,
+      ),
+      observations: [
+        FhirObservation(
+          id: 'obs-a1c',
+          patientId: aaravId,
+          code: const FhirCodeableConcept(
+            coding: [
+              FhirCoding(
+                system: MetricNormalizer.loincSystem,
+                code: '4548-4',
+                display: 'Hemoglobin A1c',
+              ),
+            ],
+            text: 'HbA1c',
+          ),
+          effectiveDateTime: date,
+          valueQuantity: const FhirQuantity(value: 7.0, unit: '%'),
+          provenance: lab,
+        ),
+      ],
+    );
+    for (var i = 0; i < glucoseDays; i++) {
+      await saveHomeReading(
+        fhirRepo,
+        aaravId,
+        'blood_glucose',
+        DateTime.utc(2026, 11, 1 + i, 8),
+        120,
+      );
+    }
+  }
+
+  testWidgets('hba1c card compares the estimate with home glucose', (
+    tester,
+  ) async {
+    useTallPhone(tester);
+    await seedHba1cReport(14);
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+    await openIronReport(tester);
+
+    expect(find.text('HbA1c and home glucose'), findsOneWidget);
+    expect(
+      find.textContaining('estimated average glucose of 154'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('averaged 120 mg/dL'), findsOneWidget);
+  });
+
+  testWidgets('hba1c card is hidden below 14 days of home glucose', (
+    tester,
+  ) async {
+    useTallPhone(tester);
+    await seedHba1cReport(13);
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+    await openIronReport(tester);
+
+    expect(find.text('Diabetes Panel'), findsOneWidget);
+    expect(find.text('HbA1c and home glucose'), findsNothing);
+  });
 }
 
 Future<void> _waitForDecodedImage(WidgetTester tester) async {
@@ -450,4 +793,31 @@ Future<Uint8List> _buildTwoPagePdf() async {
     ),
   );
   return doc.save();
+}
+
+/// Holds preview and delete until the test opens each gate.
+class _GatedDeletionService extends ReportDeletionService {
+  _GatedDeletionService(FhirRecordRepository repository)
+    : super(recordRepository: repository);
+
+  final previewGate = Completer<void>();
+  final deleteGate = Completer<void>();
+
+  @override
+  Future<Result<ReportDeletionPreview>> preview({
+    required String profileId,
+    required String reportId,
+  }) async {
+    await previewGate.future;
+    return super.preview(profileId: profileId, reportId: reportId);
+  }
+
+  @override
+  Future<Result<ReportDeletionOutcome>> delete({
+    required String profileId,
+    required String reportId,
+  }) async {
+    await deleteGate.future;
+    return super.delete(profileId: profileId, reportId: reportId);
+  }
 }

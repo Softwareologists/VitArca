@@ -10,7 +10,6 @@ import 'package:vitarca/core/utils/result.dart';
 import 'package:vitarca/features/backup/domain/backup_file_port.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
-import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
 
 export 'package:vitarca/features/backup/domain/backup_models.dart'
     show ExportScope;
@@ -23,7 +22,8 @@ Future<void> showExportShareSheet(
   VoidCallback? onScanQrToReceive,
   VoidCallback? onOpenLocalBackup,
   BackupFilePort? filePort,
-  Future<Result<FhirBundle>> Function(ExportScope scope)? onExportScopedBundle,
+  required Future<Result<FhirBundle>> Function(ExportScope scope)
+  onExportScopedBundle,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -50,7 +50,7 @@ class _ExportShareSheet extends ConsumerStatefulWidget {
     this.onScanQrToReceive,
     this.onOpenLocalBackup,
     this.filePort,
-    this.onExportScopedBundle,
+    required this.onExportScopedBundle,
   });
 
   final ProfileSummary profile;
@@ -59,7 +59,7 @@ class _ExportShareSheet extends ConsumerStatefulWidget {
   final VoidCallback? onScanQrToReceive;
   final VoidCallback? onOpenLocalBackup;
   final BackupFilePort? filePort;
-  final Future<Result<FhirBundle>> Function(ExportScope scope)?
+  final Future<Result<FhirBundle>> Function(ExportScope scope)
   onExportScopedBundle;
 
   @override
@@ -77,13 +77,7 @@ class _ExportShareSheetState extends ConsumerState<_ExportShareSheet> {
       _statusMessage = null;
     });
 
-    final Result<FhirBundle> result;
-    if (widget.onExportScopedBundle != null) {
-      result = await widget.onExportScopedBundle!(_scope);
-    } else {
-      final repo = ref.read(fhirRecordRepositoryPortProvider);
-      result = await repo.exportProfileBundle(widget.profile.id);
-    }
+    final result = await widget.onExportScopedBundle(_scope);
     if (!mounted) return;
 
     await result.when(

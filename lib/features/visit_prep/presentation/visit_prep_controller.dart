@@ -1,0 +1,375 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:vitarca/core/errors/app_failure.dart';
+import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/explanations/domain/facts_document.dart';
+import 'package:vitarca/features/explanations/domain/question_templates.dart';
+import 'package:vitarca/features/insights/domain/health_insight_models.dart';
+import 'package:vitarca/features/pdf_report/domain/pdf_share_port.dart';
+import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
+import 'package:vitarca/features/visit_prep/domain/visit_prep_service.dart';
+
+/// The app overrides these ports in app_dependencies.dart.
+final visitPrepRepositoryPortProvider = Provider<VisitPrepRepository>(
+  (ref) => throw UnimplementedError(
+    'visitPrepRepositoryPortProvider must be overridden.',
+  ),
+);
+
+final visitFactsBuilderPortProvider = FutureProvider<FactsDocumentBuilder>(
+  (ref) => throw UnimplementedError(
+    'visitFactsBuilderPortProvider must be overridden.',
+  ),
+);
+
+final visitPdfSharePortProvider = Provider<PdfSharePort?>((ref) => null);
+
+final visitPdfRendererPortProvider = Provider<VisitPdfRenderer>(
+  (ref) => throw UnimplementedError(
+    'visitPdfRendererPortProvider must be overridden.',
+  ),
+);
+
+final visitPrepNowProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
+final visitPrepServiceProvider = FutureProvider<VisitPrepService>((ref) async {
+  return VisitPrepService(
+    repository: ref.watch(visitPrepRepositoryPortProvider),
+    facts: await ref.watch(visitFactsBuilderPortProvider.future),
+    renderer: ref.watch(visitPdfRendererPortProvider),
+  );
+});
+
+enum PeriodOrigin { sinceLastVisit, firstVisit, custom, saved }
+
+class VisitPrepState {
+  const VisitPrepState({
+    required this.profileId,
+    required this.visitId,
+    required this.origin,
+    required this.visitDate,
+    required this.period,
+    required this.facts,
+    required this.questions,
+    required this.baseline,
+    required this.notes,
+    required this.savedVisits,
+    this.isSaved = false,
+    this.busy = false,
+  });
+
+  final String profileId;
+  final String visitId;
+  final PeriodOrigin origin;
+  final DateTime visitDate;
+  final TimeRange period;
+  final VisitFacts facts;
+  final List<VisitQuestion> questions;
+
+  /// The template questions the user last saw, to tell edited text apart.
+  final List<VisitQuestion> baseline;
+  final String notes;
+  final List<VisitPrep> savedVisits;
+  final bool isSaved;
+  final bool busy;
+
+  VisitPrep toVisit() => VisitPrep(
+    id: visitId,
+    profileId: profileId,
+    visitDate: visitDate,
+    periodStart: period.start,
+    periodEnd: period.end,
+    questions: questions,
+    notes: notes,
+  );
+
+  VisitPrepState copyWith({
+    PeriodOrigin? origin,
+    DateTime? visitDate,
+    TimeRange? period,
+    VisitFacts? facts,
+    List<VisitQuestion>? questions,
+    List<VisitQuestion>? baseline,
+    String? notes,
+    List<VisitPrep>? savedVisits,
+    bool? isSaved,
+    bool? busy,
+  }) => VisitPrepState(
+    profileId: profileId,
+    visitId: visitId,
+    origin: origin ?? this.origin,
+    visitDate: visitDate ?? this.visitDate,
+    period: period ?? this.period,
+    facts: facts ?? this.facts,
+    questions: questions ?? this.questions,
+    baseline: baseline ?? this.baseline,
+    notes: notes ?? this.notes,
+    savedVisits: savedVisits ?? this.savedVisits,
+    isSaved: isSaved ?? this.isSaved,
+    busy: busy ?? this.busy,
+  );
+}
+
+/// A message for the user after a save, export or share.
+class VisitActionOutcome {
+  const VisitActionOutcome(this.message, {this.isError = false});
+
+  final String message;
+  final bool isError;
+}
+
+typedef VisitPrepArgs = ({String profileId, String profileName});
+
+final visitPrepControllerProvider = AsyncNotifierProvider.autoDispose
+    .family<VisitPrepController, VisitPrepState, VisitPrepArgs>(
+      VisitPrepController.new,
+    );
+
+class VisitPrepController extends AsyncNotifier<VisitPrepState> {
+  VisitPrepController(this._args);
+
+  final VisitPrepArgs _args;
+  int _generation = 0;
+  bool _disposed = false;
+
+  @override
+  Future<VisitPrepState> build() {
+    ref.onDispose(() => _disposed = true);
+    return _begin();
+  }
+
+  Future<VisitPrepState> _begin({
+    VisitPrep? open,
+    List<VisitPrep>? saved,
+  }) async {
+    final service = await ref.read(visitPrepServiceProvider.future);
+    final today = ref.read(visitPrepNowProvider)();
+    final start = await service.start(profileId: _args.profileId, today: today);
+    if (start is Failure<VisitPrepStart>) throw start.error;
+    final begun = (start as Success<VisitPrepStart>).value;
+    final period = open == null
+        ? begun.period
+        : TimeRange(start: open.periodStart, end: open.periodEnd);
+    final facts = await service.factsFor(_args.profileId, period);
+    if (facts is Failure<VisitFacts>) throw facts.error;
+    final value = (facts as Success<VisitFacts>).value;
+    final built = service.templateQuestions(value, today: today);
+    return VisitPrepState(
+      profileId: _args.profileId,
+      visitId: open?.id ?? service.newId(),
+      origin: open != null
+          ? PeriodOrigin.saved
+          : begun.last != null
+          ? PeriodOrigin.sinceLastVisit
+          : PeriodOrigin.firstVisit,
+      visitDate:
+          open?.visitDate ?? DateTime(today.year, today.month, today.day),
+      period: period,
+      facts: value,
+      questions: open?.questions ?? built,
+      baseline: open == null ? built : const [],
+      notes: open?.notes ?? '',
+      savedVisits: begun.saved,
+      isSaved: open != null,
+    );
+  }
+
+  VisitPrepState get _current => state.requireValue;
+
+  void _update(VisitPrepState Function(VisitPrepState) change) {
+    final current = _disposed ? null : state.value;
+    if (current == null) return;
+    state = AsyncData(change(current));
+  }
+
+  Future<void> startNewVisit() async {
+    state = await AsyncValue.guard(_begin);
+  }
+
+  Future<void> openSaved(VisitPrep visit) async {
+    state = await AsyncValue.guard(() => _begin(open: visit));
+  }
+
+  void setVisitDate(DateTime day) => _update(
+    (s) => s.copyWith(visitDate: DateTime(day.year, day.month, day.day)),
+  );
+
+  Future<void> setPeriod(TimeRange period) async {
+    final generation = ++_generation;
+    final service = await ref.read(visitPrepServiceProvider.future);
+    final facts = await service.factsFor(_args.profileId, period);
+    if (facts is Failure<VisitFacts> || generation != _generation) return;
+    final value = (facts as Success<VisitFacts>).value;
+    final today = ref.read(visitPrepNowProvider)();
+    final built = service.templateQuestions(value, today: today);
+    _update(
+      (s) => s.copyWith(
+        origin: PeriodOrigin.custom,
+        period: period,
+        facts: value,
+        questions: service.mergeQuestions(
+          current: s.questions,
+          baseline: s.baseline,
+          built: built,
+        ),
+        baseline: built,
+      ),
+    );
+  }
+
+  void setQuestionSelected(String id, bool selected) => _update(
+    (s) => s.copyWith(
+      questions: [
+        for (final q in s.questions)
+          if (q.id == id)
+            VisitQuestion(
+              id: q.id,
+              kind: q.kind,
+              text: q.text,
+              selected: selected,
+            )
+          else
+            q,
+      ],
+    ),
+  );
+
+  void editQuestion(String id, String text) => _update(
+    (s) => s.copyWith(
+      questions: [
+        for (final q in s.questions)
+          if (q.id == id)
+            VisitQuestion(
+              id: q.id,
+              kind: q.kind,
+              text: text,
+              selected: q.selected,
+            )
+          else
+            q,
+      ],
+    ),
+  );
+
+  void addQuestion(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    _update(
+      (s) => s.copyWith(
+        questions: [
+          ...s.questions,
+          VisitQuestion(
+            id: 'own:${DateTime.now().microsecondsSinceEpoch}',
+            text: trimmed,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void setNotes(String notes) => _update((s) => s.copyWith(notes: notes));
+
+  Future<VisitActionOutcome> save() async {
+    final saved = await _save(_current.toVisit());
+    return saved ?? const VisitActionOutcome('Visit saved.');
+  }
+
+  Future<VisitActionOutcome> exportPdf() => _pdf(share: false);
+
+  Future<VisitActionOutcome> share() => _pdf(share: true);
+
+  /// Null on success.
+  Future<VisitActionOutcome?> _save(VisitPrep visit) async {
+    final service = await ref.read(visitPrepServiceProvider.future);
+    final result = await service.save(visit);
+    if (result is Failure<void>) {
+      return const VisitActionOutcome(
+        'Unable to save this visit. Try again.',
+        isError: true,
+      );
+    }
+    final list = await service.repository.listForProfile(_args.profileId);
+    _update(
+      (s) => s.copyWith(
+        isSaved: true,
+        savedVisits: list is Success<List<VisitPrep>> ? list.value : null,
+      ),
+    );
+    return null;
+  }
+
+  Future<VisitActionOutcome> _pdf({required bool share}) async {
+    final port = ref.read(visitPdfSharePortProvider);
+    if (port == null) {
+      return const VisitActionOutcome(
+        'Saving and sharing PDFs is unavailable on this device.',
+        isError: true,
+      );
+    }
+    final current = _current;
+    final visit = current.toVisit();
+    _update((s) => s.copyWith(busy: true));
+    try {
+      final failed = await _save(visit);
+      if (failed != null) return failed;
+      final service = await ref.read(visitPrepServiceProvider.future);
+      final rendered = await service.renderPdf(
+        profileName: _args.profileName,
+        visit: visit,
+        facts: current.facts,
+        now: ref.read(visitPrepNowProvider)(),
+      );
+      if (rendered is Failure<GeneratedVisitPdf>) {
+        return const VisitActionOutcome(
+          'Unable to create the PDF. Try again.',
+          isError: true,
+        );
+      }
+      final pdf = (rendered as Success<GeneratedVisitPdf>).value;
+      return share ? await _sharePdf(port, pdf) : await _savePdf(port, pdf);
+    } finally {
+      _update((s) => s.copyWith(busy: false));
+    }
+  }
+
+  Future<VisitActionOutcome> _savePdf(
+    PdfSharePort port,
+    GeneratedVisitPdf pdf,
+  ) async {
+    final result = await port.savePdf(
+      suggestedFileName: pdf.fileName,
+      bytes: pdf.bytes,
+    );
+    return switch (result) {
+      Success<String?>(value: null) => const VisitActionOutcome(
+        'Visit saved. PDF export cancelled.',
+      ),
+      Success<String?>() => const VisitActionOutcome(
+        'Visit saved and PDF exported.',
+      ),
+      Failure<String?>(error: final AppFailure error) => VisitActionOutcome(
+        'Visit saved, but the PDF could not be exported: ${error.message}',
+        isError: true,
+      ),
+    };
+  }
+
+  Future<VisitActionOutcome> _sharePdf(
+    PdfSharePort port,
+    GeneratedVisitPdf pdf,
+  ) async {
+    final result = await port.sharePdf(
+      fileName: pdf.fileName,
+      bytes: pdf.bytes,
+      subject: 'Visit preparation',
+    );
+    return switch (result) {
+      Success<bool>() => const VisitActionOutcome('Visit saved.'),
+      Failure<bool>(error: final AppFailure error) => VisitActionOutcome(
+        'Visit saved, but the PDF could not be shared: ${error.message}',
+        isError: true,
+      ),
+    };
+  }
+}

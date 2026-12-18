@@ -68,6 +68,7 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
+          submodules: recursive
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.3'
@@ -103,6 +104,7 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
+          submodules: recursive
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.3'
@@ -124,9 +126,37 @@ jobs:
           flutter analyze
           flutter test
 
+  llm-grammar:
+    name: On-device model grammar test
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+          submodules: recursive
+      - name: Install the C++ toolchain
+        run: |
+          if ! command -v cmake >/dev/null || ! command -v g++ >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --yes build-essential cmake
+          fi
+      - uses: actions/cache@v6
+        with:
+          path: |
+            build/llm-test
+            !build/llm-test/cmake
+          key: llm-test-ubuntu24.04-${{ runner.arch }}-${{ hashFiles('native/llm/test/test_model.env') }}
+      - name: Run the grammar test
+        run: JOBS=4 bash native/llm/test/run.sh
+
   report:
     name: Publish release PR check
-    needs: [resolve, verify, verify-fdroid]
+    needs: [resolve, verify, verify-fdroid, llm-grammar]
     if: always() && needs.resolve.outputs.check_id != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -140,11 +170,12 @@ jobs:
           CHECK_ID: ${{ needs.resolve.outputs.check_id }}
           RESULT: ${{ needs.verify.result }}
           FDROID_RESULT: ${{ needs.verify-fdroid.result }}
+          GRAMMAR_RESULT: ${{ needs.llm-grammar.result }}
         run: |
           conclusion=failure
-          if [[ "$RESULT" == success && "$FDROID_RESULT" == success ]]; then
+          if [[ "$RESULT" == success && "$FDROID_RESULT" == success && "$GRAMMAR_RESULT" == success ]]; then
             conclusion=success
-          elif [[ "$RESULT" == cancelled || "$FDROID_RESULT" == cancelled ]]; then
+          elif [[ "$RESULT" == cancelled || "$FDROID_RESULT" == cancelled || "$GRAMMAR_RESULT" == cancelled ]]; then
             conclusion=cancelled
           fi
           gh api --method PATCH "repos/$GH_REPO/check-runs/$CHECK_ID" \

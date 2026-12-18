@@ -63,24 +63,6 @@ class LocalModelSpec extends Equatable {
 class LocalModelCatalog {
   static const List<LocalModelSpec> builtIn = [
     LocalModelSpec(
-      id: 'smoldocling_256m_q4',
-      displayName: 'SmolDocling 256M Vision (i1-Q4_K_S)',
-      fileName: 'SmolDocling-256M-preview.i1-Q4_K_S.gguf',
-      downloadUrl: 'https://huggingface.co/mradermacher/SmolDocling-256M-preview-i1-GGUF/resolve/main/SmolDocling-256M-preview.i1-Q4_K_S.gguf',
-      expectedSizeBytes: 121637504,
-      sha256:
-          'fefb2871ddc0116fb039b9e3dccf6b752f8e2fc2d7efad7e5f4a200e6a1aad6f',
-      minRamMb: 4096,
-      minAvailableRamMb: 1024,
-      minFreeStorageMb: 1024,
-      estimatedPeakRamMb: 900,
-      tier: ModelRamTier.lightweight,
-      modality: ModelModality.visionLanguage,
-      quantization: 'i1-Q4_K_S',
-      recommendedTemperature: 0.0,
-      qualityRank: 15,
-    ),
-    LocalModelSpec(
       id: 'qwen2_5_1_5b_q4',
       displayName: 'Qwen 2.5 1.5B Instruct (Q4_K_M)',
       fileName: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
@@ -184,10 +166,24 @@ abstract class LocalModelManager {
 
   Future<Result<String?>> getInstalledModelPath(String modelId);
 
-  Future<Result<LocalModelInstallResult>> downloadAndVerify({
-    required LocalModelSpec spec,
-    void Function(int receivedBytes, int totalBytes)? onProgress,
-  });
+  String partPathFor(LocalModelSpec spec);
+
+  /// Hashes the finished `.part` file. On a match it renames the file into
+  /// place and activates the model when none is active; on a mismatch it
+  /// deletes the `.part` file.
+  Future<Result<LocalModelInstallResult>> verifyAndInstall(LocalModelSpec spec);
+
+  /// Deletes the unfinished `.part` file of a cancelled download.
+  Future<Result<void>> discardPartial(String modelId);
+
+  Future<Result<void>> recordDeclined(String modelId);
+
+  Future<Result<bool>> isDeclined(String modelId);
 
   Future<Result<bool>> deleteModel(String modelId);
 }
+
+/// The model name without its trailing quantisation suffix, for example
+/// `Qwen 2.5 3B Instruct` for `Qwen 2.5 3B Instruct (Q4_K_M)`.
+String userFacingModelName(LocalModelSpec spec) =>
+    spec.displayName.replaceFirst(RegExp(r'\s*\([^()]*\)\s*$'), '');

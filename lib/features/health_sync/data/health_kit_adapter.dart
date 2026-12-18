@@ -68,4 +68,8 @@ class HealthKitAdapter implements HealthPlatformAdapter {
   @override
   Future<Result<HealthWriteResult>> write(HealthWriteRequest request) =>
       _bridge.write(request);
+
+  @override
+  Future<Result<HealthDeleteResult>> delete(HealthDeleteRequest request) =>
+      _bridge.delete(request);
 }

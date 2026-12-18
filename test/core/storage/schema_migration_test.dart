@@ -14,6 +14,8 @@ import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
 import 'package:vitarca/core/storage/database/sqlcipher_loader.dart';
 import 'package:vitarca/core/utils/result.dart';
+import 'package:vitarca/features/visit_prep/data/drift_visit_prep_repository.dart';
+import 'package:vitarca/features/visit_prep/domain/visit_prep_models.dart';
 
 import '../../support/host_sqlcipher.dart';
 import '../../support/host_zstd_codec.dart';
@@ -152,4 +154,77 @@ void main() {
       );
     },
   );
+
+  test('stores visits after a version 5 database upgrades and deletes them with the profile', () async {
+    final tempDir = await Directory.systemTemp.createTemp('vitarca_v6_mig_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final file = File(p.join(tempDir.path, 'mig.db'));
+    const passphrase = 'v6-migration-key';
+
+    final v5 = AppDatabase(
+      await openEncryptedExecutor(
+        file: file,
+        passphrase: passphrase,
+        runInBackground: false,
+      ),
+    );
+    await v5.customStatement('DROP TABLE visit_preps;');
+    await v5.customStatement('PRAGMA user_version = 5;');
+    await v5.close();
+
+    final v6 = AppDatabase(
+      await openEncryptedExecutor(
+        file: file,
+        passphrase: passphrase,
+        runInBackground: false,
+      ),
+    );
+    addTearDown(v6.close);
+
+    await DriftFhirRecordRepository(
+      db: v6,
+      payloadCodec: CompressedPayloadCodec(HostZstdCompressionCodec()),
+      normalizer: MetricNormalizer(),
+    ).savePatient(
+      const FhirPatient(
+        id: 'p1',
+        displayName: 'Aarav',
+        provenance: SourceProvenance(
+          sourceType: RecordSourceType.manual,
+          sourceName: 'VitArca',
+        ),
+      ),
+    );
+    final repository = DriftVisitPrepRepository(v6);
+    final visit = VisitPrep(
+      id: 'v1',
+      profileId: 'p1',
+      visitDate: DateTime(2026, 6, 14),
+      periodStart: DateTime(2025, 12, 14),
+      periodEnd: DateTime(2026, 6, 14),
+      questions: const [],
+      notes: 'A note.',
+    );
+    expect(await repository.save(visit), isA<Success<void>>());
+    expect(
+      (await repository.lastPrepared(
+        'p1',
+        today: DateTime(2026, 12, 15),
+      ) as Success<VisitPrep?>).value,
+      visit,
+    );
+
+    final tables = await v6
+        .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .get();
+    expect([
+      for (final row in tables) row.read<String>('name'),
+    ], isNot(contains('generated_texts')));
+
+    await v6.delete(v6.profiles).go();
+    expect(
+      (await repository.listForProfile('p1') as Success<List<VisitPrep>>).value,
+      isEmpty,
+    );
+  });
 }

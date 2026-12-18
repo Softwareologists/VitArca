@@ -51,6 +51,16 @@ final class SuggestedOutcome extends MatchOutcome {
   final List<MatchCandidate> candidates;
 }
 
+/// A confident match the import applies without asking. [candidates] lists
+/// the applied pick first, then the alternatives the user may change to.
+final class AutoMatchedOutcome extends MatchOutcome {
+  const AutoMatchedOutcome(this.candidates);
+
+  final List<MatchCandidate> candidates;
+
+  MatchCandidate get candidate => candidates.first;
+}
+
 final class NoMatchOutcome extends MatchOutcome {
   const NoMatchOutcome({this.keptSeparate = false});
 
@@ -61,24 +71,26 @@ final class NoMatchOutcome extends MatchOutcome {
 /// Finds the metric a printed test name belongs to, trying the user's rules,
 /// the curated catalog, exact LOINC names and then similar names.
 ///
-/// Only rules, the catalog and a single exact LOINC term match outright.
-/// Several exact LOINC terms, or similar names, come back as suggestions
-/// the user must accept.
+/// Rules, the catalog and a single exact LOINC term match outright. Several
+/// exact LOINC terms, or one similar name clearly ahead of the rest, match
+/// automatically with the others as alternatives. Other similar names come
+/// back as suggestions the user must accept.
 class MetricResolver {
-  MetricResolver({
-    required this.normalizer,
-    this.knowledgeBase,
-    this.customMetrics = const [],
-  });
+  MetricResolver({required this.normalizer, this.knowledgeBase});
 
   final MetricNormalizer normalizer;
   final LoincKnowledgeBase? knowledgeBase;
 
-  /// The profile's own tests outside the catalog, as fuzzy candidates.
-  final List<MatchCandidate> customMetrics;
-
   static const double fuzzyThreshold = 0.5;
   static const int maxSuggestions = 3;
+
+  /// The lowest similarity at which the top similar name is applied
+  /// automatically.
+  static const double autoMatchThreshold = 0.9;
+
+  /// How far the top similar name must lead the second to be applied
+  /// automatically.
+  static const double autoMatchMargin = 0.1;
 
   static const _stopTokens = {
     'in',
@@ -109,7 +121,6 @@ class MetricResolver {
     bool isStatus = false,
   }) {
     final rule = normalizer.matchRules.lookup(label, specimen);
-    final ownCode = MetricNormalizer.customCodeForLabel(label, specimen);
     specimen = specimenFromLabel(label, specimen);
     if (rule != null) {
       final target = rule.targetCode;
@@ -150,16 +161,25 @@ class MetricResolver {
         return MatchedOutcome(_fromTerm(exact.single, MatchTier.loinc));
       }
       if (exact.length > 1) {
-        return SuggestedOutcome([
+        final candidates = [
           for (final term in exact.take(maxSuggestions))
             _fromTerm(term, MatchTier.loinc),
-        ]);
+        ];
+        return exact.first.commonTestRank > 0
+            ? AutoMatchedOutcome(candidates)
+            : SuggestedOutcome(candidates);
       }
     }
 
-    final fuzzy = _fuzzy(cleaned, specimen, unit, isStatus, ownCode);
-    if (fuzzy.isNotEmpty) return SuggestedOutcome(fuzzy);
-    return const NoMatchOutcome();
+    final fuzzy = _fuzzy(cleaned, specimen, unit, isStatus);
+    if (fuzzy.isEmpty) return const NoMatchOutcome();
+    final candidates = [for (final s in fuzzy) s.$3];
+    final top = fuzzy.first.$1;
+    final lead = fuzzy.length == 1 ? top : top - fuzzy[1].$1;
+    if (top >= autoMatchThreshold && lead >= autoMatchMargin - _epsilon) {
+      return AutoMatchedOutcome(candidates);
+    }
+    return SuggestedOutcome(candidates);
   }
 
   /// Candidates sharing any meaningful word with [label], most common first,
@@ -240,14 +260,13 @@ class MetricResolver {
     return text;
   }
 
-  /// Similar names from the profile's own tests, the catalog and LOINC,
-  /// leaving out [ownCode], the trend the name already belongs to.
-  List<MatchCandidate> _fuzzy(
+  /// Similar names with their scores from the catalog and LOINC, best
+  /// first. The profile's own tests are never candidates.
+  List<(double, int, MatchCandidate)> _fuzzy(
     String cleaned,
     Specimen specimen,
     String? unit,
     bool isStatus,
-    String ownCode,
   ) {
     final tokens = _tokens(cleaned);
     if (tokens.isEmpty) return const [];
@@ -258,13 +277,6 @@ class MetricResolver {
       scored.add((score, rank, candidate));
     }
 
-    final effective = MatchRule.ruleSpecimen(specimen);
-    for (final custom in customMetrics) {
-      if (custom.code == ownCode || _customSpecimen(custom.code) != effective) {
-        continue;
-      }
-      consider(_similarity(tokens, custom.name, specimen), 0, custom);
-    }
     for (final def in normalizer.definitions) {
       if (isStatus || !MetricNormalizer.matchesSpecimen(def, specimen)) {
         continue;
@@ -297,19 +309,12 @@ class MetricResolver {
       if (byScore != 0) return byScore;
       return _rankOrder(a.$2).compareTo(_rankOrder(b.$2));
     });
-    return [for (final s in scored.take(maxSuggestions)) s.$3];
+    return scored.take(maxSuggestions).toList();
   }
+
+  static const _epsilon = 1e-9;
 
   static double _max(double a, double b) => a > b ? a : b;
-
-  /// The specimen a custom code carries, as in `custom:urine:protein`;
-  /// codes without one are blood.
-  static Specimen _customSpecimen(String code) {
-    final parts = code.split(':');
-    return parts.length >= 3
-        ? MatchRule.ruleSpecimen(Specimen.fromWire(parts[1]))
-        : Specimen.blood;
-  }
 
   static int _rankOrder(int rank) => rank <= 0 ? 1 << 30 : rank;
 

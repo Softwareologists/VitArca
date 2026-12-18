@@ -54,6 +54,7 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
   var _dirty = false;
   var _confirmingClose = false;
   var _selectedMatch = 0;
+  var _changingMatch = false;
 
   @override
   void initState() {
@@ -70,6 +71,7 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
       _formKey = GlobalKey<ObservationEditFormState>();
       _dirty = false;
       _selectedMatch = 0;
+      _changingMatch = false;
     });
   }
 
@@ -177,7 +179,12 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
     if (obs == null) return const Scaffold();
 
     final needsAttention = observationNeedsAttention(obs);
-    final suggestions = obs.matchSuggestions;
+    final automatic = obs.automaticMatch;
+    final suggestions = obs.matchSuggestions.isNotEmpty
+        ? obs.matchSuggestions
+        : _changingMatch
+        ? automatic
+        : const <MatchCandidate>[];
     final selectedMatch = suggestions.isEmpty
         ? null
         : suggestions[_selectedMatch.clamp(0, suggestions.length - 1)];
@@ -256,6 +263,15 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
                     selected: suggestions.indexOf(selectedMatch),
                     onSelected: (index) =>
                         setState(() => _selectedMatch = index),
+                  ),
+                  const SizedBox(height: 4),
+                ] else if (automatic.isNotEmpty) ...[
+                  AutomaticMatchLine(
+                    name: automatic.first.name,
+                    testName: obs.rawLabel,
+                    onChange: _dirty
+                        ? null
+                        : () => setState(() => _changingMatch = true),
                   ),
                   const SizedBox(height: 4),
                 ] else if (obs.matchPending) ...[
