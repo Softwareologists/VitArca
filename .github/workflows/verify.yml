@@ -148,9 +148,9 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: |
-            build/llm-test
+            build/llm-test/*
             !build/llm-test/cmake
-          key: llm-test-ubuntu24.04-${{ runner.arch }}-${{ hashFiles('native/llm/test/test_model.env') }}
+          key: llm-test-v2-ubuntu24.04-${{ runner.arch }}-${{ hashFiles('native/llm/test/test_model.env') }}
       - name: Run the grammar test
         run: JOBS=4 bash native/llm/test/run.sh
 
