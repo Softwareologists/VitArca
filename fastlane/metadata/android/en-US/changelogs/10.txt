@@ -1,0 +1,7 @@
+First release.
+
+• Import lab report PDFs and check every result before it is saved. An optional on-device AI model helps read reports, and reports never leave the phone.
+• Follow each test over time, with plain-language explanations from MedlinePlus.
+• Prepare questions and notes for a doctor visit.
+• See lab results next to Health Connect data such as weight, sleep and steps.
+• Keep profiles for family members, lock the app, and export FHIR R4, PDF summaries and backups.
