@@ -6,6 +6,7 @@ import 'package:vitarca/core/normalization/loinc_providers.dart';
 import 'package:vitarca/core/storage/attachment_store.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_engine.dart';
 import 'package:vitarca/features/records/domain/records_models.dart';
+import 'package:vitarca/features/records/domain/report_deletion_service.dart';
 import 'package:vitarca/features/records/domain/records_service.dart';
 
 final attachmentStorePortProvider = Provider<AttachmentStore?>((ref) => null);
@@ -22,6 +23,18 @@ final recordsServiceProvider = Provider<RecordsService>(
     pdfEngine: ref.watch(pdfEnginePortProvider),
     knowledgeBase: ref.watch(loincKnowledgeBaseProvider).value,
     nowProvider: ref.watch(recordsNowProvider),
+  ),
+);
+
+final reportPlatformCopiesPortProvider = Provider<ReportPlatformCopies?>(
+  (ref) => null,
+);
+
+final reportDeletionServiceProvider = Provider<ReportDeletionService>(
+  (ref) => ReportDeletionService(
+    recordRepository: ref.watch(fhirRecordRepositoryPortProvider),
+    attachmentStore: ref.watch(attachmentStorePortProvider),
+    platformCopies: ref.watch(reportPlatformCopiesPortProvider),
   ),
 );
 

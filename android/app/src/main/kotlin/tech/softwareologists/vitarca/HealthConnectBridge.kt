@@ -43,7 +43,7 @@ internal class HealthConnectBridge(private val activity: FlutterFragmentActivity
             result.error("UNSUPPORTED", "Health Connect medical records are not supported.", null)
             return
         }
-        if (call.method !in setOf("grantedPermissions", "requestPermissions", "read", "write")) {
+        if (call.method !in setOf("grantedPermissions", "requestPermissions", "read", "write", "delete")) {
             result.notImplemented()
             return
         }
@@ -104,6 +104,20 @@ internal class HealthConnectBridge(private val activity: FlutterFragmentActivity
                         // Validate the entire batch before performing any external write.
                         if (batch.records.isNotEmpty()) client.insertRecords(batch.records)
                         result.success(mapOf("writtenClientRecordIds" to batch.clientIds))
+                    }
+                    "delete" -> {
+                        val key = args["platformKey"] as? String
+                            ?: throw IllegalArgumentException("Missing platformKey.")
+                        requirePermission(key, true)
+                        val rows = (args["records"] as? List<*>
+                            ?: throw IllegalArgumentException("records must be a list.")).map {
+                            it as? Map<*, *> ?: throw IllegalArgumentException("Record must be a map.")
+                        }
+                        val targets = HealthRecordCodec.deleteTargets(key, rows)
+                        if (targets.isNotEmpty()) {
+                            client.deleteRecords(HealthRecordCodec.recordType(key), emptyList(), targets.keys.toList())
+                        }
+                        result.success(mapOf("deletedClientRecordIds" to targets.values.flatten()))
                     }
                 }
             } catch (error: CancellationException) {

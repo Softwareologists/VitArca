@@ -53,4 +53,7 @@ abstract class HealthPlatformAdapter {
   Future<Result<HealthReadBatch>> read(HealthReadRequest request);
 
   Future<Result<HealthWriteResult>> write(HealthWriteRequest request);
+
+  /// Deletes records VitArca wrote earlier, matched by client record id.
+  Future<Result<HealthDeleteResult>> delete(HealthDeleteRequest request);
 }

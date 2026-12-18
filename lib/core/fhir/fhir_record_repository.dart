@@ -154,6 +154,30 @@ class ObservationSummary extends Equatable {
   ];
 }
 
+/// A report removed by [FhirRecordRepository.deleteReport], with the results
+/// and PDF hash it held so callers can clean up what lived outside the row.
+class DeletedReport extends Equatable {
+  const DeletedReport({
+    required this.reportId,
+    required this.profileId,
+    required this.observations,
+    this.attachmentSha256,
+  });
+
+  final String reportId;
+  final String profileId;
+  final List<ObservationSummary> observations;
+  final String? attachmentSha256;
+
+  @override
+  List<Object?> get props => [
+    reportId,
+    profileId,
+    observations,
+    attachmentSha256,
+  ];
+}
+
 abstract class FhirRecordRepository {
   Future<Result<void>> savePatient(FhirPatient patient);
 
@@ -181,6 +205,14 @@ abstract class FhirRecordRepository {
   Future<Result<int>> deleteStandaloneObservations({
     required String profileId,
     required Iterable<String> observationIds,
+  });
+
+  /// Deletes one report of [profileId] and, through the foreign key cascade,
+  /// its results. Fails with [StorageFailure] when the profile has no such
+  /// report.
+  Future<Result<DeletedReport>> deleteReport({
+    required String profileId,
+    required String reportId,
   });
 
   Future<Result<List<FhirDiagnosticReport>>> listReportsForProfile(

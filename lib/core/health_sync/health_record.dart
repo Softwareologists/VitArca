@@ -24,6 +24,34 @@ class HealthRecord extends Equatable {
   /// Echo of the id VitArca supplied when it wrote this record to the platform.
   final String? clientRecordId;
 
+  /// Reads a record stored by [toJson].
+  factory HealthRecord.fromJson(Map<String, Object?> json) => HealthRecord(
+    typeId: json['typeId']! as String,
+    platformRecordId: json['platformRecordId']! as String,
+    time: DateTime.parse(json['time']! as String).toUtc(),
+    endTime: switch (json['endTime']) {
+      final String raw => DateTime.parse(raw).toUtc(),
+      _ => null,
+    },
+    value: (json['value']! as num).toDouble(),
+    unit: json['unit']! as String,
+    sourceApp: json['sourceApp'] as String?,
+    clientRecordId: json['clientRecordId'] as String?,
+  );
+
+  /// The map the platform channels receive for a record, with UTC ISO-8601
+  /// times.
+  Map<String, Object?> toJson() => {
+    'typeId': typeId,
+    'platformRecordId': platformRecordId,
+    'time': time.toUtc().toIso8601String(),
+    if (endTime != null) 'endTime': endTime!.toUtc().toIso8601String(),
+    'value': value,
+    'unit': unit,
+    if (sourceApp != null) 'sourceApp': sourceApp,
+    if (clientRecordId != null) 'clientRecordId': clientRecordId,
+  };
+
   @override
   List<Object?> get props => [
     typeId,
@@ -96,6 +124,27 @@ class HealthWriteResult extends Equatable {
 
   @override
   List<Object?> get props => [writtenClientRecordIds];
+}
+
+/// Asks the platform to delete records VitArca wrote, identified by their
+/// client record ids.
+class HealthDeleteRequest extends Equatable {
+  const HealthDeleteRequest({required this.platformKey, required this.records});
+
+  final String platformKey;
+  final List<HealthRecord> records;
+
+  @override
+  List<Object?> get props => [platformKey, records];
+}
+
+class HealthDeleteResult extends Equatable {
+  const HealthDeleteResult({this.deletedClientRecordIds = const []});
+
+  final List<String> deletedClientRecordIds;
+
+  @override
+  List<Object?> get props => [deletedClientRecordIds];
 }
 
 class HealthClinicalBatch extends Equatable {

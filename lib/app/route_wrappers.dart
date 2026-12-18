@@ -305,6 +305,7 @@ class ReportDetailRoute extends ConsumerWidget {
           buildReportContextCards(activeProfile.id, detail),
       onOpenResult: (context, item) =>
           showResultExplanationSheet(context, item),
+      onReportDeleted: () => refreshAfterHealthDataImport(ref),
     );
   }
 }

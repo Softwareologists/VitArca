@@ -28,6 +28,12 @@ abstract final class HealthSyncKeys {
     String platformKey,
   ) => '${_scope(profileId, platform)}.exported.$platformKey';
 
+  static String pendingDeletes(
+    String profileId,
+    HealthPlatform platform,
+    String platformKey,
+  ) => '${_scope(profileId, platform)}.pending_delete.$platformKey';
+
   static String clinicalCheckpoint(
     String profileId,
     HealthPlatform platform,

@@ -35,6 +35,39 @@ class HealthRecordCodecTest {
         assertEquals(listOf("mm[Hg]", "mm[Hg]"), output.map { it["unit"] })
     }
 
+    @Test fun bloodPressureDeleteTargetsTheWrittenPairId() {
+        val rows = listOf(
+            row("blood_pressure_diastolic", "mm[Hg]", 80.0, "diastolic/id"),
+            row("blood_pressure_systolic", "mm[Hg]", 120.0, "systolic:id"),
+        )
+        val written = HealthRecordCodec.decode("BloodPressure", rows).records.single()
+        assertEquals(
+            mapOf(written.metadata.clientRecordId to listOf("systolic:id", "diastolic/id")),
+            HealthRecordCodec.deleteTargets("BloodPressure", rows),
+        )
+    }
+
+    @Test fun bloodPressureDeleteSkipsAnUnpairedValue() {
+        val lone = row("blood_pressure_systolic", "mm[Hg]", 130.0, "lone") + ("time" to "2026-12-15T11:00:00Z")
+        val targets = HealthRecordCodec.deleteTargets("BloodPressure", listOf(
+            row("blood_pressure_diastolic", "mm[Hg]", 80.0, "diastolic"),
+            row("blood_pressure_systolic", "mm[Hg]", 120.0, "systolic"),
+            lone,
+        ))
+        assertEquals(listOf(listOf("systolic", "diastolic")), targets.values.toList())
+    }
+
+    @Test fun scalarDeleteTargetsEachRowId() {
+        val rows = listOf(
+            row("blood_glucose", "mg/dL", 99.0, "glucose-1"),
+            row("blood_glucose", "mg/dL", 104.0, "glucose-2"),
+        )
+        assertEquals(
+            mapOf("glucose-1" to listOf("glucose-1"), "glucose-2" to listOf("glucose-2")),
+            HealthRecordCodec.deleteTargets("BloodGlucose", rows),
+        )
+    }
+
     @Test fun incompleteOrAmbiguousBloodPressureFailsBeforeWriting() {
         for (rows in listOf(
             listOf(row("blood_pressure_systolic", "mm[Hg]", 120.0)),

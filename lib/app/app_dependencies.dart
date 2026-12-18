@@ -157,6 +157,12 @@ Future<List<Override>> createAppOverrides() async {
       (ref) => ref.watch(attachmentBlobStoreProvider),
     ),
     pdfEnginePortProvider.overrideWith((ref) => ref.watch(pdfEngineProvider)),
+    reportPlatformCopiesPortProvider.overrideWith(
+      (ref) => (
+        orchestrator: ref.watch(healthSyncOrchestratorProvider),
+        adapter: ref.watch(healthPlatformAdapterProvider),
+      ),
+    ),
     backupFilePortProvider.overrideWith(
       (ref) => ref.watch(backupFilePortConcreteProvider),
     ),

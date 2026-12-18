@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -17,6 +18,7 @@ import 'package:vitarca/core/health_sync/health_record.dart';
 import 'package:vitarca/core/health_sync/health_sync_models.dart';
 import 'package:vitarca/core/health_sync/health_sync_orchestrator.dart';
 import 'package:vitarca/core/health_sync/health_sync_preferences.dart';
+import 'package:vitarca/core/health_sync/health_sync_state_store.dart';
 import 'package:vitarca/core/normalization/metric_normalizer.dart';
 import 'package:vitarca/core/storage/compressed_payload_codec.dart';
 import 'package:vitarca/core/storage/database/app_database.dart';
@@ -44,6 +46,9 @@ class _MockPlatformBridgeHost {
   final Map<String, List<Map<String, Object?>>> recordsByKey = {};
   final List<Map<String, Object?>> clinicalObservations = [];
   final List<Map<String, Object?>> capturedWritePayloads = [];
+  final List<Map<String, Object?>> capturedDeletePayloads = [];
+  bool failDelete = false;
+  Completer<void>? readGate;
 
   Future<Object?> handle(MethodCall call) async {
     final args = call.arguments as Map<Object?, Object?>?;
@@ -81,6 +86,7 @@ class _MockPlatformBridgeHost {
           'write': grantedWrite.intersection(reqWrite).toList(),
         };
       case 'read':
+        await readGate?.future;
         if (throwPermissionDeniedOnRead) {
           throw PlatformException(
             code: 'PERMISSION_DENIED',
@@ -120,6 +126,26 @@ class _MockPlatformBridgeHost {
           }
         }
         return {'writtenClientRecordIds': writtenIds};
+      case 'delete':
+        if (failDelete) {
+          throw PlatformException(
+            code: 'PERMISSION_DENIED',
+            message: 'Missing health write permission.',
+          );
+        }
+        final key = args?['platformKey'] as String;
+        final rawRecords = args?['records'] as List<Object?>? ?? const [];
+        final deletedIds = <String>[];
+        for (final item in rawRecords) {
+          final map = Map<String, Object?>.from(item! as Map);
+          capturedDeletePayloads.add({'platformKey': key, ...map});
+          final clientId = map['clientRecordId'] as String;
+          recordsByKey[key]?.removeWhere(
+            (stored) => stored['clientRecordId'] == clientId,
+          );
+          deletedIds.add(clientId);
+        }
+        return {'deletedClientRecordIds': deletedIds};
       case 'readClinical':
         if (throwUnsupportedOnClinical) {
           throw PlatformException(
@@ -150,6 +176,7 @@ void main() {
   late DriftFhirRecordRepository repository;
   late HealthSyncPreferencesRepository preferences;
   late HealthSyncOrchestrator orchestrator;
+  late DriftHealthSyncStateStore store;
 
   setUpAll(verifyHostSqlCipher);
 
@@ -177,7 +204,7 @@ void main() {
         ),
       ),
     );
-    final store = DriftHealthSyncStateStore(db);
+    store = DriftHealthSyncStateStore(db);
     preferences = HealthSyncPreferencesRepository(store);
     orchestrator = HealthSyncOrchestrator(
       registry: HealthDataTypeRegistry.standard(),
@@ -549,6 +576,197 @@ void main() {
         );
       });
 
+      group('deleting a report', () {
+        const labProvenance = SourceProvenance(
+          sourceType: RecordSourceType.labPdf,
+          sourceName: 'Lab',
+        );
+
+        Future<void> saveWeightReport() async {
+          final date = DateTime.utc(2026, 12, 14, 9);
+          await repository.saveDiagnosticReport(
+            report: FhirDiagnosticReport(
+              id: 'rep-wt',
+              patientId: 'p1',
+              title: 'Checkup',
+              effectiveDateTime: date,
+              observationIds: const ['rep-wt-obs-0'],
+              provenance: labProvenance,
+            ),
+            observations: [
+              FhirObservation(
+                id: 'rep-wt-obs-0',
+                patientId: 'p1',
+                code: const FhirCodeableConcept(
+                  coding: [
+                    FhirCoding(
+                      system: 'http://loinc.org',
+                      code: '29463-7',
+                      display: 'Body Weight',
+                    ),
+                  ],
+                  text: 'Body Weight',
+                ),
+                effectiveDateTime: date,
+                valueQuantity: const FhirQuantity(value: 71.5, unit: 'kg'),
+                category: 'vital-signs',
+                provenance: labProvenance,
+              ),
+            ],
+          );
+        }
+
+        Future<void> enableWeightSync() async {
+          host.grantedRead = {'Weight'};
+          host.grantedWrite = {'Weight'};
+          for (final direction in HealthSyncDirection.values) {
+            await preferences.setDirection(
+              profileId: 'p1',
+              platform: platform,
+              platformKey: 'Weight',
+              direction: direction,
+              enabled: true,
+            );
+          }
+        }
+
+        Future<HealthSyncReport> sync() async => (await orchestrator.sync(
+          adapter: adapter,
+          profileId: 'p1',
+        ) as Success<HealthSyncReport>).value;
+
+        Future<HealthCopyDeletion> deleteReport() async {
+          final deleted = await repository.deleteReport(
+            profileId: 'p1',
+            reportId: 'rep-wt',
+          );
+          final result = await orchestrator.deleteExportedCopies(
+            adapter: adapter,
+            profileId: 'p1',
+            observations:
+                (deleted as Success<DeletedReport>).value.observations,
+          );
+          return (result as Success<HealthCopyDeletion>).value;
+        }
+
+        Future<int> storedObservations() async =>
+            (await db.select(db.observationsIndex).get()).length;
+
+        test('removes the platform copy of an exported result', () async {
+          await saveWeightReport();
+          await enableWeightSync();
+          expect((await sync()).exported, 1);
+          final count = await orchestrator.exportedCopyCount(
+            platform: platform,
+            profileId: 'p1',
+            observationIds: const ['rep-wt-obs-0'],
+          );
+          expect((count as Success<int>).value, 1);
+
+          final outcome = await deleteReport();
+
+          expect(outcome, const HealthCopyDeletion(deleted: 1));
+          expect(
+            host.capturedDeletePayloads.single['clientRecordId'],
+            'rep-wt-obs-0',
+          );
+          expect(host.recordsByKey['Weight'], isEmpty);
+          await sync();
+          expect(await storedObservations(), 0);
+        });
+
+        test('retries a failed platform delete at the next sync and never re-imports the copy', () async {
+          await saveWeightReport();
+          await enableWeightSync();
+          await sync();
+          host.failDelete = true;
+
+          expect(await deleteReport(), const HealthCopyDeletion(queued: 1));
+          await sync();
+          expect(await storedObservations(), 0);
+          expect(host.recordsByKey['Weight'], hasLength(1));
+
+          host.failDelete = false;
+          await sync();
+
+          expect(host.recordsByKey['Weight'], isEmpty);
+          expect(await storedObservations(), 0);
+          final pending = await store.read(
+            HealthSyncKeys.pendingDeletes('p1', platform, 'Weight'),
+          );
+          expect((pending as Success<String?>).value ?? '[]', '[]');
+        });
+
+        test(
+          'keeps the copy on the export ledger when queuing it fails',
+          () async {
+            await saveWeightReport();
+            await enableWeightSync();
+            await sync();
+            host.failDelete = true;
+            final failing = HealthSyncOrchestrator(
+              registry: HealthDataTypeRegistry.standard(),
+              repository: repository,
+              store: _PendingWriteFailingStore(store),
+              preferences: preferences,
+              normalizer: MetricNormalizer(),
+            );
+            final deleted = await repository.deleteReport(
+              profileId: 'p1',
+              reportId: 'rep-wt',
+            );
+
+            final result = await failing.deleteExportedCopies(
+              adapter: adapter,
+              profileId: 'p1',
+              observations:
+                  (deleted as Success<DeletedReport>).value.observations,
+            );
+
+            expect(result, isA<Failure<HealthCopyDeletion>>());
+            final count = await orchestrator.exportedCopyCount(
+              platform: platform,
+              profileId: 'p1',
+              observationIds: const ['rep-wt-obs-0'],
+            );
+            expect((count as Success<int>).value, 1);
+          },
+        );
+
+        test(
+          'waits for a running sync before deleting platform copies',
+          () async {
+            await saveWeightReport();
+            await enableWeightSync();
+            await sync();
+            host.readGate = Completer<void>();
+
+            final running = orchestrator.sync(
+              adapter: adapter,
+              profileId: 'p1',
+            );
+            await pumpEventQueue();
+            final deleting = deleteReport();
+            await pumpEventQueue();
+            expect(host.capturedDeletePayloads, isEmpty);
+
+            host.readGate!.complete();
+            await running;
+            expect(await deleting, const HealthCopyDeletion(deleted: 1));
+          },
+        );
+
+        test(
+          'does not call the platform for results that were never exported',
+          () async {
+            await saveWeightReport();
+
+            expect(await deleteReport(), const HealthCopyDeletion());
+            expect(host.capturedDeletePayloads, isEmpty);
+          },
+        );
+      });
+
       test('clinical hook parses FHIR observations and degrades cleanly when unsupported', () async {
         final hook = adapter.clinicalHooks.single;
         host.clinicalObservations.add(
@@ -672,4 +890,23 @@ void main() {
       );
     },
   );
+}
+
+/// Delegates to [_inner] but fails every write to a pending-deletion key.
+class _PendingWriteFailingStore implements HealthSyncStateStore {
+  _PendingWriteFailingStore(this._inner);
+
+  final HealthSyncStateStore _inner;
+
+  @override
+  Future<Result<String?>> read(String key) => _inner.read(key);
+
+  @override
+  Future<Result<void>> write(String key, String value) async =>
+      key.contains('.pending_delete.')
+      ? const Failure(StorageFailure('Disk full.'))
+      : _inner.write(key, value);
+
+  @override
+  Future<Result<void>> delete(String key) => _inner.delete(key);
 }

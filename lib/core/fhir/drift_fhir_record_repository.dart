@@ -371,29 +371,68 @@ class DriftFhirRecordRepository implements FhirRecordRepository {
                 })
                 ..orderBy([(o) => OrderingTerm.asc(o.effectiveDate)]))
               .get();
-      return Success([
-        for (final row in rows)
-          ObservationSummary(
-            id: row.id,
-            profileId: row.profileId,
-            reportId: row.reportId,
-            canonicalCode: row.canonicalCode,
-            effectiveDate: DateTime.fromMillisecondsSinceEpoch(
-              row.effectiveDate,
-              isUtc: true,
-            ),
-            normalizedValue: row.valueNumeric,
-            normalizedUnit: row.unit,
-            sourceType: RecordSourceType.fromWire(row.sourceType),
-            sourceName: row.sourceName,
-          ),
-      ]);
+      return Success([for (final row in rows) _summaryOf(row)]);
     } catch (error) {
       return Failure(
         StorageFailure(
           'Failed to list observation summaries: $error',
           cause: error,
         ),
+      );
+    }
+  }
+
+  ObservationSummary _summaryOf(ObservationsIndexData row) =>
+      ObservationSummary(
+        id: row.id,
+        profileId: row.profileId,
+        reportId: row.reportId,
+        canonicalCode: row.canonicalCode,
+        effectiveDate: DateTime.fromMillisecondsSinceEpoch(
+          row.effectiveDate,
+          isUtc: true,
+        ),
+        normalizedValue: row.valueNumeric,
+        normalizedUnit: row.unit,
+        sourceType: RecordSourceType.fromWire(row.sourceType),
+        sourceName: row.sourceName,
+      );
+
+  @override
+  Future<Result<DeletedReport>> deleteReport({
+    required String profileId,
+    required String reportId,
+  }) async {
+    try {
+      final deleted = await _db.transaction(() async {
+        final report =
+            await (_db.select(_db.reports)..where(
+                  (r) => r.id.equals(reportId) & r.profileId.equals(profileId),
+                ))
+                .getSingleOrNull();
+        if (report == null) return null;
+        final observations =
+            await (_db.select(_db.observationsIndex)
+                  ..where((o) => o.reportId.equals(reportId))
+                  ..orderBy([(o) => OrderingTerm.asc(o.effectiveDate)]))
+                .get();
+        await (_db.delete(
+          _db.reports,
+        )..where((r) => r.id.equals(reportId))).go();
+        return DeletedReport(
+          reportId: reportId,
+          profileId: profileId,
+          observations: [for (final row in observations) _summaryOf(row)],
+          attachmentSha256: report.attachmentSha256,
+        );
+      });
+      if (deleted == null) {
+        return const Failure(StorageFailure('Report not found.'));
+      }
+      return Success(deleted);
+    } catch (error) {
+      return Failure(
+        StorageFailure('Failed to delete report: $error', cause: error),
       );
     }
   }

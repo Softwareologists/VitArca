@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -27,6 +28,8 @@ import 'package:vitarca/features/profiles/data/drift_profile_repository.dart';
 import 'package:vitarca/features/profiles/domain/profile_models.dart';
 import 'package:vitarca/features/profiles/domain/profile_service.dart';
 import 'package:vitarca/features/profiles/presentation/profiles_controller.dart';
+import 'package:vitarca/core/fhir/fhir_record_repository.dart';
+import 'package:vitarca/features/records/domain/report_deletion_service.dart';
 import 'package:vitarca/features/records/presentation/records_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdf/pdf.dart' as pw_pdf;
@@ -247,9 +250,14 @@ void main() {
     );
   }
 
-  Widget buildApp({UnitPreferences? preferences}) {
+  Widget buildApp({
+    UnitPreferences? preferences,
+    ReportDeletionService? deletionService,
+  }) {
     return VitArcaProviderScope(
       overrides: [
+        if (deletionService != null)
+          reportDeletionServiceProvider.overrideWithValue(deletionService),
         ...explanationOverrides(recordRepository: fhirRepo),
         if (preferences != null)
           effectiveUnitPreferencesProvider.overrideWithValue(preferences),
@@ -430,6 +438,97 @@ void main() {
       );
     },
   );
+
+  testWidgets('deletes a report from its detail screen', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await seedReports();
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Records').last);
+    await tester.pumpAndSettle();
+    final thyrocare = find.byKey(const ValueKey('report_card_rep-thyrocare'));
+    final lal = find.byKey(const ValueKey('report_card_rep-lal'));
+    expect(lal, findsOneWidget);
+
+    Future<void> chooseDelete() async {
+      await tester.tap(find.byKey(const ValueKey('report_detail_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('report_detail_delete')));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(thyrocare);
+    await tester.pumpAndSettle();
+    await chooseDelete();
+    expect(find.text('Delete report?'), findsOneWidget);
+    expect(
+      find.text(
+        'Permanently delete Metabolic & Lipid Panel from 12 Dec 2026 and its '
+        '4 results? This cannot be undone.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Report Detail'), findsOneWidget);
+
+    await chooseDelete();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Report Detail'), findsNothing);
+    expect(find.text('Report deleted.'), findsOneWidget);
+    expect(thyrocare, findsNothing);
+    expect(lal, findsOneWidget);
+  });
+
+  testWidgets('a running report delete ignores a second delete and Back', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await seedReports();
+    final service = _GatedDeletionService(fhirRepo);
+    await tester.pumpWidget(buildApp(deletionService: service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Records').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report_card_rep-thyrocare')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('report_detail_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report_detail_delete')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('report_detail_menu')), findsNothing);
+
+    service.previewGate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Delete report?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pump();
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Report Detail'), findsOneWidget);
+
+    service.deleteGate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Report Detail'), findsNothing);
+    expect(find.text('Report deleted.'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('report_card_rep-thyrocare')),
+      findsNothing,
+    );
+  });
 
   Future<void> seedIronReport() async {
     const lab = SourceProvenance(
@@ -694,4 +793,31 @@ Future<Uint8List> _buildTwoPagePdf() async {
     ),
   );
   return doc.save();
+}
+
+/// Holds preview and delete until the test opens each gate.
+class _GatedDeletionService extends ReportDeletionService {
+  _GatedDeletionService(FhirRecordRepository repository)
+    : super(recordRepository: repository);
+
+  final previewGate = Completer<void>();
+  final deleteGate = Completer<void>();
+
+  @override
+  Future<Result<ReportDeletionPreview>> preview({
+    required String profileId,
+    required String reportId,
+  }) async {
+    await previewGate.future;
+    return super.preview(profileId: profileId, reportId: reportId);
+  }
+
+  @override
+  Future<Result<ReportDeletionOutcome>> delete({
+    required String profileId,
+    required String reportId,
+  }) async {
+    await deleteGate.future;
+    return super.delete(profileId: profileId, reportId: reportId);
+  }
 }

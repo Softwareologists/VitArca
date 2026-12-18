@@ -436,6 +436,8 @@ import os
       readHealthKitSamples(arguments: arguments, result: result)
     case "write":
       writeHealthKitSamples(arguments: arguments, result: result)
+    case "delete":
+      deleteHealthKitSamples(arguments: arguments, result: result)
     case "readClinical":
       result(["observations": [[String: Any]](), "nextCheckpoint": NSNull()])
     default:
@@ -796,6 +798,58 @@ import os
         }
         result(["writtenClientRecordIds": success ? writtenIds : [String]()])
       }
+    }
+  }
+
+  /// Deletes the samples VitArca wrote for the given records, matched by the external UUID metadata
+  /// the write stored. Answers the client ids of every type whose deletion succeeded or found
+  /// nothing left to delete.
+  private func deleteHealthKitSamples(arguments: Any?, result: @escaping FlutterResult) {
+    guard HKHealthStore.isHealthDataAvailable() else {
+      result(FlutterError(code: "UNAVAILABLE", message: "Apple Health is unavailable on this device.", details: nil))
+      return
+    }
+    guard let args = arguments as? [String: Any],
+          let records = args["records"] as? [[String: Any]] else {
+      result(FlutterError(code: "INVALID_ARGUMENTS", message: "records list is required.", details: nil))
+      return
+    }
+
+    var idsByType = [HKQuantityType: [String]]()
+    for record in records {
+      guard let typeId = record["typeId"] as? String,
+            let value = (record["value"] as? NSNumber)?.doubleValue,
+            let clientId = record["clientRecordId"] as? String,
+            let (quantityType, _) = buildQuantity(typeId: typeId, value: value) else {
+        continue
+      }
+      idsByType[quantityType, default: []].append(clientId)
+    }
+
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var deletedIds = [String]()
+    var lastError: Error?
+    for (quantityType, ids) in idsByType {
+      group.enter()
+      let predicate = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID, allowedValues: ids)
+      healthStore.deleteObjects(of: quantityType, predicate: predicate) { success, _, error in
+        lock.lock()
+        if success || (error as? HKError)?.code == .errorNoData {
+          deletedIds.append(contentsOf: ids)
+        } else {
+          lastError = error
+        }
+        lock.unlock()
+        group.leave()
+      }
+    }
+    group.notify(queue: .main) {
+      if deletedIds.isEmpty, let error = lastError {
+        result(FlutterError(code: "HEALTHKIT_DELETE_ERROR", message: error.localizedDescription, details: nil))
+        return
+      }
+      result(["deletedClientRecordIds": deletedIds])
     }
   }
 

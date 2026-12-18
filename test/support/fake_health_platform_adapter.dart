@@ -30,9 +30,11 @@ class FakeHealthPlatformAdapter implements HealthPlatformAdapter {
   int pageSize = 1000;
   final Set<String> failingReadKeys = {};
   bool failWrites = false;
+  bool failDeletes = false;
 
   final List<HealthReadRequest> readRequests = [];
   final List<HealthWriteRequest> writeRequests = [];
+  final List<HealthDeleteRequest> deleteRequests = [];
   final List<_LogEntry> _log = [];
   int _sequence = 0;
 
@@ -150,5 +152,21 @@ class FakeHealthPlatformAdapter implements HealthPlatformAdapter {
       written.add(clientId);
     }
     return Success(HealthWriteResult(writtenClientRecordIds: written));
+  }
+
+  @override
+  Future<Result<HealthDeleteResult>> delete(HealthDeleteRequest request) async {
+    deleteRequests.add(request);
+    if (failDeletes) {
+      return const Failure(PlatformFailure('Platform delete failed.'));
+    }
+    final deleted = <String>[];
+    for (final record in request.records) {
+      final clientId = record.clientRecordId;
+      if (clientId == null) continue;
+      deleteRecord(request.platformKey, 'platform-$clientId');
+      deleted.add(clientId);
+    }
+    return Success(HealthDeleteResult(deletedClientRecordIds: deleted));
   }
 }

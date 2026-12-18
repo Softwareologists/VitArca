@@ -149,21 +149,7 @@ class MethodChannelHealthBridge {
     try {
       final raw = await _channel.invokeMethod<Map<Object?, Object?>>('write', {
         'platformKey': request.platformKey,
-        'records': [
-          for (final record in request.records)
-            {
-              'typeId': record.typeId,
-              'platformRecordId': record.platformRecordId,
-              'time': record.time.toUtc().toIso8601String(),
-              if (record.endTime != null)
-                'endTime': record.endTime!.toUtc().toIso8601String(),
-              'value': record.value,
-              'unit': record.unit,
-              if (record.sourceApp != null) 'sourceApp': record.sourceApp,
-              if (record.clientRecordId != null)
-                'clientRecordId': record.clientRecordId,
-            },
-        ],
+        'records': [for (final record in request.records) record.toJson()],
       });
       if (raw == null) {
         return const Success(HealthWriteResult());
@@ -183,6 +169,34 @@ class MethodChannelHealthBridge {
     } on PlatformException catch (error) {
       return Failure(
         _mapPlatformException(error, 'Failed to write health data.'),
+      );
+    }
+  }
+
+  Future<Result<HealthDeleteResult>> delete(HealthDeleteRequest request) async {
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>('delete', {
+        'platformKey': request.platformKey,
+        'records': [for (final record in request.records) record.toJson()],
+      });
+      if (raw == null) {
+        return const Success(HealthDeleteResult());
+      }
+      return Success(
+        HealthDeleteResult(
+          deletedClientRecordIds: _stringList(raw['deletedClientRecordIds']),
+        ),
+      );
+    } on MissingPluginException catch (error) {
+      return Failure(
+        PlatformFailure(
+          'Health platform deleting is unavailable.',
+          cause: error,
+        ),
+      );
+    } on PlatformException catch (error) {
+      return Failure(
+        _mapPlatformException(error, 'Failed to delete health data.'),
       );
     }
   }
