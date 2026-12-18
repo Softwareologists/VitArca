@@ -69,12 +69,7 @@ internal class HealthConnectBridge(private val activity: FlutterFragmentActivity
                             requestedWrite = write
                             rationale = AlertDialog.Builder(activity, R.style.HealthDialogTheme)
                                 .setTitle("Allow health sync?")
-                                .setMessage("VitArca will read ${read.joinToString().ifEmpty { "no types" }} " +
-                                    "into the selected profile and write " +
-                                    "${write.joinToString().ifEmpty { "no types" }} to Health Connect. " +
-                                    "Health Connect holds the phone owner's data, so pick that owner's " +
-                                    "profile before syncing. You choose the permissions on the next " +
-                                    "screen and can revoke them in Health Connect at any time.")
+                                .setMessage(HealthConsentText.message(read, write))
                                 .setPositiveButton("Choose permissions") { _, _ ->
                                     try { permissionLauncher.launch(permissions) } catch (error: Exception) {
                                         pending = null

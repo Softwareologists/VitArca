@@ -226,6 +226,10 @@ class _HealthSyncScreenState extends ConsumerState<HealthSyncScreen> {
                           _MetricSyncTile(
                             type: state.types[i],
                             busy: _busy,
+                            showReadAccessHint:
+                                state.platform == HealthPlatform.healthKit &&
+                                state.types[i].importEnabled &&
+                                state.types[i].lastImportFoundNothing,
                             onToggleImport: (enabled) => _setDirection(
                               platformKey: state.types[i].platformKey,
                               direction: HealthSyncDirection.import,
@@ -525,10 +529,12 @@ class _MetricSyncTile extends StatelessWidget {
     required this.busy,
     required this.onToggleImport,
     required this.onToggleExport,
+    this.showReadAccessHint = false,
   });
 
   final HealthSyncTypeStatus type;
   final bool busy;
+  final bool showReadAccessHint;
   final ValueChanged<bool> onToggleImport;
   final ValueChanged<bool> onToggleExport;
 
@@ -596,6 +602,24 @@ class _MetricSyncTile extends StatelessWidget {
                 ),
             ],
           ),
+          if (showReadAccessHint) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: clinical.reviewBg,
+                borderRadius: BorderRadius.circular(layout.chipRadius),
+              ),
+              child: Text(
+                'No new data from Apple Health. If you expected some, check '
+                'that reading is allowed in Settings > Health > Data Access & '
+                'Devices > VitArca.',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: clinical.reviewFg,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: [
