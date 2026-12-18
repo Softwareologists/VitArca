@@ -203,7 +203,7 @@ class _MetricTrendDetailScreenState
               layout.pageHorizontalPadding,
               8,
               layout.pageHorizontalPadding,
-              32,
+              32 + MediaQuery.paddingOf(context).bottom,
             ),
             children: [
               MetricLatestSummaryCard(detail: detail, clinical: clinical),

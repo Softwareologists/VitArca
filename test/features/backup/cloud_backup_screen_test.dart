@@ -237,7 +237,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Connect Google Drive.
+      // Connect Google Drive, the only service this platform offers.
+      expect(
+        find.byKey(const ValueKey('cloud_provider_icloud_drive')),
+        findsNothing,
+      );
       final driveRow = find.byKey(
         const ValueKey('cloud_provider_google_drive'),
       );

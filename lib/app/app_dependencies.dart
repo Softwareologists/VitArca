@@ -1,6 +1,7 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:vitarca/core/feature_flags.dart';
@@ -187,8 +188,13 @@ Future<List<Override>> createAppOverrides() async {
       final service = CloudBackupService(
         encryptedBackupService: ref.watch(encryptedBackupServicePortProvider),
         providers: {
-          CloudBackupBackend.googleDrive: ref.watch(googleDriveBackupProvider),
-          CloudBackupBackend.icloudDrive: ref.watch(icloudDriveBackupProvider),
+          for (final backend in cloudBackendsFor(defaultTargetPlatform))
+            backend: switch (backend) {
+              CloudBackupBackend.icloudDrive => ref.watch(
+                icloudDriveBackupProvider,
+              ),
+              _ => ref.watch(googleDriveBackupProvider),
+            },
         },
         settingsStore: ref.watch(cloudBackupSettingsStoreProvider),
         secureKeyStore: ref.watch(secureKeyStoreProvider),

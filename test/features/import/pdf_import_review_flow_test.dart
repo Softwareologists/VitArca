@@ -950,10 +950,83 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(matchesRow);
+    await tester.pumpAndSettle();
     await tester.tap(matchesRow);
     await tester.pumpAndSettle();
     expect(find.text('Serum Creat'), findsOneWidget);
   });
+
+  testWidgets(
+    'the Check page zooms onto the row, shows long match names whole, and stays until both the match and the value are done',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await pumpFlaggedImport(tester, extractor: _StubMatchAndCheckExtractor());
+
+      await tester.tap(checkButtonIn(cardFor('Hemoglobin')));
+      await pumpUntilPageImage(tester);
+      await tester.pump();
+
+      final page = find.byType(RawImage);
+      expect(
+        tester.getRect(page).width / tester.getSize(page).width,
+        greaterThan(1.2),
+      );
+      final viewport = tester.getRect(find.byType(InteractiveViewer));
+      final highlight = tester.getRect(
+        find.byKey(const ValueKey('source_highlight_overlay')),
+      );
+      expect(viewport.inflate(1).contains(highlight.topLeft), isTrue);
+      expect(viewport.inflate(1).contains(highlight.bottomRight), isTrue);
+
+      for (final candidate in _StubMatchAndCheckExtractor.candidates) {
+        final name = inCheckPage(find.text(candidate.name));
+        await tester.ensureVisible(name);
+        await tester.pumpAndSettle();
+        expect(
+          tester.renderObject<RenderParagraph>(name).debugHasOverflowShader,
+          isFalse,
+        );
+      }
+      final lastChip = inCheckPage(
+        find.ancestor(
+          of: find.text(_StubMatchAndCheckExtractor.candidates.last.name),
+          matching: find.byType(ChoiceChip),
+        ),
+      );
+      await tester.tapAt(
+        tester.getRect(lastChip).centerLeft + const Offset(24, 0),
+      );
+      await tester.pump();
+      await tester.tap(inCheckPage(find.text('Accept')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Check result'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'Hemoglobin'), findsOneWidget);
+      expect(inCheckPage(find.textContaining('Looks like')), findsNothing);
+
+      await tester.tap(inCheckPage(find.text('Approve')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Check result'), findsNothing);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ObservationReviewCard)),
+      );
+      final row = container
+          .read(pdfImportControllerProvider)
+          .draft!
+          .observations
+          .single;
+      expect(
+        row.canonicalCode,
+        _StubMatchAndCheckExtractor.candidates.last.code,
+      );
+      expect(observationNeedsAttention(row), isFalse);
+    },
+  );
 
   testWidgets(
     'an automatic match shows its metric and Change opens the chooser',
@@ -1065,6 +1138,58 @@ class _StubSuggestionExtractor implements ReportExtractor {
                 tier: MatchTier.fuzzy,
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StubMatchAndCheckExtractor implements ReportExtractor {
+  static const candidates = [
+    MatchCandidate(
+      code: '718-7',
+      name: 'Hemoglobin [Mass/volume] in Blood by calculation from total oxygen capacity',
+      tier: MatchTier.fuzzy,
+    ),
+    MatchCandidate(
+      code: '30313-1',
+      name: 'Hemoglobin [Mass/volume] in Arterial blood by calculation from total oxygen capacity',
+      tier: MatchTier.fuzzy,
+    ),
+  ];
+
+  @override
+  String get extractorId => 'stub_match_and_check';
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  ExtractionStrategy get strategy => ExtractionStrategy.localLlm;
+
+  @override
+  Future<Result<ParsedReportDraft>> extract(
+    IngestedPdfDocument document,
+  ) async {
+    return Success(
+      ParsedReportDraft(
+        reportTitle: 'Apollo Checkup',
+        vendorName: 'Apollo Diagnostics',
+        reportDate: DateTime.utc(2026, 10, 1),
+        strategyUsed: ExtractionStrategy.localLlm,
+        overallConfidence: 0.6,
+        observations: const [
+          ExtractedObservationDraft(
+            id: 'obs-1',
+            rawLabel: 'Hemoglobin',
+            numericValue: 14.1,
+            unit: 'g/dL',
+            confidence: 0.45,
+            sourcePage: 1,
+            needsReview: true,
+            reviewReasons: ['Value needs verification'],
+            matchSuggestions: candidates,
           ),
         ],
       ),

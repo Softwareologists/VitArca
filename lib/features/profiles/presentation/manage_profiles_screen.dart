@@ -65,7 +65,7 @@ class ManageProfilesScreen extends ConsumerWidget {
               layout.pageHorizontalPadding,
               12,
               layout.pageHorizontalPadding,
-              96,
+              96 + MediaQuery.paddingOf(context).bottom,
             ),
             itemCount: profiles.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),

@@ -257,7 +257,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                       layout.pageHorizontalPadding,
                       8,
                       layout.pageHorizontalPadding,
-                      32,
+                      32 + MediaQuery.paddingOf(context).bottom,
                     ),
                     children: [
                       _ReportSummaryHeaderCard(detail: detail),

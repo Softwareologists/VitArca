@@ -15,6 +15,8 @@ import 'package:vitarca/features/parsing/domain/parsed_report_draft.dart';
 
 /// Opens the Check page: the source page above the entry's fields, with
 /// Approve, Save and Previous / Next over the entries that need attention.
+/// After a match choice or a save the page stays on an entry that still needs
+/// its value checked or its match chosen, and moves on once both are done.
 ///
 /// While the keyboard is open the page gives the source page a larger share,
 /// so it stays readable on small phones. Closing the page by back or the close
@@ -76,6 +78,11 @@ class _ObservationCheckPageState extends ConsumerState<_ObservationCheckPage> {
   }
 
   void _advance() {
+    final current = _observations().where((o) => o.id == _currentId);
+    if (current.isNotEmpty && observationNeedsAttention(current.first)) {
+      _showEntry(_currentId);
+      return;
+    }
     final next = nextFlaggedId(_observations(), _currentId, wrap: true);
     if (next == null) {
       Navigator.of(context).pop();

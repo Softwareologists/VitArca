@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart';
 import 'package:vitarca/features/backup/domain/backup_models.dart';
 
 enum CloudBackupBackend {
@@ -18,6 +19,26 @@ enum CloudBackupBackend {
     return CloudBackupBackend.none;
   }
 }
+
+/// The cloud services offered on [platform]: Google Drive on Android, iCloud
+/// Drive on iOS and macOS, and both elsewhere.
+List<CloudBackupBackend> cloudBackendsFor(TargetPlatform platform) =>
+    switch (platform) {
+      TargetPlatform.android => const [CloudBackupBackend.googleDrive],
+      TargetPlatform.iOS ||
+      TargetPlatform.macOS => const [CloudBackupBackend.icloudDrive],
+      _ => const [
+        CloudBackupBackend.googleDrive,
+        CloudBackupBackend.icloudDrive,
+      ],
+    };
+
+/// The services in [backends] as one phrase joined by [conjunction], as in
+/// "Google Drive or iCloud Drive".
+String cloudBackendNames(
+  Iterable<CloudBackupBackend> backends, {
+  String conjunction = 'or',
+}) => backends.map((backend) => backend.label).join(' $conjunction ');
 
 enum CloudBackupSchedule {
   manualOnly('manual_only', 'Manual only', null),

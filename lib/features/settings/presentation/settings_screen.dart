@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vitarca/core/theme/design_tokens.dart';
 import 'package:vitarca/core/normalization/unit_preferences.dart';
 import 'package:vitarca/core/widgets/brand_graphics.dart';
 import 'package:vitarca/core/widgets/section_header.dart';
+import 'package:vitarca/features/backup/domain/cloud_backup_models.dart';
 import 'package:vitarca/features/ingestion/domain/pdf_retention_policy.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -104,7 +106,9 @@ class SettingsScreen extends StatelessWidget {
               key: const ValueKey('settings_cloud_backup_row'),
               icon: Icons.cloud_outlined,
               title: 'Cloud Backup',
-              subtitle: 'Automatic private backup to Google Drive or iCloud',
+              subtitle:
+                  'Automatic private backup to '
+                  '${cloudBackendNames(cloudBackendsFor(defaultTargetPlatform))}',
               badgeText: cloudBackupBadge,
               badgeBg: cloudBackupBadge == 'Not set up'
                   ? clinical.tonalCard

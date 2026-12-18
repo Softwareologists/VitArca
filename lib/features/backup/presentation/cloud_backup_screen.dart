@@ -71,6 +71,37 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
     }
   }
 
+  Widget _providerRow(
+    CloudBackupBackend backend,
+    CloudBackupUiState ui,
+    CloudBackupController controller,
+  ) {
+    final settings = ui.settings;
+    final connected = settings.backend == backend;
+    return _ProviderRow(
+      key: ValueKey('cloud_provider_${backend.wireValue}'),
+      icon: backend == CloudBackupBackend.icloudDrive
+          ? Icons.cloud_done_outlined
+          : Icons.add_to_drive_rounded,
+      title: backend.label,
+      subtitle: switch (backend) {
+        CloudBackupBackend.icloudDrive =>
+          connected
+              ? 'Connected (${settings.accountLabel ?? "iCloud"})'
+              : 'Private app container in your Apple iCloud Drive',
+        _ =>
+          connected
+              ? 'Connected as ${settings.accountLabel ?? "Google account"} (Private appDataFolder)'
+              : 'Private hidden app folder in your Google Drive',
+      },
+      connected: connected,
+      available: ui.availableBackends[backend] ?? false,
+      busy: ui.isBusy,
+      onConnect: () => controller.connectBackend(backend),
+      onDisconnect: controller.disconnectBackend,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -121,7 +152,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
               layout.pageHorizontalPadding,
               12,
               layout.pageHorizontalPadding,
-              32,
+              32 + MediaQuery.paddingOf(context).bottom,
             ),
             children: [
               Card(
@@ -143,7 +174,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Your records are compressed and encrypted on-device with AES-256-GCM before upload. Google Drive and iCloud never see your passphrase or health data.',
+                              'Your records are compressed and encrypted on-device with AES-256-GCM before upload. ${cloudBackendNames(ui.availableBackends.keys, conjunction: 'and')} never ${ui.availableBackends.length > 1 ? 'see' : 'sees'} your passphrase or health data.',
                               style: theme.textTheme.bodySmall,
                             ),
                           ],
@@ -169,47 +200,12 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
               Card(
                 child: Column(
                   children: [
-                    _ProviderRow(
-                      key: const ValueKey('cloud_provider_google_drive'),
-                      icon: Icons.add_to_drive_rounded,
-                      title: 'Google Drive',
-                      subtitle:
-                          settings.backend == CloudBackupBackend.googleDrive
-                          ? 'Connected as ${settings.accountLabel ?? "Google account"} (Private appDataFolder)'
-                          : 'Private hidden app folder in your Google Drive',
-                      connected:
-                          settings.backend == CloudBackupBackend.googleDrive,
-                      available:
-                          ui.availableBackends[CloudBackupBackend
-                              .googleDrive] ??
-                          false,
-                      busy: busy,
-                      onConnect: () => controller.connectBackend(
-                        CloudBackupBackend.googleDrive,
-                      ),
-                      onDisconnect: controller.disconnectBackend,
-                    ),
-                    Divider(height: 1, color: colors.outlineVariant),
-                    _ProviderRow(
-                      key: const ValueKey('cloud_provider_icloud_drive'),
-                      icon: Icons.cloud_done_outlined,
-                      title: 'iCloud Drive',
-                      subtitle:
-                          settings.backend == CloudBackupBackend.icloudDrive
-                          ? 'Connected (${settings.accountLabel ?? "iCloud"})'
-                          : 'Private app container in your Apple iCloud Drive',
-                      connected:
-                          settings.backend == CloudBackupBackend.icloudDrive,
-                      available:
-                          ui.availableBackends[CloudBackupBackend
-                              .icloudDrive] ??
-                          false,
-                      busy: busy,
-                      onConnect: () => controller.connectBackend(
-                        CloudBackupBackend.icloudDrive,
-                      ),
-                      onDisconnect: controller.disconnectBackend,
-                    ),
+                    for (final (index, backend)
+                        in ui.availableBackends.keys.indexed) ...[
+                      if (index > 0)
+                        Divider(height: 1, color: colors.outlineVariant),
+                      _providerRow(backend, ui, controller),
+                    ],
                   ],
                 ),
               ),

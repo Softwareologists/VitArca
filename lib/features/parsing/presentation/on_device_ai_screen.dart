@@ -40,7 +40,12 @@ class OnDeviceAiScreen extends ConsumerWidget {
           ),
         ),
         data: (state) => ListView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            16 + MediaQuery.paddingOf(context).bottom,
+          ),
           children: [
             Text(
               state.recommended == null || !state.supported

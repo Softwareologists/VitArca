@@ -363,7 +363,8 @@ class _ObservationReviewCardState extends State<ObservationReviewCard> {
 }
 
 /// The "Looks like" line for a result with suggested metrics: one line for a
-/// single candidate, one choice chip per candidate otherwise.
+/// single candidate, otherwise one choice chip per candidate in a row that
+/// scrolls sideways, so long metric names show whole.
 class MatchSuggestionLine extends StatelessWidget {
   const MatchSuggestionLine({
     super.key,
@@ -390,18 +391,22 @@ class MatchSuggestionLine extends StatelessWidget {
         style: style,
       );
     }
-    return Wrap(
-      spacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text('Looks like:', style: style),
-        for (var i = 0; i < candidates.length; i++)
-          ChoiceChip(
-            label: Text(candidateLabel(candidates[i])),
-            selected: i == selected,
-            onSelected: (_) => onSelected(i),
-          ),
-      ],
+    return SingleChildScrollView(
+      key: const ValueKey('match_suggestion_chips'),
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          Text('Looks like:', style: style),
+          for (var i = 0; i < candidates.length; i++) ...[
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text(candidateLabel(candidates[i])),
+              selected: i == selected,
+              onSelected: (_) => onSelected(i),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

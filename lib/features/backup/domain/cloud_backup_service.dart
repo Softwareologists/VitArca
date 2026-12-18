@@ -361,9 +361,9 @@ class CloudBackupService {
     final settings = (settingsResult as Success<CloudBackupSettings>).value;
 
     if (!settings.isConnected) {
-      return const Failure(
+      return Failure(
         ValidationFailure(
-          'Connect Google Drive or iCloud Drive before backing up.',
+          'Connect ${cloudBackendNames(_providers.keys)} before backing up.',
         ),
       );
     }

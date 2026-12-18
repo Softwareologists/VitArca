@@ -208,7 +208,7 @@ class _QrReceiveScreenState extends ConsumerState<QrReceiveScreen> {
           layout.pageHorizontalPadding,
           12,
           layout.pageHorizontalPadding,
-          28,
+          28 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
           Card(
